@@ -1,0 +1,74 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>3D Tools — Demo-Game3D (3DLabTools-style clone)</title>
+<link rel="stylesheet" href="css/main.css">
+</head>
+<body>
+<div class="home">
+  <div class="logo">Demo<span>-Game3D</span></div>
+  <h1>Đưa tài sản 3D của bạn từ thô đến sẵn sàng.</h1>
+  <p class="muted">Kiểm tra, làm sạch, tối ưu và tạo hoạt ảnh cho mô hình trong một quy trình thực tế. Tệp của bạn luôn nằm trên thiết bị của bạn.</p>
+  <div class="actions">
+    <a href="tools/3d-viewer.html"><button class="primary">Khám phá công cụ</button></a>
+    <a href="tools/3d-viewer.html"><button>Mở một mô hình</button></a>
+  </div>
+  <div class="flow-steps">
+    <div>01 — Chọn công cụ</div>
+    <div>02 — Học quy trình</div>
+    <div>03 — Tìm hiểu sâu hơn</div>
+  </div>
+  <p>Có công cụ miễn phí · Xử lý mô hình ngay trên máy · Không cần cài đặt.</p>
+
+  <h2>Công cụ nổi bật (5)</h2>
+  <div class="tool-grid">
+    <a class="tool-card" href="tools/3d-viewer.html"><h3>Trình xem 3D</h3><p>TRÌNH XEM — GLB, glTF, FBX.</p><span class="badge">SẴN SÀNG</span></a>
+    <a class="tool-card" href="tools/analyzer.html"><h3>Phân tích mô hình 3D</h3><p>KIỂM TRA — hình học, tài sản, hiệu năng GLB/FBX trên máy.</p><span class="badge">SẴN SÀNG</span></a>
+    <a class="tool-card" href="tools/mesh-cleaner.html"><h3>Mesh Cleaner</h3><p>HÌNH HỌC — chẩn đoán GLB cục bộ, làm sạch có thể hoàn tác, số liệu trước-sau đã đo.</p><span class="badge">SẴN SÀNG</span></a>
+    <a class="tool-card" href="tools/retopology.html"><h3>Auto Retopology</h3><p>HÌNH HỌC — thử nghiệm cho GLB/FBX cục bộ, kết quả cần xem lại. <b>Bản clone: đang xây dựng.</b></p><span class="badge">SẴN SÀNG</span></a>
+    <a class="tool-card" href="tools/animation.html"><h3>Hoạt ảnh</h3><p>HOẠT ẢNH — nhập nhân vật, nhận diện bộ xương, chọn hoạt ảnh, xem trước rồi xuất.</p><span class="badge">SẴN SÀNG</span></a>
+  </div>
+
+  <h2>Tất cả công cụ (13) — 9 Sẵn sàng + 4 Sắp ra mắt</h2>
+  <div class="tool-grid">
+    <a class="tool-card" href="tools/animation.html"><h3>Animation Tool</h3><p>HOẠT ẢNH — 7 phase: Import → Rig → Mapping → Animation → Retarget → Test Rig → Export.</p><span class="badge">Sẵn sàng</span></a>
+    <a class="tool-card" href="tools/mesh-cleaner.html"><h3>Mesh Cleaner</h3><p>HÌNH HỌC — chẩn đoán GLB cục bộ, làm sạch có thể hoàn tác, số liệu trước-sau đã đo.</p><span class="badge">Sẵn sàng</span></a>
+    <a class="tool-card" href="tools/physics.html"><h3>Phòng thí nghiệm Toán &amp; Vật lý</h3><p>GIÁO DỤC — 12 phòng thí nghiệm tương tác. <b>Bản clone: đang xây dựng.</b></p><span class="badge">Sẵn sàng</span></a>
+    <a class="tool-card" href="tools/3d-viewer.html"><h3>Trình xem 3D</h3><p>TRÌNH XEM — GLB, glTF, FBX.</p><span class="badge">Sẵn sàng</span></a>
+    <a class="tool-card" href="tools/pipeline.html"><h3>Asset Pipeline</h3><p>TỐI ƯU — lộ trình có hướng dẫn cho GLB tĩnh: phân tích, làm sạch, retopology, LOD, texture, xuất, không cần nhập lại. <b>Bản clone: đang xây dựng.</b></p><span class="badge">Sẵn sàng</span></a>
+    <a class="tool-card" href="tools/lod.html"><h3>LOD Generator</h3><p>TỐI ƯU — LOD đề xuất cho GLB tĩnh, đo + kiểm chứng trên trình duyệt. <b>Bản clone: đang xây dựng.</b></p><span class="badge">Sẵn sàng</span></a>
+    <a class="tool-card" href="tools/texture.html"><h3>Texture Optimizer</h3><p>TỐI ƯU — đo UV/texture, tạo UV, bake AO + Normal, thu nhỏ texture cho GLB tĩnh. <b>Bản clone: đang xây dựng.</b></p><span class="badge">Sẵn sàng</span></a>
+    <a class="tool-card" href="tools/retopology.html"><h3>Auto Retopology Alpha</h3><p>HÌNH HỌC — thử nghiệm cho GLB/FBX cục bộ, kết quả cần xem lại. <b>Bản clone: đang xây dựng.</b></p><span class="badge">Sẵn sàng</span></a>
+    <a class="tool-card" href="tools/analyzer.html"><h3>Phân tích mô hình 3D</h3><p>KIỂM TRA — hình học, tài sản, hiệu năng GLB/FBX trên máy.</p><span class="badge">Sẵn sàng</span></a>
+    <a class="tool-card" href="tools/glb-optimizer.html"><h3>GLB Optimizer</h3><p>Tối ưu file GLB.</p><span class="badge soon">Sắp ra mắt</span></a>
+    <a class="tool-card" href="tools/glb-compressor.html"><h3>GLB Compressor</h3><p>Nén file GLB.</p><span class="badge soon">Sắp ra mắt</span></a>
+    <a class="tool-card" href="tools/converter.html"><h3>3D Converter</h3><p>Chuyển đổi định dạng 3D.</p><span class="badge soon">Sắp ra mắt</span></a>
+    <a class="tool-card" href="tools/texture-compressor.html"><h3>Texture Compressor</h3><p>Nén texture.</p><span class="badge soon">Sắp ra mắt</span></a>
+  </div>
+
+  <h2>Danh mục — thêm 16 tên (đều Sắp ra mắt, không mô tả trên trang gốc)</h2>
+  <div class="tool-grid">
+    <a class="tool-card" href="tools/gltf-viewer.html"><h3>glTF Viewer</h3><p>DANH MỤC — Sắp ra mắt.</p><span class="badge soon">Sắp ra mắt</span></a>
+    <a class="tool-card" href="tools/obj-viewer.html"><h3>OBJ Viewer</h3><p>DANH MỤC — Sắp ra mắt.</p><span class="badge soon">Sắp ra mắt</span></a>
+    <a class="tool-card" href="tools/stl-viewer.html"><h3>STL Viewer</h3><p>DANH MỤC — Sắp ra mắt.</p><span class="badge soon">Sắp ra mắt</span></a>
+    <a class="tool-card" href="tools/glb-inspector.html"><h3>GLB Inspector</h3><p>DANH MỤC — Sắp ra mắt.</p><span class="badge soon">Sắp ra mắt</span></a>
+    <a class="tool-card" href="tools/model-statistics.html"><h3>Model Statistics</h3><p>DANH MỤC — Sắp ra mắt.</p><span class="badge soon">Sắp ra mắt</span></a>
+    <a class="tool-card" href="tools/material-inspector.html"><h3>Material Inspector</h3><p>DANH MỤC — Sắp ra mắt.</p><span class="badge soon">Sắp ra mắt</span></a>
+    <a class="tool-card" href="tools/texture-inspector.html"><h3>Texture Inspector</h3><p>DANH MỤC — Sắp ra mắt.</p><span class="badge soon">Sắp ra mắt</span></a>
+    <a class="tool-card" href="tools/model-optimizer.html"><h3>Model Optimizer</h3><p>DANH MỤC — Sắp ra mắt.</p><span class="badge soon">Sắp ra mắt</span></a>
+    <a class="tool-card" href="tools/glb-converter.html"><h3>GLB Converter</h3><p>DANH MỤC — Sắp ra mắt.</p><span class="badge soon">Sắp ra mắt</span></a>
+    <a class="tool-card" href="tools/obj-converter.html"><h3>OBJ Converter</h3><p>DANH MỤC — Sắp ra mắt.</p><span class="badge soon">Sắp ra mắt</span></a>
+    <a class="tool-card" href="tools/stl-converter.html"><h3>STL Converter</h3><p>DANH MỤC — Sắp ra mắt.</p><span class="badge soon">Sắp ra mắt</span></a>
+    <a class="tool-card" href="tools/texture-converter.html"><h3>Texture Converter</h3><p>DANH MỤC — Sắp ra mắt.</p><span class="badge soon">Sắp ra mắt</span></a>
+    <a class="tool-card" href="tools/texture-atlas.html"><h3>Texture Atlas Tool</h3><p>DANH MỤC — Sắp ra mắt.</p><span class="badge soon">Sắp ra mắt</span></a>
+    <a class="tool-card" href="tools/model-validator.html"><h3>Model Validator</h3><p>DANH MỤC — Sắp ra mắt.</p><span class="badge soon">Sắp ra mắt</span></a>
+    <a class="tool-card" href="tools/model-metadata.html"><h3>Model Metadata</h3><p>DANH MỤC — Sắp ra mắt.</p><span class="badge soon">Sắp ra mắt</span></a>
+    <a class="tool-card" href="tools/file-validator.html"><h3>3D File Validator</h3><p>DANH MỤC — Sắp ra mắt.</p><span class="badge soon">Sắp ra mắt</span></a>
+  </div>
+  <p class="muted">Tổng 29 tên riêng (9 Sẵn sàng + 20 Sắp ra mắt). Landscape Studio có trong thanh điều hướng trái của các tool nhưng KHÔNG có trong mục Tất cả công cụ — xem trang <a href="tools/landscape.html">Landscape Studio</a>.</p>
+  <p class="muted" style="margin-top:20px">Bản clone tự viết (không phải mã nguồn của 3DLabTools). Trạng thái Sẵn sàng / Sắp ra mắt ghi theo trang 3dlabtools.com/vi/tools đã quan sát ngày 2026-11-29. Các tool ghi "đang xây dựng" là của bản clone, sẽ làm ở vòng sau. Chạy hoàn toàn trên trình duyệt, không cần localhost — mở qua GitHub Pages từ điện thoại.</p>
+</div>
+</body>
+</html>

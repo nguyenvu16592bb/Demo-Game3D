@@ -1,0 +1,30 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Phân tích mô hình 3D — Demo-Game3D</title>
+<link rel="stylesheet" href="../css/main.css">
+<script type="importmap">
+{ "imports": {
+  "three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js",
+  "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/"
+} }
+</script>
+</head>
+<body>
+<header class="top">
+  <div class="logo">Demo<span>-Game3D</span></div>
+  <h1>Phân tích mô hình 3D / Analyzer</h1>
+  <button id="btn-open" class="primary">Mở một mô hình</button>
+  <button onclick="location.href='../index.html'">← Tất cả công cụ</button>
+  <input type="file" id="file-input" accept=".glb,.gltf,.fbx" hidden>
+</header>
+<div class="home">
+  <p class="muted">Mở file GLB / FBX — file chỉ ở trên máy của bạn. Kiểm tra mesh, xương, skin weights, chân chạm đất và hình học cổ/đầu.</p>
+  <div id="result"><p class="muted">Chưa có mô hình nào.</p></div>
+</div>
+<div id="toast"></div>
+<script type="module" src="../js/analyzer-app.js"></script>
+</body>
+</html>

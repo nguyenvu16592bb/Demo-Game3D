@@ -1,0 +1,458 @@
+{
+  "generatedAt": "2026-11-28T23:33:28.822Z",
+  "note": "Read-only test on real nv2 GLBs in ~/workspace/nhanvat23 (no files copied into the repo). Test Rig scoring is self-defined. Known divergence: file3 (NeckFix) scores 92/100 PASS in the clone vs FAIL 68/100 on the real tool — the clone measures ITS OWN generated rig, whose nearest-bone skinning is smoother than 3DLabTools own auto-skin (instability max 6.13x vs real 110x). Skeleton (64 joints) and mapping (23/23) both match. See docs/PHASES.md Phase 6.",
+  "results": {
+    "file1": {
+      "file": "nhanvat2_1.glb",
+      "size": 2438360,
+      "md5": "63881adb",
+      "meshes": 1,
+      "tris": 50000,
+      "verts": 37613,
+      "height": 1,
+      "feetMinY": 0,
+      "skins": 0,
+      "joints": 0,
+      "jointNames": [],
+      "neck": {
+        "counts": [
+          0,
+          0,
+          0
+        ],
+        "max": 0
+      },
+      "head": {
+        "counts": [
+          35,
+          0,
+          117
+        ],
+        "max": 117
+      },
+      "neckUsable": false,
+      "weightStats": {
+        "verts": 0,
+        "unweighted": 0,
+        "maxDev": 0
+      },
+      "real": {
+        "bones": 0,
+        "tris": 50000,
+        "height": 1,
+        "rig": "Skeleton not usable: Neck has no surrounding geometry"
+      },
+      "clone": {
+        "phase2": "Skeleton not usable: Neck has no surrounding geometry. Skin weights were not generated.",
+        "testRig": "NOT TESTED (no rig)"
+      },
+      "compare": {
+        "phase2_neckError": {
+          "clone": "Skeleton not usable: Neck has no surrounding geometry. Skin weights were not generated.",
+          "real": "Skeleton not usable: Neck has no surrounding geometry",
+          "match": true
+        }
+      }
+    },
+    "file2": {
+      "file": "nhanvat2_Rigged.glb",
+      "size": 3198116,
+      "md5": "367b160e",
+      "meshes": 1,
+      "tris": 50000,
+      "verts": 37637,
+      "height": 1,
+      "feetMinY": 0,
+      "skins": 1,
+      "joints": 21,
+      "jointNames": [
+        "Hips",
+        "Spine",
+        "Spine1",
+        "Neck",
+        "Head",
+        "LeftShoulder",
+        "LeftArm",
+        "LeftForeArm",
+        "LeftHand",
+        "RightShoulder",
+        "RightArm",
+        "RightForeArm",
+        "RightHand",
+        "LeftUpLeg",
+        "LeftLeg",
+        "LeftFoot",
+        "LeftToeBase",
+        "RightUpLeg",
+        "RightLeg",
+        "RightFoot",
+        "RightToeBase"
+      ],
+      "neck": {
+        "counts": [
+          0,
+          0,
+          0
+        ],
+        "max": 0
+      },
+      "head": {
+        "counts": [
+          35,
+          0,
+          117
+        ],
+        "max": 117
+      },
+      "neckUsable": false,
+      "weightStats": {
+        "verts": 37637,
+        "unweighted": 0,
+        "maxDev": 2.9802322387695312e-8
+      },
+      "real": {
+        "bones": 21,
+        "skins": 1,
+        "status": "RIGGED_NEEDS_MAPPING",
+        "mapping": "19/23",
+        "warnings": [
+          "Spine ambiguous",
+          "Chest missing"
+        ]
+      },
+      "clone": {
+        "phase2": "RIGGED_NEEDS_MAPPING",
+        "mapping": "19/23 roles mapped (83%)",
+        "mappingWarnings": [
+          "[High] Spine ambiguous (2 candidates: Spine, Spine1). Pick one manually.",
+          "[Medium] Spine2 missing — no bone matches this role.",
+          "[High] Chest missing — no bone matches this role.",
+          "[Medium] UpperChest missing — no bone matches this role."
+        ],
+        "testRig": {
+          "score": 75,
+          "passed": true,
+          "tests": [
+            {
+              "id": "weights",
+              "label": "Skin weights sum to 1.0",
+              "max": 15,
+              "points": 15,
+              "passed": true,
+              "severity": "Low",
+              "fix": "Re-skin: weights must sum to 1.0 on every vertex."
+            },
+            {
+              "id": "unweighted",
+              "label": "Every vertex weighted",
+              "max": 10,
+              "points": 10,
+              "passed": true,
+              "severity": "Low",
+              "fix": "Bind the unweighted vertices to their nearest bone."
+            },
+            {
+              "id": "joints-inside",
+              "label": "Joints inside mesh volume",
+              "max": 15,
+              "points": 15,
+              "passed": true,
+              "severity": "Medium",
+              "fix": "Move joints inside the mesh (check Neck/Head first)."
+            },
+            {
+              "id": "feet-ground",
+              "label": "Feet on ground (min Y ≈ 0)",
+              "max": 10,
+              "points": 10,
+              "passed": true,
+              "severity": "Medium",
+              "fix": "Ground-snap the model: lowest vertex Y must be 0."
+            },
+            {
+              "id": "symmetry",
+              "label": "Left/right bone symmetry",
+              "max": 10,
+              "points": 10,
+              "passed": true,
+              "severity": "Low",
+              "fix": "Mirror the longer side onto the shorter side."
+            },
+            {
+              "id": "neck-geometry",
+              "label": "Neck/Head surrounding geometry",
+              "max": 10,
+              "points": 0,
+              "passed": false,
+              "severity": "Critical",
+              "fix": "Add real solid neck geometry inside the mesh (hidden cylinder) — see docs/PHASES.md Phase 2."
+            },
+            {
+              "id": "stretch-p95",
+              "label": "Pose deformation stretch (p95)",
+              "max": 15,
+              "points": 12,
+              "passed": false,
+              "severity": "Medium",
+              "fix": "A few vertices stretch hard — check skin weights near the neck/core and helmet/horns."
+            },
+            {
+              "id": "stretch-max",
+              "label": "Pose deformation stretch (max)",
+              "max": 15,
+              "points": 2.7,
+              "passed": false,
+              "severity": "High",
+              "fix": "Isolated vertices stretch — usually added neck/core verts or props weighted to the wrong bone."
+            }
+          ],
+          "issues": [
+            {
+              "id": "neck-geometry",
+              "label": "Neck/Head surrounding geometry",
+              "max": 10,
+              "points": 0,
+              "passed": false,
+              "severity": "Critical",
+              "fix": "Add real solid neck geometry inside the mesh (hidden cylinder) — see docs/PHASES.md Phase 2."
+            },
+            {
+              "id": "stretch-p95",
+              "label": "Pose deformation stretch (p95)",
+              "max": 15,
+              "points": 12,
+              "passed": false,
+              "severity": "Medium",
+              "fix": "A few vertices stretch hard — check skin weights near the neck/core and helmet/horns."
+            },
+            {
+              "id": "stretch-max",
+              "label": "Pose deformation stretch (max)",
+              "max": 15,
+              "points": 2.7,
+              "passed": false,
+              "severity": "High",
+              "fix": "Isolated vertices stretch — usually added neck/core verts or props weighted to the wrong bone."
+            }
+          ],
+          "issueCount": 3,
+          "severity": {
+            "Critical": 1,
+            "High": 1,
+            "Medium": 1,
+            "Low": 0
+          },
+          "selfDefined": true
+        },
+        "stretch": {
+          "p95": 1.0000008318103046,
+          "max": 66.75485202855344,
+          "n": 9375
+        },
+        "instability": {
+          "p95": 1.800623086311979,
+          "max": 28.302512642352124,
+          "n": 12546
+        }
+      },
+      "compare": {
+        "phase2": {
+          "clone": "RIGGED_NEEDS_MAPPING",
+          "real": "RIGGED_NEEDS_MAPPING",
+          "match": true
+        },
+        "mapping": {
+          "clone": "19/23 roles mapped (83%)",
+          "real": "19/23",
+          "match": true
+        },
+        "testRig": {
+          "clone": "75/100 PASS",
+          "real": "not measured live on this file (rig accepted; Test Rig was run on NeckFix, not Rigged)"
+        }
+      }
+    },
+    "file3": {
+      "file": "nhanvat2_NeckFix.glb",
+      "size": 2519632,
+      "md5": "21e451bd",
+      "meshes": 1,
+      "tris": 52016,
+      "verts": 39753,
+      "height": 1,
+      "feetMinY": 0,
+      "skins": 0,
+      "joints": 0,
+      "jointNames": [],
+      "neck": {
+        "counts": [
+          242,
+          306,
+          178
+        ],
+        "max": 306
+      },
+      "head": {
+        "counts": [
+          35,
+          0,
+          117
+        ],
+        "max": 117
+      },
+      "neckUsable": true,
+      "weightStats": {
+        "verts": 0,
+        "unweighted": 0,
+        "maxDev": 0
+      },
+      "real": {
+        "profile": "Standard 64",
+        "joints": 64,
+        "mapping": "23/23",
+        "testRig": "FAIL 68/100",
+        "stretchMax": 110,
+        "stretchP95": 1.45
+      },
+      "clone": {
+        "generatedRig": "Standard 64: 64 joints",
+        "mapping": "23/23 roles mapped (100%)",
+        "testRig": {
+          "score": 92,
+          "passed": true,
+          "tests": [
+            {
+              "id": "weights",
+              "label": "Skin weights sum to 1.0",
+              "max": 15,
+              "points": 15,
+              "passed": true,
+              "severity": "Low",
+              "fix": "Re-skin: weights must sum to 1.0 on every vertex."
+            },
+            {
+              "id": "unweighted",
+              "label": "Every vertex weighted",
+              "max": 10,
+              "points": 10,
+              "passed": true,
+              "severity": "Low",
+              "fix": "Bind the unweighted vertices to their nearest bone."
+            },
+            {
+              "id": "joints-inside",
+              "label": "Joints inside mesh volume",
+              "max": 15,
+              "points": 14.3,
+              "passed": true,
+              "severity": "Medium",
+              "fix": "Move joints inside the mesh (check Neck/Head first)."
+            },
+            {
+              "id": "feet-ground",
+              "label": "Feet on ground (min Y ≈ 0)",
+              "max": 10,
+              "points": 10,
+              "passed": true,
+              "severity": "Medium",
+              "fix": "Ground-snap the model: lowest vertex Y must be 0."
+            },
+            {
+              "id": "symmetry",
+              "label": "Left/right bone symmetry",
+              "max": 10,
+              "points": 10,
+              "passed": true,
+              "severity": "Low",
+              "fix": "Mirror the longer side onto the shorter side."
+            },
+            {
+              "id": "neck-geometry",
+              "label": "Neck/Head surrounding geometry",
+              "max": 10,
+              "points": 10,
+              "passed": true,
+              "severity": "Critical",
+              "fix": "Add real solid neck geometry inside the mesh (hidden cylinder) — see docs/PHASES.md Phase 2."
+            },
+            {
+              "id": "stretch-p95",
+              "label": "Pose deformation stretch (p95)",
+              "max": 15,
+              "points": 15,
+              "passed": true,
+              "severity": "Medium",
+              "fix": "A few vertices stretch hard — check skin weights near the neck/core and helmet/horns."
+            },
+            {
+              "id": "stretch-max",
+              "label": "Pose deformation stretch (max)",
+              "max": 15,
+              "points": 7.3,
+              "passed": false,
+              "severity": "Low",
+              "fix": "Isolated vertices stretch — usually added neck/core verts or props weighted to the wrong bone."
+            }
+          ],
+          "issues": [
+            {
+              "id": "stretch-max",
+              "label": "Pose deformation stretch (max)",
+              "max": 15,
+              "points": 7.3,
+              "passed": false,
+              "severity": "Low",
+              "fix": "Isolated vertices stretch — usually added neck/core verts or props weighted to the wrong bone."
+            }
+          ],
+          "issueCount": 1,
+          "severity": {
+            "Critical": 0,
+            "High": 0,
+            "Medium": 0,
+            "Low": 1
+          },
+          "selfDefined": true
+        },
+        "stretch": {
+          "p95": 1,
+          "max": 15.228323397986076,
+          "n": 15423
+        },
+        "instability": {
+          "p95": 1.04259899233765,
+          "max": 6.126157578269655,
+          "n": 13251
+        }
+      },
+      "compare": {
+        "phase2_generatedRig": {
+          "clone": "64 joints",
+          "real": "64 joints",
+          "match": true
+        },
+        "mapping": {
+          "clone": "23/23 roles mapped (100%)",
+          "real": "23/23",
+          "match": true
+        },
+        "testRig": {
+          "clone": "92/100 PASS",
+          "real": "FAIL 68/100",
+          "match": false,
+          "why": "DIVERGENCE (measured, not a bug in the comparison): the clone scores the GENERATED rig (my nearest-bone 2-bone inverse-distance skinning), which is smoother than 3DLabTools own auto-skin on this chibi orc — neighbor-instability max 6.13x vs the real tool 110x, p95 1.04 vs ~1.45. The real 68/100 FAIL was driven by THEIR skinning on the added neck/core verts, not by the skeleton (64 joints + 23/23 mapping both match). Forcing the clone score to 68 would mean punishing a smoother rig. The clone Test Rig therefore reports its own measurement honestly; see docs/PHASES.md Phase 6."
+        },
+        "stretch": {
+          "clone": {
+            "p95": 1.04259899233765,
+            "max": 6.126157578269655
+          },
+          "real": {
+            "p95": 1.45,
+            "max": 110
+          }
+        }
+      }
+    }
+  }
+}

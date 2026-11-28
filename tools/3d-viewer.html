@@ -1,0 +1,178 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Trình xem 3D — Demo-Game3D 3D Viewer</title>
+<link rel="stylesheet" href="../css/main.css">
+<script type="importmap">
+{ "imports": {
+  "three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js",
+  "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/"
+} }
+</script>
+</head>
+<body>
+<header class="top">
+  <div class="logo">Demo<span>-Game3D</span></div>
+  <span id="crumb">Trình xem 3D / Chưa tải mô hình</span>
+  <button id="btn-help" title="Trợ giúp">?</button>
+  <button id="btn-what">Công cụ này làm gì</button>
+  <button id="btn-import" class="primary">Import Model</button>
+  <button id="btn-my-models">Mô hình của tôi</button>
+  <button id="btn-save" disabled>Lưu</button>
+  <button id="btn-close-panel" title="Ẩn/hiện panel cảnh">×</button>
+  <button id="btn-lang">VI / EN</button>
+  <button onclick="alert('Bản clone demo — không cần đăng nhập.')">Đăng nhập</button>
+  <button id="btn-upload">Tải lên</button>
+  <input type="file" id="file-input" accept=".glb,.gltf,.fbx" hidden>
+  <div id="what-box">
+    <h3>Trình xem 3D làm gì — 4 bước</h3>
+    <ol>
+      <li><b>Nhập mô hình</b> — GLB · glTF · FBX, file chỉ ở trên máy của bạn.</li>
+      <li><b>Kiểm tra và chỉnh sửa</b> — hình học, vật liệu, lưới, texture, hoạt ảnh; căn giữa, đặt xuống mặt đất, xoay, đo, chú thích.</li>
+      <li><b>Xem trước hoạt ảnh</b> — phát clip trong mô hình (nếu có).</li>
+      <li><b>Tải xuống GLB gốc</b> — tải lại đúng file gốc đã nhập.</li>
+    </ol>
+    <p class="muted">Ghi chú: nút Đo lường và Chia sẻ/Embed không thấy khi chưa có model (chưa quan sát được) nên bản clone không bịa thêm — xem docs/PHASES.md.</p>
+  </div>
+</header>
+<div class="layout viewer-layout">
+  <div class="left-col">
+    <nav class="side">
+      <a href="3d-viewer.html" class="active">Trình xem <span class="tag">●</span></a>
+      <a href="analyzer.html">Phân tích</a>
+      <a href="mesh-cleaner.html">Làm sạch</a>
+      <a href="retopology.html">Retopology</a>
+      <a href="lod.html">LOD</a>
+      <a href="texture.html">Texture</a>
+      <a href="animation.html">Hoạt ảnh</a>
+      <a href="landscape.html">Cảnh quan</a>
+    </nav>
+    <aside id="scene-panel">
+      <h2>CẢNH / SCENE</h2>
+      <section><h3>CAMERA</h3>
+        <div class="btn-row">
+          <button data-cam="front">Front</button><button data-cam="back">Back</button>
+          <button data-cam="left">Left</button><button data-cam="right">Right</button>
+          <button data-cam="top">Top</button><button data-cam="bottom">Bottom</button>
+          <button data-cam="iso">Iso</button>
+        </div>
+      </section>
+      <section><h3>CHẾ ĐỘ XEM</h3>
+        <label><input type="checkbox" id="opt-autorotate"> Tự xoay</label><br>
+        <label><input type="checkbox" id="opt-grid" checked> Lưới</label><br>
+        <label><input type="checkbox" id="opt-axes"> Trục</label><br>
+        <label><input type="checkbox" id="opt-shadows" checked> Bóng đổ</label><br>
+        <label>Phép chiếu <select id="sel-projection"><option>Phối cảnh</option></select></label><br>
+        <label>FOV <input type="range" id="fov" min="20" max="120" value="45"> <span id="fov-val">45°</span></label>
+      </section>
+      <section><h3>CHÚ THÍCH</h3>
+        <button id="btn-add-note">+</button>
+        <ul id="notes-list"><li class="muted">Chưa có chú thích nào</li></ul>
+      </section>
+      <section><h3>ÁNH SÁNG</h3>
+        <label>Đèn chính <input type="range" id="light-key" min="0" max="5" step="0.1" value="1.8"> <span id="light-key-val">1.8</span></label><br>
+        <label>Đèn phụ <input type="range" id="light-fill" min="0" max="5" step="0.1" value="1.2"> <span id="light-fill-val">1.2</span></label><br>
+        <label>Đèn viền <input type="range" id="light-rim" min="0" max="5" step="0.1" value="2.0"> <span id="light-rim-val">2.0</span></label><br>
+        <label>Ánh sáng môi trường <input type="range" id="light-ambient" min="0" max="2" step="0.1" value="0.5"> <span id="light-ambient-val">0.5</span></label><br>
+        <label>Nhiệt độ màu <input type="range" id="light-temp" min="3000" max="10000" step="100" value="6500"> <span id="light-temp-val">6500K</span></label><br>
+        <button id="btn-adv-light">Ánh sáng nâng cao</button>
+        <div id="adv-light" hidden>
+          <label>Màu đèn chính <input type="color" id="col-key" value="#ffffff"></label><br>
+          <label>Màu đèn phụ <input type="color" id="col-fill" value="#ffffff"></label><br>
+          <label>Màu đèn viền <input type="color" id="col-rim" value="#ffffff"></label>
+        </div>
+      </section>
+      <section><h3>MÀU NỀN</h3>
+        <div class="btn-row">
+          <button data-bg="#000000">Đen</button><button data-bg="#1a1d24">Tối</button>
+          <button data-bg="#808080">Xám</button><button data-bg="#e0e0e0">Sáng</button>
+          <button data-bg="#ffffff">Trắng</button><button data-bg="#d3d3d3">Xám sáng</button>
+        </div>
+        <label>Tùy chỉnh <input type="color" id="bg-custom" value="#1a1d24"></label><br>
+        <button id="btn-reset-bg">Khôi phục màu nền mặc định</button>
+      </section>
+      <section><h3>GIAO DIỆN</h3>
+        <select id="sel-theme"><option value="dark">Tối</option><option value="light">Sáng</option><option value="system">Hệ thống</option></select>
+        <button id="btn-reset-layout">Đặt lại bố cục</button>
+      </section>
+      <details><summary>Camera nâng cao</summary>
+        <label>Gần <input type="number" id="cam-near" value="0.01" step="0.01"></label><br>
+        <label>Xa <input type="number" id="cam-far" value="1000"></label><br>
+        <label>Thu phóng <input type="number" id="cam-zoom" value="1.00" step="0.01" min="0.01" max="100"></label><br>
+        <label>Lề khi vừa khít <input type="number" id="fit-margin" value="1.15" step="0.05" min="1" max="3">x</label><br>
+        <button id="btn-reset-cam">Đặt lại camera</button>
+      </details>
+    </aside>
+  </div>
+  <main class="workspace">
+    <div id="viewport">
+      <div class="hint">Kéo để xoay · Cuộn để thu phóng · Kéo chuột phải để di chuyển
+        <span style="float:right"><button id="btn-undo" disabled>↩ Undo</button> <button id="btn-redo" disabled>↪ Redo</button></span>
+      </div>
+      <button id="btn-scene-settings">Cài đặt cảnh ⚙</button>
+      <div id="scene-settings" hidden>
+        <h3>Môi trường</h3>
+        <div class="btn-row">
+          <button data-env="studio">Cảnh Studio</button><button data-env="studio-bg">Nền Studio</button>
+          <button data-env="japan-garden">Vườn Nhật</button><button data-env="sunset">Hoàng hôn</button>
+          <button data-env="beach">Bờ biển</button><button data-env="mountain-sunrise">Bình minh trên Núi</button>
+          <button data-env="room">Căn phòng</button><button data-env="white-room">Phòng Trắng</button>
+        </div>
+        <button id="btn-clear-env">Xóa môi trường</button>
+        <label>Nền <select id="sel-env-bg"><option>Màu</option><option>Trong suốt</option></select></label><br>
+        <label>Màu nền <input type="color" id="env-bg-color" value="#1a1d24"></label><br>
+        <label>Màu môi trường <input type="color" id="env-color" value="#ffffff"></label><br>
+        <label>Độ phơi sáng <input type="range" id="exposure" min="0.1" max="3" step="0.05" value="1"> <span id="exposure-val">1.00</span></label><br>
+        <button id="btn-reset-env">Đặt lại môi trường</button>
+      </div>
+      <div id="empty-state">
+        <h2>Chưa tải mô hình</h2>
+        <p>Nhập một mô hình để kiểm tra, chỉnh sửa và chia sẻ, hoặc mở một mô hình từ Mô hình của tôi.</p>
+        <button id="btn-import2" class="primary">Nhập mô hình</button>
+        <p><a href="https://3dlabtools.com/resources">Mở từ Tài nguyên</a></p>
+        <p class="muted">GLB · glTF · FBX · Tệp cục bộ nằm lại trong trình duyệt của bạn.</p>
+      </div>
+      <div class="toolbar bottom">
+        <select id="nav-mode"><option>Quay quanh</option><option>Di chuyển</option><option>Thu phóng</option></select>
+        <button id="tb-reset">Đặt lại camera</button>
+        <button id="tb-fit">Vừa khít</button>
+        <button id="tb-grid" class="on">Lưới</button>
+        <button id="tb-autorotate">Tự xoay</button>
+        <button id="tb-add-note">Thêm chú thích</button>
+        <select id="sel-display"><option value="material">Vật liệu</option><option value="solid">Khối đặc</option><option value="matcap">Matcap</option><option value="uv">Kiểm tra UV</option><option value="normals">Pháp tuyến</option></select>
+        <button id="tb-screenshot">Chụp ảnh màn hình</button>
+        <button id="tb-fullscreen">Toàn màn hình</button>
+      </div>
+    </div>
+    <div class="anim-strip">
+      <b>HOẠT ẢNH <span id="anim-count">0</span></b>
+      <span id="anim-list">Không có hoạt ảnh — Mô hình này không có đoạn hoạt ảnh nào.</span>
+      <span id="anim-controls"></span>
+    </div>
+  </main>
+  <aside class="state">
+    <h2>MÔ HÌNH / MODEL</h2>
+    <p id="model-empty">Chưa tải mô hình.</p>
+    <p class="muted">Chọn một đối tượng để kiểm tra.</p>
+    <ul id="obj-tree" class="bones"></ul>
+    <div id="obj-info"></div>
+    <details id="model-props"><summary>THUỘC TÍNH MÔ HÌNH</summary>
+      <div class="actions">
+        <button id="btn-center" disabled>Căn giữa mô hình</button>
+        <button id="btn-ground" disabled>Đặt xuống mặt đất</button>
+        <button id="btn-reset-pos" disabled>Đặt lại vị trí mô hình</button>
+        <button id="btn-refresh-size" disabled>KÍCH THƯỚC / Làm mới kích thước</button>
+      </div>
+      <p id="size-info">Không có kích thước</p>
+      <label>Đơn vị <select id="sel-unit"><option value="m">mét (m)</option><option value="cm">cm</option><option value="mm">mm</option></select></label><br>
+      <button id="btn-download" disabled>Tải xuống GLB gốc</button>
+    </details>
+    <div class="actions" style="margin-top:10px"><button id="btn-download2" disabled>Tải xuống</button></div>
+  </aside>
+</div>
+<div id="toast"></div>
+<script type="module" src="../js/viewer-app.js"></script>
+</body>
+</html>

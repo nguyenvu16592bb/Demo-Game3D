@@ -1,0 +1,63 @@
+// import.js — load GLB/FBX locally via FileReader (no server upload). Browser only.
+import * as THREE from 'three';
+import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import { FBXLoader } from 'three/addons/loaders/FBXLoader.js';
+
+export async function loadCharacterFile(file) {
+  const buf = await file.arrayBuffer();
+  let obj, animations = [];
+  if (/\.glb$/i.test(file.name) || /\.gltf$/i.test(file.name)) {
+    const res = await new GLTFLoader().parseAsync(buf, '');
+    obj = res.scene;
+    animations = res.animations || [];
+  } else if (/\.fbx$/i.test(file.name)) {
+    obj = new FBXLoader().parse(buf, '');
+    animations = obj.animations || [];
+  } else {
+    throw new Error('Only .glb / .fbx are accepted (GLB · FBX · local files stay in your browser).');
+  }
+  obj.updateMatrixWorld(true);
+  const stats = analyzeCharacter(obj, file);
+  stats.animations = animations.map((a) => ({ name: a.name || '(unnamed)', duration: a.duration }));
+  stats.originalFile = file;
+  return { object: obj, stats, animations };
+}
+
+function analyzeCharacter(obj, file) {
+  let meshes = 0, skinnedMeshes = 0, tris = 0, verts = 0;
+  const bones = [];
+  const positions = [];
+  obj.traverse((o) => {
+    if (o.isMesh || o.isSkinnedMesh) {
+      meshes++;
+      if (o.isSkinnedMesh) skinnedMeshes++;
+      const g = o.geometry;
+      if (g) {
+        const pos = g.attributes.position;
+        if (pos) {
+          verts += pos.count;
+          tris += (g.index ? g.index.count : pos.count) / 3;
+          const step = Math.max(1, Math.floor(pos.count / 4000));
+          const v = new THREE.Vector3();
+          for (let i = 0; i < pos.count; i += step) {
+            v.fromBufferAttribute(pos, i).applyMatrix4(o.matrixWorld);
+            positions.push([v.x, v.y, v.z]);
+          }
+        }
+      }
+    }
+    if (o.isBone) bones.push(o.name);
+  });
+  const box = new THREE.Box3().setFromObject(obj);
+  const size = box.getSize(new THREE.Vector3());
+  const height = size.y || 1;
+  return {
+    name: file.name, size: file.size,
+    meshes, skinnedMeshes,
+    tris: Math.round(tris), verts,
+    bones, jointCount: bones.length,
+    height, feetMinY: box.min.y,
+    positions, // sampled world positions (for Neck/Head geometry check)
+    rigUsable: skinnedMeshes > 0 && bones.length >= 15,
+  };
+}

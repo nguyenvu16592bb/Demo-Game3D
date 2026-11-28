@@ -1,0 +1,38 @@
+// i18n.js — VI/EN dictionary for main labels. Vietnamese is primary.
+export const I18N = {
+  vi: {
+    title: 'Hoạt ảnh', subtitle: 'Animation', whatDoes: 'Công cụ này làm gì',
+    importCharacter: 'Nhập nhân vật', importTarget: 'Nhập nhân vật mục tiêu',
+    notLoaded: 'Character not loaded', loaded: 'Đã tải nhân vật',
+    packs: 'GÓI HOẠT ẢNH', workspace: 'Không gian làm việc hoạt ảnh',
+    state: 'TRẠNG THÁI HIỆN TẠI', inspector: 'Bảng kiểm tra hoạt ảnh',
+    details: 'Details', rig: 'Rig', validation: 'Validation',
+    steps: 'Các bước quy trình', next: 'Tiếp theo',
+    play: 'Phát', stop: 'Dừng', replay: 'Phát lại', loop: 'Lặp',
+    speed: 'Tốc độ', searchPacks: 'Tìm gói', searchAnims: 'Tìm hoạt ảnh trong gói',
+    selectAll: 'Chọn tất cả', deselect: 'Bỏ chọn', selected: 'Đã chọn', notRun: 'Chưa chạy',
+    generateRetarget: 'Generate Retarget', applySelected: 'Apply Selected',
+    exportGlb: 'Tải GLB đã áp dụng hoạt ảnh', exportManifest: 'Tải manifest JSON',
+    generateRig: 'Tạo bộ xương & Skin', testRig: 'Test Rig',
+    searchBone: 'Tìm xương…', noSkeleton: 'Chưa có bộ xương mục tiêu.',
+    signIn: 'Đăng nhập', upload: 'Tải lên',
+  },
+  en: {
+    title: 'Animation', subtitle: 'Hoạt ảnh', whatDoes: 'What does this tool do',
+    importCharacter: 'Import Character', importTarget: 'Import target character',
+    notLoaded: 'Character not loaded', loaded: 'Character loaded',
+    packs: 'ANIMATION PACKS', workspace: 'Animation workspace',
+    state: 'CURRENT STATE', inspector: 'Animation inspector',
+    details: 'Details', rig: 'Rig', validation: 'Validation',
+    steps: 'Workflow steps', next: 'Next',
+    play: 'Play', stop: 'Stop', replay: 'Replay', loop: 'Loop',
+    speed: 'Playback speed', searchPacks: 'Search packs', searchAnims: 'Search animations in pack',
+    selectAll: 'Select all', deselect: 'Deselect', selected: 'Selected', notRun: 'Not run',
+    generateRetarget: 'Generate Retarget', applySelected: 'Apply Selected',
+    exportGlb: 'Download GLB with animation applied', exportManifest: 'Download manifest JSON',
+    generateRig: 'Generate Rig & Skin', testRig: 'Test Rig',
+    searchBone: 'Search bone…', noSkeleton: 'No target skeleton.',
+    signIn: 'Sign in', upload: 'Upload',
+  },
+};
+export function t(lang, key) { return (I18N[lang] && I18N[lang][key]) || I18N.vi[key] || key; }

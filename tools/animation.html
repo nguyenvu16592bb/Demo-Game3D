@@ -1,0 +1,138 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Hoạt ảnh — Demo-Game3D Animation Tool</title>
+<link rel="stylesheet" href="../css/main.css">
+<script type="importmap">
+{ "imports": {
+  "three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js",
+  "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/"
+} }
+</script>
+</head>
+<body>
+<header class="top">
+  <div class="logo">Demo<span>-Game3D</span></div>
+  <h1>Hoạt ảnh / Animation</h1>
+  <button id="btn-what">Công cụ này làm gì</button>
+  <span id="char-status" class="status bad">Character not loaded</span>
+  <button id="btn-import" class="primary">Nhập nhân vật / Import Character</button>
+  <button id="btn-import-target">Nhập nhân vật mục tiêu</button>
+  <button id="btn-lang">VI / EN</button>
+  <button onclick="alert('Clone demo — không cần đăng nhập.')">Đăng nhập / Sign in</button>
+  <input type="file" id="file-input" accept=".glb,.gltf,.fbx" hidden>
+  <div id="what-box">
+    <p>Tải lên một nhân vật GLB, kiểm tra xem bộ xương có thể dùng được hay không, chọn hoạt ảnh và xem trước kết quả. Bạn có thể tải xuống tệp GLB đã được áp dụng hoạt ảnh.</p>
+    <p class="muted">Everything runs locally in your browser. No files are uploaded. Clips trong bản clone này là procedural (tự sinh), không phải file FBX gốc của 3DLabTools.</p>
+  </div>
+</header>
+<div class="layout">
+  <nav class="side">
+    <a href="3d-viewer.html">Trình xem 3D <span class="tag">Viewer</span></a>
+    <a href="analyzer.html">Phân tích mô hình 3D</a>
+    <a href="mesh-cleaner.html">Mesh Cleaner</a>
+    <a href="retopology.html">Auto Retopology</a>
+    <a href="lod.html">LOD Generator</a>
+    <a href="texture.html">Texture Optimizer</a>
+    <a href="animation.html" class="active">Hoạt ảnh <span class="tag">●</span></a>
+    <a href="landscape.html">Landscape Studio</a>
+    <a href="../index.html">← Tất cả công cụ</a>
+  </nav>
+  <aside class="packs">
+    <h2>GÓI HOẠT ẢNH / ANIMATION PACKS</h2>
+    <input id="pack-search" placeholder="Tìm gói / Search packs" style="width:100%;margin-bottom:8px">
+    <div id="pack-list"></div>
+    <h2 style="margin-top:14px">Tài nguyên hoạt ảnh</h2>
+    <input id="anim-resource-slug" placeholder="Animation Resource slug" style="width:100%;margin-bottom:6px">
+    <button id="btn-open-resource" disabled style="width:100%">Mở nguồn hoạt ảnh</button>
+    <button id="btn-import-retarget-glb" style="width:100%;margin-top:6px" onclick="document.getElementById('file-input').click()">Nhập GLB hoạt ảnh đã retarget</button>
+    <p class="muted">GLB · FBX · Local files stay in your browser.</p>
+  </aside>
+  <main class="workspace">
+    <div id="viewport">
+      <div class="toolbar">
+        <span class="muted" style="align-self:center">Navigation: Orbit</span>
+        <button id="tb-reset">Đặt lại camera</button>
+        <button id="tb-fit">Vừa khít mô hình</button>
+        <button id="tb-grid" class="on">Lưới</button>
+        <button id="tb-axes" class="on">Trục</button>
+        <button id="tb-skeleton">Bộ xương</button>
+        <button id="tb-display">Display: material</button>
+        <button id="tb-fullscreen">Toàn màn hình</button>
+      </div>
+    </div>
+    <div>
+      <h3 id="pack-title" style="margin:4px 0">—</h3>
+      <div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:8px">
+        <input id="clip-search" placeholder="Tìm hoạt ảnh trong gói / Search animations in pack" style="flex:1;min-width:180px">
+        <button id="btn-select-all">Chọn tất cả / Select all</button>
+        <button id="btn-deselect">Bỏ chọn / Deselect</button>
+      </div>
+      <div id="clip-cards"></div>
+    </div>
+    <div class="playback">
+      <button id="btn-play">▶ Phát / Play</button>
+      <button id="btn-stop">■ Dừng / Stop</button>
+      <input type="range" id="timeline" min="0" max="100" value="0">
+      <span id="time-label">0.00 / 0.00s</span>
+      <label><input type="checkbox" id="opt-loop" checked> Lặp / Loop</label>
+      <label>Tốc độ <select id="speed-select">
+        <option value="0.25">0.25×</option><option value="0.5">0.5×</option>
+        <option value="1" selected>1×</option><option value="1.5">1.5×</option><option value="2">2×</option>
+      </select></label>
+      <button id="btn-replay">Phát lại / Replay</button>
+    </div>
+    <div class="actions">
+      <button id="btn-gen-retarget" class="primary" disabled>Generate Retarget</button>
+      <button id="btn-apply-selected" disabled>Apply Selected</button>
+      <button id="btn-export-glb" class="primary" disabled>Tải GLB đã áp dụng hoạt ảnh</button>
+      <button id="btn-export-manifest" disabled>Tải manifest JSON</button>
+    </div>
+    <div id="retarget-results"></div>
+    <div>
+      <h3 style="margin:4px 0">Các bước quy trình / Workflow steps</h3>
+      <div id="steps"></div>
+      <p class="muted" id="next-label">Tiếp theo: Select a character</p>
+    </div>
+  </main>
+  <aside class="state">
+    <h2>TRẠNG THÁI HIỆN TẠI / CURRENT STATE</h2>
+    <div class="insp-tabs">
+      <button class="insp-tab active" data-tab="details">Details</button>
+      <button class="insp-tab" data-tab="rig">Rig</button>
+      <button class="insp-tab" data-tab="validation">Validation</button>
+    </div>
+    <div id="panel-details" class="insp-panel active"></div>
+    <div id="panel-rig" class="insp-panel">
+      <div style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:8px">
+        <input id="bone-search" placeholder="Tìm xương… / Search bone…" style="flex:1;min-width:120px">
+        <select id="rig-profile-select">
+          <option value="basic35">Basic 35</option>
+          <option value="standard64" selected>Standard 64</option>
+          <option value="advanced133">Advanced 133</option>
+        </select>
+      </div>
+      <div class="actions" style="margin-bottom:8px">
+        <button id="btn-gen-rig">Tạo bộ xương &amp; Skin</button>
+        <button id="btn-test-rig">Test Rig</button>
+      </div>
+      <div id="rig-dynamic"></div>
+    </div>
+    <div id="panel-validation" class="insp-panel"></div>
+    <p class="muted" style="margin-top:12px">Retarget tab: available once the character has a usable rig.</p>
+  </aside>
+</div>
+<dialog id="review-dialog">
+  <h3>Confirm retarget review</h3>
+  <p>Kết quả REVIEW cần bạn xem thực tế toàn bộ clip trên mesh đích (foot contact, tư thế kết thúc, shoulder distortion) rồi mới Accept &amp; Apply. Kết quả FAIL không được đưa vào export.</p>
+  <div class="actions">
+    <button id="btn-confirm-review" class="primary">Đã xem — Accept &amp; Apply</button>
+    <button id="btn-cancel-review">Hủy</button>
+  </div>
+</dialog>
+<div id="toast"></div>
+<script type="module" src="../js/app.js"></script>
+</body>
+</html>
