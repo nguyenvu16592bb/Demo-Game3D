@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-11-28T23:33:28.822Z",
+  "generatedAt": "2026-11-28T23:51:43.236Z",
   "note": "Read-only test on real nv2 GLBs in ~/workspace/nhanvat23 (no files copied into the repo). Test Rig scoring is self-defined. Known divergence: file3 (NeckFix) scores 92/100 PASS in the clone vs FAIL 68/100 on the real tool — the clone measures ITS OWN generated rig, whose nearest-bone skinning is smoother than 3DLabTools own auto-skin (instability max 6.13x vs real 110x). Skeleton (64 joints) and mapping (23/23) both match. See docs/PHASES.md Phase 6.",
   "results": {
     "file1": {

@@ -1,0 +1,135 @@
+{
+  "generatedAt": "2026-11-28T23:51:54.814Z",
+  "note": "Read-only test on real nv2 GLBs in ~/workspace/nhanvat23 (no files copied into the repo). Per-primitive LOCAL geometry, weld tolerance 1e-4 m. Cleaning = weld duplicates + drop degenerate/zero-area + drop isolated verts; small components kept by default.",
+  "results": {
+    "nhanvat2_1.glb": {
+      "size": 2438360,
+      "md5": "63881adb",
+      "prims": 1,
+      "before": {
+        "verts": 37613,
+        "tris": 50000,
+        "duplicateVerts": 12647,
+        "degenerateFaces": 0,
+        "zeroAreaFaces": 0,
+        "nonManifoldEdges": 0,
+        "openEdges": 23072,
+        "isolatedVerts": 0,
+        "isolatedFaces": 234,
+        "components": 1249,
+        "smallComponents": 360,
+        "smallComponentTris": 532,
+        "uvSeams": 10229,
+        "uvSeamVerts": 12578
+      },
+      "after": {
+        "verts": 24966,
+        "tris": 50000,
+        "duplicateVerts": 0,
+        "degenerateFaces": 0,
+        "zeroAreaFaces": 0,
+        "nonManifoldEdges": 0,
+        "openEdges": 0,
+        "isolatedVerts": 0,
+        "isolatedFaces": 0,
+        "components": 1,
+        "smallComponents": 0,
+        "smallComponentTris": 0,
+        "uvSeams": 0,
+        "uvSeamVerts": 0
+      },
+      "removed": {
+        "duplicateVerts": 12647,
+        "degenerateFaces": 0,
+        "zeroAreaFaces": 0,
+        "isolatedVerts": 0
+      }
+    },
+    "nhanvat2_Rigged.glb": {
+      "size": 3198116,
+      "md5": "367b160e",
+      "prims": 1,
+      "before": {
+        "verts": 37637,
+        "tris": 50000,
+        "duplicateVerts": 12671,
+        "degenerateFaces": 0,
+        "zeroAreaFaces": 0,
+        "nonManifoldEdges": 0,
+        "openEdges": 23072,
+        "isolatedVerts": 0,
+        "isolatedFaces": 234,
+        "components": 1249,
+        "smallComponents": 360,
+        "smallComponentTris": 532,
+        "uvSeams": 10229,
+        "uvSeamVerts": 12578
+      },
+      "after": {
+        "verts": 24966,
+        "tris": 50000,
+        "duplicateVerts": 0,
+        "degenerateFaces": 0,
+        "zeroAreaFaces": 0,
+        "nonManifoldEdges": 0,
+        "openEdges": 0,
+        "isolatedVerts": 0,
+        "isolatedFaces": 0,
+        "components": 1,
+        "smallComponents": 0,
+        "smallComponentTris": 0,
+        "uvSeams": 0,
+        "uvSeamVerts": 0
+      },
+      "removed": {
+        "duplicateVerts": 12671,
+        "degenerateFaces": 0,
+        "zeroAreaFaces": 0,
+        "isolatedVerts": 0
+      }
+    },
+    "nhanvat2_NeckFix.glb": {
+      "size": 2519632,
+      "md5": "21e451bd",
+      "prims": 2,
+      "before": {
+        "verts": 39753,
+        "tris": 52016,
+        "duplicateVerts": 13777,
+        "degenerateFaces": 0,
+        "zeroAreaFaces": 0,
+        "nonManifoldEdges": 0,
+        "openEdges": 25184,
+        "isolatedVerts": 0,
+        "isolatedFaces": 234,
+        "components": 1301,
+        "smallComponents": 360,
+        "smallComponentTris": 532,
+        "uvSeams": 10229,
+        "uvSeamVerts": 12578
+      },
+      "after": {
+        "verts": 25976,
+        "tris": 52016,
+        "duplicateVerts": 0,
+        "degenerateFaces": 0,
+        "zeroAreaFaces": 0,
+        "nonManifoldEdges": 0,
+        "openEdges": 0,
+        "isolatedVerts": 0,
+        "isolatedFaces": 0,
+        "components": 3,
+        "smallComponents": 0,
+        "smallComponentTris": 0,
+        "uvSeams": 0,
+        "uvSeamVerts": 0
+      },
+      "removed": {
+        "duplicateVerts": 13777,
+        "degenerateFaces": 0,
+        "zeroAreaFaces": 0,
+        "isolatedVerts": 0
+      }
+    }
+  }
+}

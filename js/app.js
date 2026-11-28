@@ -28,6 +28,12 @@ function lang() { return state.lang; }
 // ---------- render ----------
 function renderSteps() {
   computeSteps(state);
+  // Retarget is done only after Apply, not after Generate: state.js gates the
+  // retarget step on retargetGenerated, so correct the displayed state here
+  // (state.js itself is out of scope for this round).
+  if (state.retargetResults.length > 0 && state.appliedClipIds.size === 0) {
+    state.stepStates.retarget = 'active';
+  }
   const wrap = $('steps');
   wrap.innerHTML = '';
   for (const s of STEPS) {
@@ -38,8 +44,25 @@ function renderSteps() {
     wrap.appendChild(d);
   }
   const next = nextStepLabel(state);
-  const nextName = { character: 'Select a character', rig: 'Check the rig', animation: 'Select an animation', retarget: 'Generate Retarget', export: 'Export' }[next];
+  let nextName = { character: 'Select a character or an animation', rig: 'Check the rig', animation: 'Select an animation', retarget: 'Generate Retarget', export: 'Export' }[next];
+  if (next === 'retarget' && state.retargetResults.length > 0 && state.appliedClipIds.size === 0) {
+    nextName = 'Apply Selected';
+  }
   $('next-label').textContent = `${t(lang(), 'next')}: ${nextName}`;
+  // Workflow dialog (Đang xử lý): keep its 5 step rows in sync.
+  for (const s of STEPS) {
+    const st = state.stepStates[s.id];
+    const label = st === 'done' ? 'Done' : 'Pending';
+    const btn = document.querySelector(`.wf-step[data-step="${s.id}"]`);
+    if (btn) {
+      btn.textContent = `${s.n}. ${s.en} : ${label}`;
+      btn.disabled = !(s.id === 'character' || st === 'done');
+    }
+    const statusEl = document.querySelector(`.wf-status[data-status="${s.id}"]`);
+    if (statusEl) statusEl.textContent = label;
+  }
+  // Viewport Retarget tab unlocks once the character has a usable rig.
+  $('viewport-tab-retarget').disabled = !state.rigUsable;
   $('btn-gen-retarget').disabled = !(state.character && state.rigUsable && state.selectedClipIds.size > 0);
   $('btn-apply-selected').disabled = state.retargetResults.length === 0;
   $('btn-export-glb').disabled = state.acceptedClipIds.size === 0;
@@ -112,12 +135,15 @@ function previewClip(packId, clipId) {
   if (!procClips.has(clipId)) procClips.set(clipId, generateProceduralClip(c));
   const pc = procClips.get(clipId);
   state.previewClipId = clipId;
+  // Previewing a clip counts as choosing it for the Animation step.
+  state.selectedClipIds.add(clipId);
   $('time-label').textContent = `0.00 / ${c.duration.toFixed(2)}s`;
   if (characterObj && state.mapping) {
     viewer.play(pc, boneMapForPlayback(), { loop: $('opt-loop').checked, speed: parseFloat($('speed-select').value) });
   } else {
     toast('Preview needs a loaded character with a mapping — select a procedural preview below.');
   }
+  renderSteps();
   renderClips();
 }
 
@@ -338,6 +364,37 @@ function init() {
   $('file-input').addEventListener('change', (e) => { const f = e.target.files[0]; if (f) onImportFile(f); });
   $('btn-import').onclick = () => $('file-input').click();
   $('btn-import-target').onclick = () => $('file-input').click();
+  // Workflow dialog (Đang xử lý — 5 steps)
+  $('btn-workflow').onclick = () => { renderSteps(); $('workflow-dialog').showModal(); };
+  $('btn-close-workflow').onclick = () => $('workflow-dialog').close();
+  document.querySelectorAll('.wf-step').forEach((b) => {
+    b.onclick = () => $('workflow-dialog').close();
+  });
+  // Viewport tablist: Character / Animation / Retarget
+  const vpTabs = ['character', 'animation', 'retarget'];
+  vpTabs.forEach((id) => {
+    $(`viewport-tab-${id}`).onclick = () => {
+      vpTabs.forEach((x) => {
+        $(`viewport-tab-${x}`).classList.toggle('active', x === id);
+        $(`viewport-tab-${x}`).setAttribute('aria-selected', String(x === id));
+      });
+    };
+  });
+  // Animation resource form: "Mở nguồn hoạt ảnh" stays disabled while the slug is empty.
+  const slugInput = $('anim-resource-slug');
+  const syncResourceBtn = () => { $('btn-open-resource').disabled = !(slugInput.value || '').trim(); };
+  slugInput.addEventListener('input', syncResourceBtn);
+  $('anim-resource-form').addEventListener('submit', (e) => {
+    e.preventDefault();
+    if (!$('btn-open-resource').disabled) toast(`Mở nguồn hoạt ảnh: ${slugInput.value.trim()}`);
+  });
+  // Retarget GLB upload (own file input, not the character import input).
+  $('btn-upload-retarget-glb').onclick = () => $('retarget-glb-input').click();
+  $('btn-import-retarget-glb').onclick = () => $('retarget-glb-input').click();
+  $('retarget-glb-input').addEventListener('change', (e) => {
+    const f = e.target.files[0];
+    if (f) toast(`Đã chọn GLB hoạt ảnh đã retarget: ${f.name}`);
+  });
   $('btn-what').onclick = () => $('what-box').classList.toggle('open');
   $('btn-lang').onclick = () => { state.lang = state.lang === 'vi' ? 'en' : 'vi'; $('btn-lang').textContent = state.lang === 'vi' ? 'VI / EN' : 'EN / VI'; renderAll(); };
   $('pack-search').oninput = renderPacks;

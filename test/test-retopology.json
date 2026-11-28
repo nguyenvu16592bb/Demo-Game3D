@@ -1,0 +1,105 @@
+{
+  "generatedAt": "2026-11-28T23:52:06.702Z",
+  "note": "Read-only test on real nv2 GLBs in ~/workspace/nhanvat23 (no files copied into the repo). Retopology is an edge-collapse decimation APPROXIMATION (Alpha), not QuadriFlow: output is a decimated triangle mesh with tris ≈ 2x target quads. Deviation is a sampled point-to-triangle Hausdorff-ish measure in mm (forward = new verts to original surface; reverse = original verts to new surface — reverse is larger because removed detail no longer has a surface to sit on). Skin weights / bones are dropped (static geometry only).",
+  "cube": {
+    "inputTris": 768,
+    "organicTris": 200,
+    "hardTris": 200,
+    "sharpSurviving60deg": {
+      "input": 96,
+      "organic": 45,
+      "hard": 80
+    },
+    "deviationMm": {
+      "organicMean": 2.451,
+      "hardMean": 0.601
+    }
+  },
+  "results": {
+    "nv2_1": {
+      "file": "nhanvat2_1.glb",
+      "size": 2438360,
+      "md5": "63881adb",
+      "inputTris": 50000,
+      "inputVerts": 37613,
+      "targetQuads": 1000,
+      "targetTris": 2000,
+      "outputTris": 2000,
+      "outputQuadsApprox": 1000,
+      "outputVerts": 8861,
+      "collapses": 28752,
+      "blockedEdges": 298,
+      "degenerateRemoved": 0,
+      "reachedTarget": true,
+      "ms": 1870,
+      "deviationMm": {
+        "mean": 0.336,
+        "p95": 1.588,
+        "max": 6.764,
+        "reverseMean": 9.064,
+        "reverseMax": 60.234,
+        "symmetricMax": 60.234
+      },
+      "hard": {
+        "outputTris": 2000,
+        "outputVerts": 8262,
+        "collapses": 29351,
+        "deviationMm": {
+          "mean": 0.173,
+          "p95": 0.957,
+          "max": 4.832
+        }
+      }
+    },
+    "nv2_Rigged": {
+      "file": "nhanvat2_Rigged.glb",
+      "size": 3198116,
+      "md5": "367b160e",
+      "inputTris": 50000,
+      "inputVerts": 37637,
+      "targetQuads": 2000,
+      "targetTris": 4000,
+      "outputTris": 4000,
+      "outputQuadsApprox": 2000,
+      "outputVerts": 10352,
+      "collapses": 27285,
+      "blockedEdges": 286,
+      "degenerateRemoved": 0,
+      "reachedTarget": true,
+      "ms": 1366,
+      "deviationMm": {
+        "mean": 0.27,
+        "p95": 1.338,
+        "max": 5.343,
+        "reverseMean": 5.185,
+        "reverseMax": 41.711,
+        "symmetricMax": 41.711
+      }
+    },
+    "nv2_NeckFix": {
+      "file": "nhanvat2_NeckFix.glb",
+      "size": 2519632,
+      "md5": "21e451bd",
+      "inputTris": 52016,
+      "inputVerts": 39753,
+      "targetQuads": 2000,
+      "targetTris": 4000,
+      "outputTris": 3999,
+      "outputQuadsApprox": 2000,
+      "outputVerts": 11327,
+      "collapses": 28426,
+      "blockedEdges": 289,
+      "degenerateRemoved": 0,
+      "reachedTarget": true,
+      "ms": 1593,
+      "deviationMm": {
+        "mean": 0.248,
+        "p95": 1.298,
+        "max": 5.343,
+        "reverseMean": 7.043,
+        "reverseMax": 90.116,
+        "symmetricMax": 90.116
+      }
+    }
+  }
+}

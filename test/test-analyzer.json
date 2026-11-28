@@ -1,0 +1,95 @@
+{
+  "generatedAt": "2026-11-28T23:51:52.157Z",
+  "note": "Read-only test on real nv2 GLBs in ~/workspace/nhanvat23 (no files copied into the repo). Readiness scores are the clone's own budgets (Web 100k tris / Game 200k / DCC 500k), not the real tool's scores — the real tool was only observed in empty state, so no post-import scores exist to compare against.",
+  "results": {
+    "nv2_1": {
+      "file": "nhanvat2_1.glb",
+      "size": 2438360,
+      "md5": "63881adb",
+      "metrics": {
+        "tris": 50000,
+        "verts": 37613,
+        "meshes": 1,
+        "materials": 1,
+        "textures": 3,
+        "textureMaxDim": 1024,
+        "textureBytes": 932531,
+        "bones": 0,
+        "skinnedMeshes": 0,
+        "height": 1,
+        "feetMinY": 0
+      },
+      "readiness": {
+        "web": 97,
+        "game": 80,
+        "dcc": 70
+      },
+      "issues": [
+        {
+          "severity": "High",
+          "code": "NO_RIG",
+          "text": "Không có skinned mesh và không có xương — nhân vật chưa rig, cần tạo skeleton trước (xem Animation Tool → Tạo bộ xương & Skin)."
+        },
+        {
+          "severity": "Critical",
+          "code": "NECK_NO_GEOMETRY",
+          "text": "Neck has no surrounding geometry (0 verts trong 0.05 m tại điểm cổ) — skeleton không dùng được."
+        }
+      ]
+    },
+    "nv2_rigged": {
+      "file": "nhanvat2_Rigged.glb",
+      "size": 3198116,
+      "md5": "367b160e",
+      "metrics": {
+        "tris": 50000,
+        "verts": 37637,
+        "meshes": 1,
+        "materials": 1,
+        "textures": 3,
+        "textureMaxDim": 1024,
+        "textureBytes": 932531,
+        "bones": 21,
+        "skinnedMeshes": 1,
+        "height": 1,
+        "feetMinY": 0
+      },
+      "readiness": {
+        "web": 100,
+        "game": 100,
+        "dcc": 95
+      },
+      "issues": []
+    },
+    "nv2_neckfix": {
+      "file": "nhanvat2_NeckFix.glb",
+      "size": 2519632,
+      "md5": "21e451bd",
+      "metrics": {
+        "tris": 52016,
+        "verts": 39753,
+        "meshes": 1,
+        "materials": 2,
+        "textures": 3,
+        "textureMaxDim": 1024,
+        "textureBytes": 932531,
+        "bones": 0,
+        "skinnedMeshes": 0,
+        "height": 1,
+        "feetMinY": 0
+      },
+      "readiness": {
+        "web": 97,
+        "game": 80,
+        "dcc": 70
+      },
+      "issues": [
+        {
+          "severity": "High",
+          "code": "NO_RIG",
+          "text": "Không có skinned mesh và không có xương — nhân vật chưa rig, cần tạo skeleton trước (xem Animation Tool → Tạo bộ xương & Skin)."
+        }
+      ]
+    }
+  }
+}

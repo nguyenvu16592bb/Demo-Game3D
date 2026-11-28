@@ -1,11 +1,116 @@
 <!DOCTYPE html>
 <html lang="vi">
-<head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
-<title>LOD Generator — Demo-Game3D</title><link rel="stylesheet" href="../css/main.css"></head>
-<body><div class="home">
-<div class="logo">Demo<span>-Game3D</span></div>
-<h1>LOD Generator <span class="badge">Sẵn sàng (trang gốc)</span></h1>
-<p>LOD đề xuất cho GLB tĩnh, đo + kiểm chứng trên trình duyệt (TỐI ƯU).</p>
-<p><b>Bản clone này: đang xây dựng — vòng sau.</b> Trang gốc 3DLabTools ghi tool này Sẵn sàng.</p>
-<p><a href="../index.html">← Tất cả công cụ</a> · <a href="3d-viewer.html">Trình xem 3D →</a></p>
-</div></body></html>
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>LOD Generator — Demo-Game3D</title>
+<link rel="stylesheet" href="../css/main.css">
+<script type="importmap">
+{ "imports": {
+  "three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js",
+  "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/"
+} }
+</script>
+</head>
+<body>
+<header class="top">
+  <div class="logo">Demo<span>-Game3D</span></div>
+  <h1>LOD Generator</h1>
+  <span id="crumb">LOD Generator / Chưa tải mô hình</span>
+  <button id="btn-help" title="Trợ giúp">?</button>
+  <button id="btn-what">Công cụ này làm gì</button>
+  <span id="char-status" class="status bad">Chưa tải mô hình</span>
+  <button id="btn-import" class="primary">Nhập GLB</button>
+  <button id="btn-lang">VI / EN</button>
+  <button id="btn-signin">Đăng nhập</button>
+  <button id="btn-upload">Tải lên</button>
+  <input type="file" id="file-input" accept=".glb" hidden>
+  <div id="what-box">
+    <h3>LOD Generator làm gì — 4 bước</h3>
+    <ol>
+      <li><b>Nhập một GLB</b> — GLB tĩnh, tối đa 100 MB, khoảng 2M tam giác. File chỉ ở trên máy của bạn, không tải lên đâu cả.</li>
+      <li><b>Chọn mức giảm</b> — LOD1, LOD2, LOD3, đề xuất theo kích thước mô hình. % là phần được giữ so với lưới gốc.</li>
+      <li><b>Tạo các mức LOD</b> — mỗi mức là một lưới thật đã giảm tam giác (edge-collapse), xem trước bằng nút Bản gốc / LOD1 / LOD2 / LOD3.</li>
+      <li><b>Xuất</b> — xuất GLB của mức đang chọn (tên file có kèm mức, ví dụ <i>nhanvat2_1-LOD1.glb</i>).</li>
+    </ol>
+    <p class="muted">Giảm lưới là thuật toán edge-collapse tự viết (js/lod.js): gộp cạnh ngắn nhất trước. Không dùng quadric metric nên chi tiết mỏng có thể mềm đi — hãy so sánh trong viewport trước khi xuất. Morph target không được giữ; lưới skinned giữ nguyên skin weights.</p>
+  </div>
+</header>
+<div class="layout viewer-layout">
+  <div class="left-col">
+    <nav class="side">
+      <a href="3d-viewer.html">Trình xem 3D</a>
+      <a href="analyzer.html">Phân tích</a>
+      <a href="mesh-cleaner.html">Làm sạch</a>
+      <a href="retopology.html">Retopology</a>
+      <a href="lod.html" class="active">LOD <span class="tag">●</span></a>
+      <a href="texture.html">Texture</a>
+      <a href="animation.html">Hoạt ảnh</a>
+      <a href="landscape.html">Cảnh quan</a>
+    </nav>
+    <aside id="scene-panel">
+      <h2>TÀI SẢN / ASSET</h2>
+      <p class="muted">Up to 100 MB and about 2M triangles. Static GLB.</p>
+      <p id="asset-empty" class="muted">Hãy nhập một GLB để bắt đầu.</p>
+      <div id="asset-info" hidden></div>
+      <h2 style="margin-top:14px">TẠO LOD</h2>
+      <p class="muted">Tạo các phiên bản lưới nhẹ hơn từ mô hình gốc của bạn.</p>
+      <div class="actions">
+        <button id="btn-generate" class="primary" disabled>Tạo các mức LOD</button>
+        <button id="btn-suggest" disabled>Dùng mức đề xuất</button>
+      </div>
+      <p id="suggestion" class="muted" hidden><span id="suggestion-text"></span></p>
+      <details open>
+        <summary>NÂNG CAO / ADVANCED — Thiết lập mức giảm (Reduction)</summary>
+        <label>LOD1 — <span id="lod-keep-1-val">50%</span><br>
+          <input type="range" id="lod-keep-1" min="5" max="95" value="50" disabled style="width:100%"></label><br>
+        <label>LOD2 — <span id="lod-keep-2-val">25%</span><br>
+          <input type="range" id="lod-keep-2" min="5" max="95" value="25" disabled style="width:100%"></label><br>
+        <label>LOD3 — <span id="lod-keep-3-val">10%</span><br>
+          <input type="range" id="lod-keep-3" min="5" max="95" value="10" disabled style="width:100%"></label><br>
+        <p class="muted">% được giữ so với lưới gốc.</p>
+        <p class="muted">Nhỏ hơn có thể làm mất chi tiết — hãy so sánh kết quả.</p>
+      </details>
+    </aside>
+  </div>
+  <main class="workspace">
+    <div id="viewport">
+      <div class="toolbar">
+        <button data-view="original" class="on">Bản gốc</button>
+        <button data-view="LOD1" disabled>LOD1</button>
+        <button data-view="LOD2" disabled>LOD2</button>
+        <button data-view="LOD3" disabled>LOD3</button>
+        <select id="sel-display"><option value="material">Material</option><option value="wireframe">Wireframe</option></select>
+        <button id="tb-fit">Vừa khít</button>
+        <button id="tb-grid" class="on">Lưới</button>
+      </div>
+      <div id="empty-state">
+        <h2>Chưa tải mô hình</h2>
+        <p>Nhập một GLB tĩnh để tạo các mức LOD nhẹ hơn.</p>
+        <button id="btn-import2" class="primary">Nhập GLB</button>
+        <p class="muted">GLB tĩnh · Tối đa 100 MB · File chỉ ở trong trình duyệt của bạn.</p>
+      </div>
+      <div class="toolbar bottom">
+        <span class="muted" style="align-self:center">Quay quanh: kéo · Di chuyển: kéo chuột phải · Thu phóng: cuộn · LOD được tính theo phần trăm so với lưới gốc.</span>
+      </div>
+    </div>
+  </main>
+  <aside class="state">
+    <h2>KẾT QUẢ LOD</h2>
+    <p id="results-empty" class="muted">Hãy nhập một GLB để xem mức giảm nào phù hợp.</p>
+    <p id="results-hint" class="muted" hidden>Hãy nhập một GLB để xem mức giảm nào phù hợp.</p>
+    <p id="results-stale" class="warn" hidden>Mức giảm đã đổi — bấm “Tạo tất cả mức LOD” để cập nhật kết quả.</p>
+    <div id="results-table" hidden></div>
+    <h2 style="margin-top:14px">ĐẦU RA / OUTPUT</h2>
+    <div class="actions">
+      <button id="btn-generate-all" class="primary" disabled>Tạo tất cả mức LOD</button>
+      <button id="btn-export" disabled>Xuất GLB</button>
+    </div>
+    <p class="muted">Kết quả sẽ liệt kê ở đây sau khi tạo.</p>
+    <p class="muted">“Xuất GLB” xuất mức đang chọn trong viewport (Bản gốc / LOD1 / LOD2 / LOD3); tên file có kèm mức.</p>
+  </aside>
+</div>
+<div id="toast"></div>
+<script type="module" src="../js/lod-app.js"></script>
+</body>
+</html>

@@ -5,6 +5,26 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Mesh Cleaner — Demo-Game3D</title>
 <link rel="stylesheet" href="../css/main.css">
+<style>
+.warn-box { background: #3a2f10; border: 1px solid var(--warn); border-radius: 8px; padding: 10px; font-size: 13px; color: #ffd43b; }
+.clean-table { width: 100%; border-collapse: collapse; font-size: 13px; margin: 6px 0; }
+.clean-table td, .clean-table th { padding: 5px 4px; border-bottom: 1px solid var(--border); text-align: right; }
+.clean-table td:first-child, .clean-table th:first-child { text-align: left; }
+.clean-table td.good { color: var(--ok); } .clean-table td.bad { color: var(--bad); }
+.plan-row { display: flex; justify-content: space-between; gap: 8px; font-size: 13px; padding: 5px 0; border-bottom: 1px solid var(--border); }
+.plan-row .fix-no { color: var(--warn); }
+.kv { font-size: 13px; margin: 4px 0; }
+.kv b { float: right; }
+#clean-settings section { border-bottom: 1px solid var(--border); padding: 8px 0; }
+#clean-settings h3 { font-size: 12px; margin: 0 0 6px; color: var(--muted); }
+#clean-settings label { font-size: 14px; display: block; margin: 4px 0; }
+#clean-settings select { width: 100%; }
+.mark-group { display: flex; gap: 14px; flex-wrap: wrap; align-items: center; background: var(--panel); border: 1px solid var(--border); border-radius: 10px; padding: 10px; }
+.mark-group label { font-size: 14px; }
+.dot { display: inline-block; width: 10px; height: 10px; border-radius: 50%; margin-right: 4px; }
+.dot.orange { background: #f08c00; } .dot.red { background: #e03131; }
+.view-toggle button.on { background: var(--accent); color: #fff; }
+</style>
 <script type="importmap">
 { "imports": {
   "three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js",
@@ -16,17 +36,139 @@
 <header class="top">
   <div class="logo">Demo<span>-Game3D</span></div>
   <h1>Mesh Cleaner</h1>
-  <button id="btn-open" class="primary">Mở một mô hình</button>
-  <button onclick="location.href='../index.html'">← Tất cả công cụ</button>
-  <input type="file" id="file-input" accept=".glb,.gltf,.fbx" hidden>
-</header>
-<div class="home">
-  <p class="muted">Gỡ đỉnh trùng (mergeVertices) và tam giác suy biến, rồi tải lại GLB sạch. File chỉ ở trên máy của bạn.</p>
-  <div class="actions">
-    <button id="btn-clean" class="primary" disabled>Làm sạch mesh</button>
-    <button id="btn-download" disabled>Tải GLB đã làm sạch</button>
+  <button id="btn-help" title="Trợ giúp">?</button>
+  <button id="btn-what">Công cụ này làm gì</button>
+  <span id="char-status" class="status bad">Character not loaded</span>
+  <button id="btn-import" class="primary">Nhập GLB / Import</button>
+  <button id="btn-lang">VI / EN</button>
+  <button onclick="alert('Bản clone demo — không cần đăng nhập.')">Đăng nhập / Sign in</button>
+  <button id="btn-upload">Tải lên / Upload</button>
+  <input type="file" id="file-input" accept=".glb" hidden>
+  <div id="what-box">
+    <h3>Mesh Cleaner làm gì — 4 bước</h3>
+    <ol>
+      <li><b>Nhập một GLB</b> — tối đa 100 MB, khoảng 2M tam giác, mesh tĩnh (một hoặc nhiều mesh). File chỉ ở trên máy của bạn.</li>
+      <li><b>Xem xét các vấn đề đã đo</b> — đỉnh trùng, tam giác suy biến, mặt diện tích 0, cạnh hở, cạnh non-manifold, đỉnh/mặt cô lập, mảnh nhỏ, đường nối UV.</li>
+      <li><b>Áp dụng làm sạch</b> — hàn đỉnh trùng, xóa mặt suy biến/diện tích 0 và đỉnh cô lập, tính lại pháp tuyến. Vật liệu, texture và hoạt ảnh được giữ nguyên; có Undo.</li>
+      <li><b>Xuất GLB đã làm sạch</b> — tải xuống file đã xuất; nguồn không bao giờ bị ghi đè.</li>
+    </ol>
+    <p class="muted">Retopology (QuadriFlow / OpenVDB) chỉ là lựa chọn engine trong giao diện — trình duyệt không chạy các engine đó, nên nút xuất retopology không tạo file thật. Xem kế hoạch làm sạch ở cột phải.</p>
   </div>
-  <div id="result"><p class="muted">Chưa có mô hình nào.</p></div>
+</header>
+<div class="layout viewer-layout">
+  <div class="left-col">
+    <nav class="side">
+      <a href="3d-viewer.html">Trình xem <span class="tag">Viewer</span></a>
+      <a href="analyzer.html">Phân tích</a>
+      <a href="mesh-cleaner.html" class="active">Làm sạch <span class="tag">●</span></a>
+      <a href="retopology.html">Retopology</a>
+      <a href="lod.html">LOD</a>
+      <a href="texture.html">Texture</a>
+      <a href="animation.html">Hoạt ảnh</a>
+      <a href="landscape.html">Cảnh quan</a>
+    </nav>
+    <aside class="packs" id="clean-settings">
+      <h2>THIẾT LẬP LÀM SẠCH</h2>
+      <section>
+        <h3>TÀI SẢN</h3>
+        <p id="asset-info" class="muted">Chưa nhập tài sản nào.</p>
+        <p class="muted">Up to 100 MB and about 2M triangles. Static single- or multi-mesh GLB.</p>
+      </section>
+      <section>
+        <h3>XEM XÉT &amp; RETOPOLOGY</h3>
+        <p class="muted">Đầu vào là bản gốc (chưa áp dụng làm sạch). Mỗi mesh shell được chọn xử lý riêng; các shell bị loại giữ nguyên, các vấn đề có sẵn của chúng không được sửa.</p>
+        <button id="btn-review" style="width:100%" disabled>Xem xét các thành phần</button>
+        <label style="margin-top:8px">Engine retopology
+          <select id="sel-engine" disabled>
+            <option value="auto">Tự động — lộ trình tốt nhất đã chứng minh cho tài sản này</option>
+            <option value="quadriflow">QuadriFlow — Khuyến nghị</option>
+            <option value="openvdb">OpenVDB — Thử nghiệm</option>
+            <option value="browser" selected>Trình duyệt — Thử nghiệm</option>
+          </select>
+        </label>
+        <p class="muted">QuadriFlow là ứng viên hình học tốt nhất theo số đo. Các khuyến nghị cần con người xem xét và không chứng nhận độ an toàn khi sản xuất.</p>
+        <div class="warn-box">⚠ Engine thử nghiệm — kiểm tra mất chi tiết, topology và ngoại hình trước khi chấp nhận. Lựa chọn engine chỉ ghi vào kế hoạch; trình duyệt không chạy QuadriFlow / OpenVDB thật.</div>
+      </section>
+      <section>
+        <h3>LÀM SẠCH</h3>
+        <label>Dung sai hàn đỉnh <select id="sel-tolerance">
+          <option value="0.00001">1e-5 m (chặt)</option>
+          <option value="0.0001" selected>1e-4 m (mặc định)</option>
+          <option value="0.001">1e-3 m (lỏng)</option>
+        </select></label>
+        <label><input type="checkbox" id="opt-normals" checked> Tính lại pháp tuyến sau khi làm sạch</label>
+        <label><input type="checkbox" id="opt-isolated" checked> Xóa đỉnh cô lập</label>
+        <label><input type="checkbox" id="opt-small"> Xóa mảnh nhỏ (&lt; 4 tam giác)</label>
+        <div class="actions" style="margin-top:8px">
+          <button id="btn-clean" class="primary" disabled>Áp dụng làm sạch</button>
+          <button id="btn-undo" disabled>↩ Undo</button>
+        </div>
+      </section>
+      <section>
+        <h3>NÂNG CAO</h3>
+        <label>Chế độ xem hình học nâng cao
+          <select id="sel-geomview">
+            <option value="all">Tất cả mesh</option>
+            <option value="issues">Chỉ mesh có vấn đề</option>
+            <option value="clean">Chỉ mesh sạch</option>
+          </select>
+        </label>
+      </section>
+    </aside>
+  </div>
+  <main class="workspace">
+    <div id="viewport">
+      <div class="toolbar">
+        <span class="view-toggle">
+          <button id="tb-original" class="on">Gốc / Original</button>
+          <button id="tb-cleaned" disabled>Đã làm sạch / Cleaned</button>
+        </span>
+        <select id="sel-display" title="Display mode">
+          <option value="material">Material</option>
+          <option value="wireframe">Wireframe</option>
+        </select>
+        <button id="tb-fit">Vừa khít mô hình / Fit view</button>
+        <button id="tb-grid" class="on">Lưới</button>
+        <button id="tb-axes">Trục</button>
+      </div>
+      <div id="empty-state">
+        <h2>Chưa tải mô hình</h2>
+        <p>Nhập một file GLB để đo các vấn đề hình học và làm sạch an toàn.</p>
+        <button id="btn-import2" class="primary">Nhập GLB</button>
+        <p class="muted">GLB · Tối đa 100 MB · File chỉ ở trên máy của bạn.</p>
+      </div>
+    </div>
+    <div class="mark-group">
+      <b>HIỂN THỊ — ĐÁNH DẤU</b>
+      <label><input type="checkbox" id="mk-open" checked> <span class="dot orange"></span>Cạnh hở (cam)</label>
+      <label><input type="checkbox" id="mk-nonman" checked> <span class="dot red"></span>Cạnh non-manifold (đỏ)</label>
+      <label><input type="checkbox" id="mk-prob" checked> <span class="dot red"></span>Mặt có vấn đề (đỏ)</label>
+    </div>
+    <div>
+      <h3 style="margin:4px 0">Quy trình / Workflow</h3>
+      <div class="flow-steps">
+        <div id="step-1">1. Nhập một GLB</div>
+        <div id="step-2">2. Xem xét vấn đề đã đo</div>
+        <div id="step-3">3. Áp dụng làm sạch</div>
+        <div id="step-4">4. Xuất GLB đã làm sạch</div>
+      </div>
+    </div>
+    <p class="muted">Quay quanh: kéo · Di chuyển: kéo chuột phải · Thu phóng: cuộn. Lớp phủ giới hạn 2.000 đối tượng cơ bản cho mỗi hạng mục.</p>
+  </main>
+  <aside class="state">
+    <h2>KẾT QUẢ LÀM SẠCH</h2>
+    <div id="clean-results"><p class="muted">Hãy nhập một GLB để xem những gì có thể sửa an toàn.</p></div>
+    <h2 style="margin-top:14px">ĐẦU RA</h2>
+    <div class="actions">
+      <button id="btn-export-cleaned" class="primary" disabled>Xuất GLB đã làm sạch</button>
+      <button id="btn-export-retopo" disabled>Xuất GLB đã retopology</button>
+    </div>
+    <p class="muted">Tải xuống và Lưu dùng cùng một tệp đã xuất. Nguồn không bao giờ bị ghi đè. Xuất mọi lưới đã làm sạch, không phụ thuộc phạm vi.</p>
+    <h2 style="margin-top:14px">Chi tiết / KẾ HOẠCH LÀM SẠCH</h2>
+    <div id="clean-plan"><p class="muted">KẾ HOẠCH LÀM SẠCH: Hãy nhập một GLB để tạo kế hoạch làm sạch từ hình học đã đo.</p></div>
+    <h2 style="margin-top:14px">Kết quả xem xét ứng viên</h2>
+    <div id="review-result"><p class="muted">Chưa có — bấm “Xem xét các thành phần” sau khi nhập GLB.</p></div>
+  </aside>
 </div>
 <div id="toast"></div>
 <script type="module" src="../js/cleaner-app.js"></script>

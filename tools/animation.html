@@ -41,16 +41,29 @@
     <a href="../index.html">← Tất cả công cụ</a>
   </nav>
   <aside class="packs">
-    <h2>GÓI HOẠT ẢNH / ANIMATION PACKS</h2>
+    <div style="display:flex;align-items:center;justify-content:space-between;gap:8px">
+      <h2 style="margin:0">GÓI HOẠT ẢNH / ANIMATION PACKS</h2>
+      <button id="btn-upload-retarget-glb" title="Tải lên GLB hoạt ảnh đã retarget">Tải lên</button>
+    </div>
+    <label for="pack-search" style="display:block;margin:10px 0 4px">Duyệt các gói</label>
     <input id="pack-search" placeholder="Tìm gói / Search packs" style="width:100%;margin-bottom:8px">
     <div id="pack-list"></div>
-    <h2 style="margin-top:14px">Tài nguyên hoạt ảnh</h2>
-    <input id="anim-resource-slug" placeholder="Animation Resource slug" style="width:100%;margin-bottom:6px">
-    <button id="btn-open-resource" disabled style="width:100%">Mở nguồn hoạt ảnh</button>
-    <button id="btn-import-retarget-glb" style="width:100%;margin-top:6px" onclick="document.getElementById('file-input').click()">Nhập GLB hoạt ảnh đã retarget</button>
+    <h2 style="margin-top:14px">Nguồn Tài nguyên hoạt ảnh</h2>
+    <form id="anim-resource-form">
+      <input id="anim-resource-slug" placeholder="Animation Resource slug" style="width:100%;margin-bottom:6px">
+      <button id="btn-open-resource" type="submit" disabled style="width:100%">Mở nguồn hoạt ảnh</button>
+    </form>
+    <input type="file" id="retarget-glb-input" accept=".glb,.gltf" hidden>
+    <button id="btn-import-retarget-glb" style="width:100%;margin-top:6px">Nhập GLB hoạt ảnh đã retarget</button>
     <p class="muted">GLB · FBX · Local files stay in your browser.</p>
   </aside>
   <main class="workspace">
+    <div class="viewport-tabs" role="tablist" aria-label="Viewport">
+      <button role="tab" id="viewport-tab-character" class="vp-tab active" aria-selected="true">Character</button>
+      <button role="tab" id="viewport-tab-animation" class="vp-tab" aria-selected="false">Animation</button>
+      <button role="tab" id="viewport-tab-retarget" class="vp-tab" disabled aria-selected="false">Retarget</button>
+    </div>
+    <p class="muted" id="viewport-tab-note">Available once the character has a usable rig.</p>
     <div id="viewport">
       <div class="toolbar">
         <span class="muted" style="align-self:center">Navigation: Orbit</span>
@@ -94,7 +107,8 @@
     <div>
       <h3 style="margin:4px 0">Các bước quy trình / Workflow steps</h3>
       <div id="steps"></div>
-      <p class="muted" id="next-label">Tiếp theo: Select a character</p>
+      <p class="muted" id="next-label">Tiếp theo: Select a character or an animation</p>
+      <button id="btn-workflow">Xem quy trình / Workflow</button>
     </div>
   </main>
   <aside class="state">
@@ -124,6 +138,45 @@
     <p class="muted" style="margin-top:12px">Retarget tab: available once the character has a usable rig.</p>
   </aside>
 </div>
+<dialog id="workflow-dialog">
+  <h3>Đang xử lý — Nhân vật → Bộ xương → Hoạt ảnh → Retarget → Xuất</h3>
+  <ol id="wf-flow">
+    <li>Import character</li>
+    <li>Check skeleton</li>
+    <li>Choose animation</li>
+    <li>Apply and export</li>
+  </ol>
+  <div id="wf-steps">
+    <div class="wf-step-row" data-step="character">
+      <button class="wf-step" data-step="character">1. Character : Pending</button>
+      <span class="muted">Nhân vật — Import a character</span>
+      <span class="wf-status" data-status="character">Pending</span>
+    </div>
+    <div class="wf-step-row" data-step="rig">
+      <button class="wf-step" data-step="rig" disabled>2. Rig : Pending</button>
+      <span class="muted">Rig — Waiting for character</span>
+      <span class="wf-status" data-status="rig">Pending</span>
+    </div>
+    <div class="wf-step-row" data-step="animation">
+      <button class="wf-step" data-step="animation" disabled>3. Animation : Pending</button>
+      <span class="muted">Hoạt ảnh — Waiting for rig</span>
+      <span class="wf-status" data-status="animation">Pending</span>
+    </div>
+    <div class="wf-step-row" data-step="retarget">
+      <button class="wf-step" data-step="retarget" disabled>4. Retarget : Pending</button>
+      <span class="muted">Retarget — Waiting for animation</span>
+      <span class="wf-status" data-status="retarget">Pending</span>
+    </div>
+    <div class="wf-step-row" data-step="export">
+      <button class="wf-step" data-step="export" disabled>5. Export : Pending</button>
+      <span class="muted">Xuất — Available after Apply</span>
+      <span class="wf-status" data-status="export">Pending</span>
+    </div>
+  </div>
+  <div class="actions">
+    <button id="btn-close-workflow" class="primary">Đóng / Close</button>
+  </div>
+</dialog>
 <dialog id="review-dialog">
   <h3>Confirm retarget review</h3>
   <p>Kết quả REVIEW cần bạn xem thực tế toàn bộ clip trên mesh đích (foot contact, tư thế kết thúc, shoulder distortion) rồi mới Accept &amp; Apply. Kết quả FAIL không được đưa vào export.</p>

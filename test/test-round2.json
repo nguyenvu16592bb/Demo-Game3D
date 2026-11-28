@@ -1,0 +1,70 @@
+{
+  "files": {
+    "file1": {
+      "tris": 50000,
+      "verts": 37613
+    },
+    "file2": {
+      "tris": 50000,
+      "joints": 21
+    },
+    "file3": {
+      "tris": 52016
+    }
+  },
+  "analyzer": {
+    "file1": {
+      "web": 97,
+      "game": 80,
+      "dcc": 70
+    },
+    "file2Web": 100
+  },
+  "cleaner": {
+    "file1Before": {
+      "duplicateVerts": 12647,
+      "openEdges": 23072
+    },
+    "file1After": {
+      "verts": 24966,
+      "tris": 50000
+    }
+  },
+  "retopology": {
+    "file1": {
+      "tris": 2000,
+      "deviationMeanMm": 0.34,
+      "hardDeviationMeanMm": 0.17
+    }
+  },
+  "lod": {
+    "file1": [
+      {
+        "name": "LOD1",
+        "tris": 24969,
+        "keptPct": 49.94
+      },
+      {
+        "name": "LOD2",
+        "tris": 12454,
+        "keptPct": 24.91
+      },
+      {
+        "name": "LOD3",
+        "tris": 4974,
+        "keptPct": 9.95
+      }
+    ]
+  },
+  "texture": {
+    "file1": {
+      "images": 3,
+      "totalBytes": 932531,
+      "texelDensity": 515.4,
+      "uvOverflow": 0
+    }
+  },
+  "pass": 43,
+  "fail": 0,
+  "failures": []
+}

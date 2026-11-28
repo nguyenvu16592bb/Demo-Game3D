@@ -1,0 +1,96 @@
+{
+  "generatedAt": "2026-11-28T23:52:11.099Z",
+  "note": "Read-only test on real nv2 GLBs in ~/workspace/nhanvat23 (no files copied into the repo). LOD levels are decimated from the original per primitive; totals are summed across primitives. Tolerance: +/-5 percentage points of the file total triangles.",
+  "results": {
+    "file1": {
+      "file": "nhanvat2_1.glb",
+      "totalTris": 50000,
+      "totalVerts": 37613,
+      "prims": 1,
+      "levels": {
+        "LOD1": {
+          "keep": 0.5,
+          "tris": 24969,
+          "pct": 49.94,
+          "verts": 20319,
+          "estBytes": 804118
+        },
+        "LOD2": {
+          "keep": 0.25,
+          "tris": 12454,
+          "pct": 24.91,
+          "verts": 11123,
+          "estBytes": 434756
+        },
+        "LOD3": {
+          "keep": 0.1,
+          "tris": 4974,
+          "pct": 9.95,
+          "verts": 5116,
+          "estBytes": 197652
+        }
+      },
+      "ms": 1583
+    },
+    "file2": {
+      "file": "nhanvat2_Rigged.glb",
+      "totalTris": 50000,
+      "totalVerts": 37637,
+      "prims": 1,
+      "levels": {
+        "LOD1": {
+          "keep": 0.5,
+          "tris": 24969,
+          "pct": 49.94,
+          "verts": 20339,
+          "estBytes": 1292894
+        },
+        "LOD2": {
+          "keep": 0.25,
+          "tris": 12454,
+          "pct": 24.91,
+          "verts": 11139,
+          "estBytes": 702604
+        },
+        "LOD3": {
+          "keep": 0.1,
+          "tris": 4974,
+          "pct": 9.95,
+          "verts": 5124,
+          "estBytes": 320884
+        }
+      },
+      "ms": 1313
+    },
+    "file3": {
+      "file": "nhanvat2_NeckFix.glb",
+      "totalTris": 52016,
+      "totalVerts": 39753,
+      "prims": 2,
+      "levels": {
+        "LOD1": {
+          "keep": 0.5,
+          "tris": 25977,
+          "pct": 49.94,
+          "verts": 21447,
+          "estBytes": 850358
+        },
+        "LOD2": {
+          "keep": 0.25,
+          "tris": 12958,
+          "pct": 24.91,
+          "verts": 11719,
+          "estBytes": 460948
+        },
+        "LOD3": {
+          "keep": 0.1,
+          "tris": 5176,
+          "pct": 9.95,
+          "verts": 5443,
+          "estBytes": 213424
+        }
+      },
+      "ms": 1149
+    }
+  }
+}
