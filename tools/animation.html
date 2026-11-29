@@ -12,7 +12,7 @@
 } }
 </script>
 </head>
-<body>
+<body class="anim-page">
 <header class="top">
   <div class="logo">Demo<span>-Game3D</span></div>
   <h1 data-i18n="animHeading">Hoạt ảnh</h1>
@@ -28,7 +28,7 @@
     <p class="muted" data-i18n="animWhat2">Mọi thứ chạy cục bộ trong trình duyệt. Không có tệp nào được tải lên. Clip trong bản clone này là procedural (tự sinh), không phải file FBX gốc của 3DLabTools.</p>
   </div>
 </header>
-<div class="layout">
+<div class="layout anim-layout">
   <nav class="side">
     <a href="3d-viewer.html"><span data-i18n="navViewerFull">Trình xem 3D</span> <span class="tag">Viewer</span></a>
     <a href="analyzer.html" data-i18n="navAnalyzerFull">Phân tích mô hình 3D</a>
@@ -131,7 +131,7 @@
     </div>
     <p class="muted" id="batch-retarget-status" style="margin:4px 0 0"></p>
     <div id="retarget-results"></div>
-    <div>
+    <div class="workflow-sticky">
       <h3 style="margin:4px 0" data-i18n="animWorkflowTitle">Các bước quy trình</h3>
       <div id="steps"></div>
       <p class="muted" id="next-label">Tiếp theo: Select a character or an animation</p>
