@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-11-29T01:32:04.959Z",
+  "generatedAt": "2026-11-29T07:56:57.282Z",
   "note": "Vong 5A phase 5A: 4 tool moi (GLB Optimizer, GLB Compressor, 3D Converter, Texture Compressor). Tool goc \"Sap ra mat\" nen khong co giao dien that de doi chieu — thiet ke ban goc theo quy uoc site, xu ly local trong trinh duyet. Draco/meshopt KHONG co encoder trong trinh duyet (compressor ghi ro: quantize + downscale texture); KTX2/Basis KHONG co encoder trong trinh duyet (texture-compressor ghi ro: canvas PNG/JPG/WebP); FBX KHONG xuat duoc trong trinh duyet (converter vo hieu lua chon + giai thich). File rigged duoc chap nhan nhu file tinh, xuat GLB tinh, skin/binding khong giu lai. Read-only test on real nv2 GLBs in ~/workspace/nhanvat23 (no files copied into the repo).",
   "pass": 251,
   "fail": 0,

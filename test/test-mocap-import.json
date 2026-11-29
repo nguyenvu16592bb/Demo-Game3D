@@ -1,0 +1,153 @@
+{
+  "generatedAt": "2026-11-29T07:59:07.247Z",
+  "riggedBones": [
+    "Hips",
+    "Spine",
+    "Spine1",
+    "Neck",
+    "Head",
+    "LeftShoulder",
+    "LeftArm",
+    "LeftForeArm",
+    "LeftHand",
+    "RightShoulder",
+    "RightArm",
+    "RightForeArm",
+    "RightHand",
+    "LeftUpLeg",
+    "LeftLeg",
+    "LeftFoot",
+    "LeftToeBase",
+    "RightUpLeg",
+    "RightLeg",
+    "RightFoot",
+    "RightToeBase"
+  ],
+  "riggedMapping": {
+    "mapped": 19,
+    "total": 23,
+    "coverage": 0.8260869565217391
+  },
+  "rig64Mapping": {
+    "mapped": 23,
+    "total": 23,
+    "coverage": 1
+  },
+  "synthetic": {
+    "imported": 2,
+    "clips": [
+      {
+        "id": "mocap-xbot-mixamo-idle",
+        "tracks": 22,
+        "mappedRoles": [
+          "hips",
+          "spine",
+          "head",
+          "upperArmL",
+          "upperArmR",
+          "thighL",
+          "thighR"
+        ],
+        "rootMotion": true
+      },
+      {
+        "id": "mocap-xbot-mixamo-mergetest",
+        "tracks": 6,
+        "mappedRoles": [
+          "hips",
+          "upperArmR"
+        ],
+        "rootMotion": false
+      }
+    ]
+  },
+  "realGLB": {
+    "imported": 5,
+    "clips": [
+      {
+        "id": "mocap-nv2-retarget-attackmelee-primary-melee-a-slow",
+        "name": "Primary_Melee_A_Slow",
+        "duration": 1.3667,
+        "tracks": 22,
+        "mappedRoles": [
+          "hips",
+          "spine",
+          "chest",
+          "head",
+          "upperArmL",
+          "upperArmR",
+          "thighL",
+          "thighR"
+        ]
+      },
+      {
+        "id": "mocap-nv2-retarget-attackmelee-primary-melee-b-slow",
+        "name": "Primary_Melee_B_Slow",
+        "duration": 1.3667,
+        "tracks": 22,
+        "mappedRoles": [
+          "hips",
+          "spine",
+          "chest",
+          "head",
+          "upperArmL",
+          "upperArmR",
+          "thighL",
+          "thighR"
+        ]
+      },
+      {
+        "id": "mocap-nv2-retarget-attackmelee-primary-melee-c-slow",
+        "name": "Primary_Melee_C_Slow",
+        "duration": 1.2667,
+        "tracks": 22,
+        "mappedRoles": [
+          "hips",
+          "spine",
+          "chest",
+          "head",
+          "upperArmL",
+          "upperArmR",
+          "thighL",
+          "thighR"
+        ]
+      },
+      {
+        "id": "mocap-nv2-retarget-attackmelee-primary-melee-d-slow",
+        "name": "Primary_Melee_D_Slow",
+        "duration": 1.3667,
+        "tracks": 22,
+        "mappedRoles": [
+          "hips",
+          "spine",
+          "chest",
+          "head",
+          "upperArmL",
+          "upperArmR",
+          "thighL",
+          "thighR"
+        ]
+      },
+      {
+        "id": "mocap-nv2-retarget-attackmelee-primary-melee-e-slow",
+        "name": "Primary_Melee_E_Slow",
+        "duration": 1.2667,
+        "tracks": 22,
+        "mappedRoles": [
+          "hips",
+          "spine",
+          "chest",
+          "head",
+          "upperArmL",
+          "upperArmR",
+          "thighL",
+          "thighR"
+        ]
+      }
+    ]
+  },
+  "retarget": {
+    "on21Bone": "FAIL",
+    "on64Bone": "Ready"
+  }
+}

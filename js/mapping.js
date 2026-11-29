@@ -31,7 +31,9 @@ export const ROLES = [
 ];
 
 function stripPrefix(name) {
-  return name.replace(/^mixamorig:/, '');
+  // Mixamo names come as 'mixamorig:Hips' (colon) or 'mixamorigHips'
+  // (no colon, e.g. thieulam-Rigged-Mocap.fbx). Strip both forms.
+  return name.replace(/^mixamorig:?/, '');
 }
 
 // Auto-map: exact alias match (after stripping mixamorig: prefix).

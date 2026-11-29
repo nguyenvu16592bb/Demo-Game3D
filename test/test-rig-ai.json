@@ -1,0 +1,129 @@
+{
+  "generatedAt": "2026-11-29T08:00:34.976Z",
+  "results": {
+    "nv2_1": {
+      "neckUsable": false,
+      "neckVerts": 0,
+      "headVerts": 117,
+      "ok": false,
+      "error": "Skeleton not usable: head (Neck has no surrounding geometry). Skin weights were not generated.",
+      "joints": 0
+    },
+    "neckFix64": {
+      "joints": 64,
+      "regions": {
+        "Torso": 1,
+        "Spine": 1,
+        "Shoulders": 0.99,
+        "Arms": 0.99,
+        "Elbows": 0.99,
+        "Wrists": 1,
+        "Hands": 1,
+        "Pelvis": 1,
+        "Legs": 0.97,
+        "Knees": 0.91,
+        "Ankles": 0.99,
+        "Feet": 1,
+        "Fingers": 0.15,
+        "Toes": 0.15
+      },
+      "testRig": {
+        "score": 91,
+        "poses": 14,
+        "posesTotal": 14,
+        "passed": true
+      }
+    },
+    "neckFix_basic35": {
+      "joints": 35,
+      "testRig": {
+        "score": 86,
+        "poses": 14,
+        "posesTotal": 14,
+        "passed": true
+      }
+    },
+    "neckFix_advanced133": {
+      "joints": 133,
+      "testRig": {
+        "score": 90,
+        "poses": 14,
+        "posesTotal": 14,
+        "passed": true
+      }
+    },
+    "calibration": {
+      "coreJoints": [
+        "Hips",
+        "Spine",
+        "Spine1",
+        "Neck",
+        "Head",
+        "LeftArm",
+        "LeftForeArm",
+        "LeftHand",
+        "LeftUpLeg",
+        "LeftLeg",
+        "LeftFoot"
+      ],
+      "perJoint": {
+        "Hips": {
+          "ai": 0.012,
+          "ratio": 0.05
+        },
+        "Spine": {
+          "ai": 0.015,
+          "ratio": 0.042
+        },
+        "Spine1": {
+          "ai": 0.005,
+          "ratio": 0.028
+        },
+        "Neck": {
+          "ai": 0.05,
+          "ratio": 0.063
+        },
+        "Head": {
+          "ai": 0.043,
+          "ratio": 0.041
+        },
+        "LeftArm": {
+          "ai": 0.066,
+          "ratio": 0.064
+        },
+        "LeftForeArm": {
+          "ai": 0.07,
+          "ratio": 0.086
+        },
+        "LeftHand": {
+          "ai": 0.052,
+          "ratio": 0.092
+        },
+        "LeftUpLeg": {
+          "ai": 0.002,
+          "ratio": 0.064
+        },
+        "LeftLeg": {
+          "ai": 0.017,
+          "ratio": 0.057
+        },
+        "LeftFoot": {
+          "ai": 0.026,
+          "ratio": 0.047
+        }
+      },
+      "meanAi": 0.033,
+      "meanRatio": 0.058
+    },
+    "riggedRefit": {
+      "joints": 21,
+      "testRig": {
+        "score": 76,
+        "poses": 12,
+        "posesTotal": 14,
+        "passed": true
+      },
+      "maxMove": 0.073
+    }
+  }
+}

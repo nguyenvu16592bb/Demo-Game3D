@@ -1,0 +1,107 @@
+{
+  "generatedAt": "2026-11-29T08:00:18.232Z",
+  "baselineTestRig64": {
+    "score": 83,
+    "poses": 13
+  },
+  "synthetic": {
+    "before": {
+      "testRig": 83,
+      "similarity": 0,
+      "meanErr": 0.16600329411245202
+    },
+    "after": {
+      "testRig": 89,
+      "similarity": 35,
+      "meanErr": 0.0781758913812003
+    },
+    "iterations": 2,
+    "bothPass": false
+  },
+  "real": {
+    "skipped": false,
+    "frames": 240,
+    "meanConfidence": 0.9594832070707072,
+    "lowConfidenceFrames": 0,
+    "similarity64": {
+      "score": 0,
+      "status": "FAIL",
+      "reason": null,
+      "meanErr": 0.12280953067175338,
+      "p95": 0.3359722108208635,
+      "meanConfidence": 0.9632976190476191,
+      "lowConfidenceFrames": 0,
+      "framesCompared": 240,
+      "jointsCompared": [
+        "head",
+        "upperArmL",
+        "upperArmR",
+        "foreArmL",
+        "foreArmR",
+        "handL",
+        "handR",
+        "thighL",
+        "thighR",
+        "calfL",
+        "calfR",
+        "footL",
+        "footR"
+      ],
+      "worstFrame": {
+        "time": 4.4284,
+        "meanErr": 0.4596836078226668,
+        "confidence": 0.8462857142857142
+      },
+      "worstJoint": {
+        "role": "handR",
+        "meanErr": 0.2751579440639204
+      }
+    },
+    "similarityRigged": {
+      "score": 0,
+      "status": "FAIL",
+      "reason": null,
+      "meanErr": 0.15952959189275173,
+      "p95": 0.38887234329646286,
+      "meanConfidence": 0.9632976190476191,
+      "lowConfidenceFrames": 0,
+      "framesCompared": 240,
+      "jointsCompared": [
+        "head",
+        "upperArmL",
+        "upperArmR",
+        "foreArmL",
+        "foreArmR",
+        "handL",
+        "handR",
+        "thighL",
+        "thighR",
+        "calfL",
+        "calfR",
+        "footL",
+        "footR"
+      ],
+      "worstFrame": {
+        "time": 4.4284,
+        "meanErr": 0.4900825438694874,
+        "confidence": 0.8462857142857142
+      },
+      "worstJoint": {
+        "role": "handL",
+        "meanErr": 0.34541873610392
+      }
+    },
+    "fix": {
+      "before": {
+        "testRig": 83,
+        "similarity": 0
+      },
+      "after": {
+        "testRig": 92,
+        "similarity": 8
+      },
+      "iterations": 2,
+      "bothPass": false
+    }
+  }
+}

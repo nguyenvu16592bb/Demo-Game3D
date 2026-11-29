@@ -378,22 +378,29 @@ function rayHitCount(ox, oy, oz, dx, dy, dz, tris) {
   }
   return hits;
 }
-export function jointsInsideFrac(positions, indices, jointPositions) {
+export function jointsInsideList(positions, indices, jointPositions) {
   const names = Object.keys(jointPositions || {});
-  if (!names.length) return { frac: null, inside: 0, total: 0, unmeasured: true, reason: 'no joints' };
-  if (!indices) return { frac: null, inside: 0, total: names.length, unmeasured: true, reason: 'no triangle indices — point-in-mesh needs triangles' };
+  if (!names.length) return [];
+  if (!indices) return names.map((name) => ({ name, inside: null, unmeasured: true }));
   const tris = buildTriangles(positions, indices);
-  if (!tris.length) return { frac: null, inside: 0, total: names.length, unmeasured: true, reason: 'no usable triangles' };
-  let inside = 0;
-  for (const name of names) {
+  if (!tris.length) return names.map((name) => ({ name, inside: null, unmeasured: true }));
+  return names.map((name) => {
     const p = jointPositions[name];
     const votes = [
       rayHitCount(p[0], p[1] + 0.00013, p[2] + 0.00029, 1, 0, 0, tris) % 2 === 1,
       rayHitCount(p[0] + 0.00029, p[1], p[2] + 0.00017, 0, 1, 0, tris) % 2 === 1,
       rayHitCount(p[0] + 0.00017, p[1] + 0.00013, p[2], 0, 0, 1, tris) % 2 === 1,
     ];
-    if (votes.filter(Boolean).length >= 2) inside++;
-  }
+    return { name, inside: votes.filter(Boolean).length >= 2, unmeasured: false };
+  });
+}
+export function jointsInsideFrac(positions, indices, jointPositions) {
+  const names = Object.keys(jointPositions || {});
+  if (!names.length) return { frac: null, inside: 0, total: 0, unmeasured: true, reason: 'no joints' };
+  if (!indices) return { frac: null, inside: 0, total: names.length, unmeasured: true, reason: 'no triangle indices — point-in-mesh needs triangles' };
+  const list = jointsInsideList(positions, indices, jointPositions);
+  if (list.length && list[0].unmeasured) return { frac: null, inside: 0, total: names.length, unmeasured: true, reason: 'no usable triangles' };
+  const inside = list.filter((r) => r.inside).length;
   return { frac: inside / names.length, inside, total: names.length, unmeasured: false, reason: null };
 }
 

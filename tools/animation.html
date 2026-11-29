@@ -56,6 +56,30 @@
     <input type="file" id="retarget-glb-input" accept=".glb,.gltf" hidden>
     <button id="btn-import-retarget-glb" style="width:100%;margin-top:6px" data-i18n="animImportRetargetGlb">Nhập GLB hoạt ảnh đã retarget</button>
     <p class="muted" data-i18n="animFormatsNote">GLB · FBX · Local files stay in your browser.</p>
+    <h2 style="margin-top:14px" data-i18n="mocap.title">Mocap của tôi</h2>
+    <p class="muted" data-i18n="mocap.sessionNote">Clip nhập chỉ sống trong phiên làm việc này — tải lại trang là mất. Không lưu vào máy hay tài khoản.</p>
+    <button id="btn-mocap-import" class="primary" style="width:100%" data-i18n="mocap.importBtn">Nhập mocap (FBX/GLB/BVH)</button>
+    <input type="file" id="mocap-file-input" accept=".fbx,.glb,.bvh" multiple hidden>
+    <button id="btn-mocap-camera" style="width:100%;margin-top:6px" data-i18n="mocap.cameraBtn">Quay bằng camera (MediaPipe)</button>
+    <button id="btn-mocap-video" style="width:100%;margin-top:6px" data-i18n="mocap.videoBtn">Mocap từ video (MediaPipe)</button>
+    <input type="file" id="mocap-video-input" accept="video/*" hidden>
+    <div style="display:flex;gap:6px;align-items:center;flex-wrap:wrap;margin-top:6px">
+      <label style="font-size:12px"><span data-i18n="m6.trimIn">Từ giây</span> <input id="mocap-trim-in" type="number" min="0" step="0.1" value="0" style="width:64px"></label>
+      <label style="font-size:12px"><span data-i18n="m6.trimOut">đến giây</span> <input id="mocap-trim-out" type="number" min="0" step="0.1" placeholder="hết" style="width:64px"></label>
+      <label style="font-size:12px"><input id="mocap-smooth" type="checkbox" checked> <span data-i18n="m6.smoothMotion">Làm mượt chuyển động</span></label>
+    </div>
+    <p class="muted" style="margin:4px 0 0" data-i18n="m6.modelLabel">Model: MediaPipe Pose Landmarker (tasks-vision 1.2.3) — trích local trong trình duyệt, không gửi video lên server.</p>
+    <div id="mocap-camera-box" hidden style="margin-top:6px">
+      <video id="mocap-camera-preview" autoplay muted playsinline style="width:100%;border-radius:6px;background:#000"></video>
+      <div style="display:flex;gap:6px;margin-top:6px">
+        <button id="btn-mocap-rec-start" class="primary" data-i18n="mocap.recStart">Bắt đầu quay</button>
+        <button id="btn-mocap-rec-stop" data-i18n="mocap.recStop" disabled>Dừng &amp; lưu clip</button>
+      </div>
+      <p id="mocap-camera-status" class="muted" style="margin:4px 0 0"></p>
+    </div>
+    <p class="muted" style="margin:6px 0 0" data-i18n="mocap.cameraNote">MediaPipe Pose chạy local trong trình duyệt — camera/video không gửi lên server. Chỉ ước lượng 3D từ 2D, không có ngón tay chi tiết; cần ánh sáng tốt, thấy toàn thân, quay mặt về camera. Clip trích có làm mượt nhẹ.</p>
+    <input id="mocap-search" data-i18n-ph="mocap.searchPh" placeholder="Tìm clip mocap…" style="width:100%;margin:6px 0">
+    <div id="mocap-list" style="margin-top:8px"></div>
   </aside>
   <main class="workspace">
     <div class="viewport-tabs" role="tablist" aria-label="Viewport">
@@ -100,9 +124,12 @@
     <div class="actions">
       <button id="btn-gen-retarget" class="primary" disabled data-i18n="generateRetarget">Generate Retarget</button>
       <button id="btn-apply-selected" disabled data-i18n="applySelected">Apply Selected</button>
+      <button id="btn-batch-retarget" disabled data-i18n="batchRetarget">Retarget tất cả clip mocap</button>
+      <button id="btn-check-deform" disabled data-i18n="checkDeform">Kiểm tra biến dạng clip đã Apply</button>
       <button id="btn-export-glb" class="primary" disabled data-i18n="animExportGlb">Tải GLB đã áp dụng hoạt ảnh</button>
       <button id="btn-export-manifest" disabled data-i18n="exportManifest">Tải manifest JSON</button>
     </div>
+    <p class="muted" id="batch-retarget-status" style="margin:4px 0 0"></p>
     <div id="retarget-results"></div>
     <div>
       <h3 style="margin:4px 0" data-i18n="animWorkflowTitle">Các bước quy trình</h3>
@@ -130,8 +157,11 @@
       </div>
       <div class="actions" style="margin-bottom:8px">
         <button id="btn-gen-rig" data-i18n="generateRig">Tạo bộ xương &amp; Skin</button>
+        <button id="btn-rig-ai" data-i18n="rigAiBtn">Rig AI — Công nghệ mới nhất</button>
         <button id="btn-test-rig" data-i18n="testRig">Test Rig</button>
         <button id="btn-accept-rig" hidden data-i18n="acceptRigBtn">Vẫn chấp nhận bộ xương</button>
+        <button id="btn-autogen" hidden data-i18n="autoGenBtn">Auto Gen — Tạo lại rig</button>
+        <button id="btn-autogen-restore" hidden data-i18n="autoGenRestoreBtn">Khôi phục rig cũ</button>
       </div>
       <div id="rig-dynamic"></div>
     </div>

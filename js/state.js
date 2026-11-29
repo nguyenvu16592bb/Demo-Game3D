@@ -24,7 +24,10 @@ export function freshState() {
     selectedPackId: null,
     selectedClipIds: new Set(),
     previewClipId: null,
+    mocapClips: [], // imported real-mocap clips (js/mocap-import.js) — session-only, NOT cleared by resetForNewCharacter: the clips are source-agnostic (role-key tracks) and re-bind to the new character's mapping when rendered
     retargetResults: [], // {clipId, status:'Ready'|'REVIEW'|'FAIL', notes[]}
+    deformationResults: [], // M4: {clipId, p95, max, passed, frame, amp} | {clipId, measured:false, reason} — peak-frame stretch of retargeted clips
+    similarityResults: {}, // M6: clipId -> scoreVideoSimilarity result (or {status:'UNMEASURED', reason}) — depends on the CURRENT rig, so it is cleared when the rig changes
     appliedClipIds: new Set(),
     acceptedClipIds: new Set(),
     testRig: null, // {score, passed, tests[], issues}
@@ -32,6 +35,9 @@ export function freshState() {
     testRigUnmeasured: [], // fields measureTestRig could not measure (shown as "chưa đo được")
     testRigSkinSource: null, // 'real' | 'nearest-bone' | null
     rigAccepted: false, // skeleton accepted despite Test Rig < 70 ("Vẫn chấp nhận")
+    autogen: null, // Auto Gen result (js/rig-autogen.js) — clone-only feature
+    autogenOriginal: null, // rig before Auto Gen, for "Restore previous rig"
+    rigAISkin: null, // RIG-AI region skin for a GENERATED rig ({skinJoints, skinWeights}) — the app's Test Rig uses it instead of nearest-bone skin; cleared when a new rig is generated
     exportManifest: null,
     stepStates: { character: 'pending', rig: 'pending', animation: 'pending', retarget: 'pending', export: 'pending' },
   };
@@ -89,6 +95,8 @@ export function resetForNewCharacter(state) {
   state.selectedClipIds = new Set();
   state.previewClipId = null;
   state.retargetResults = [];
+  state.deformationResults = [];
+  state.similarityResults = {};
   state.appliedClipIds = new Set();
   state.acceptedClipIds = new Set();
   state.testRig = null;
@@ -96,7 +104,14 @@ export function resetForNewCharacter(state) {
   state.testRigUnmeasured = [];
   state.testRigSkinSource = null;
   state.rigAccepted = false;
+  state.autogen = null;
+  state.autogenOriginal = null;
+  state.rigAISkin = null;
   state.exportManifest = null;
+  // NOTE: state.mocapClips is NOT cleared here — the imported mocap library
+  // lives for the whole session (page reload loses it); only the selection
+  // and retarget results above are reset. Bindings are refreshed against
+  // the new mapping when the library renders (app.js renderMocapLibrary).
   computeSteps(state);
   return state;
 }

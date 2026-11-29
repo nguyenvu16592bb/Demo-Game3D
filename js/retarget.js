@@ -102,3 +102,35 @@ export function applySelected(results, { confirmedReview }) {
 export function exportableClips(results, acceptedIds) {
   return results.filter((r) => r.status !== 'FAIL' && r.status !== 'BLOCKED' && acceptedIds.has(r.clipId)).map((r) => r.clipId);
 }
+
+// ---------- batch retarget (M4, pure) ----------
+// mergeRetargetResults: fold freshly generated results into the existing
+// list — a clip's old result is replaced, other clips keep theirs, new
+// clips are appended in the order they were generated.
+export function mergeRetargetResults(existing, incoming) {
+  const byId = new Map(existing.map((r) => [r.clipId, r]));
+  const order = existing.map((r) => r.clipId);
+  for (const r of incoming) {
+    if (!byId.has(r.clipId)) order.push(r.clipId);
+    byId.set(r.clipId, r);
+  }
+  return order.map((id) => byId.get(id));
+}
+
+// batchRetargetSummary: counts per status + the FAIL reasons (first High
+// issue, else the first note) so the batch toast can say WHY each clip
+// failed — the validation itself is untouched (generateRetarget).
+export function batchRetargetSummary(results) {
+  const ready = results.filter((r) => r.status === 'Ready').length;
+  const review = results.filter((r) => r.status === 'REVIEW').length;
+  const blocked = results.filter((r) => r.status === 'BLOCKED').length;
+  const failed = results.filter((r) => r.status === 'FAIL');
+  return {
+    ready, review, blocked, fail: failed.length,
+    failedReasons: failed.map((r) => ({
+      clipId: r.clipId,
+      reason: (r.issues && r.issues.find((i) => i.severity === 'High')?.text)
+        || (r.notes && r.notes[0]) || r.status,
+    })),
+  };
+}

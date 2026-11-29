@@ -80,6 +80,13 @@ export class Viewer {
       }
     });
   }
+  // M6/Viggle "Background": the viewport background (Default = the
+  // viewer's dark grey; green screen is for keying the character out in
+  // a video editor). Stored per session only.
+  setBackground(color) {
+    this.scene.background = new THREE.Color(color);
+    this.backgroundColor = color;
+  }
   // Procedural playback: procClip tracks use generic bone keys
   // (hips/spine/armL/armR/legL/legR/head); boneMap maps key -> THREE.Object3D.
   play(procClip, boneMap, { loop = true, speed = 1 } = {}) {

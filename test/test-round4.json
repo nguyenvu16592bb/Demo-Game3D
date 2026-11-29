@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-11-29T01:32:04.405Z",
+  "generatedAt": "2026-11-29T08:00:42.438Z",
   "h2": {
     "file2Score": 75,
     "file3Score": 83,
@@ -20,8 +20,8 @@
     "totalPoses": 14
   },
   "m5": {
-    "dictKeys": 689,
-    "htmlKeys": 411,
+    "dictKeys": 827,
+    "htmlKeys": 428,
     "pages": 8
   },
   "note": "Round 4 aggregator: H2 real browser Test Rig (shared module, browser==Node), H4 Analyzer category scores, H5 14 pose checks, M5 real EN translation. Known divergence kept: clone file3 83/100 + 13/14 poses vs real FAIL 68/100 + 2/14 — the real failure is the site own auto-skinning (max stretch 110x), not the skeleton; the clone reports its own smoother-skin measurement honestly."

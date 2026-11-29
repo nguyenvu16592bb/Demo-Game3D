@@ -3,6 +3,7 @@
 // applied and accepted clips (FAIL / unaccepted clips are excluded).
 import * as THREE from 'three';
 import { GLTFExporter } from 'three/addons/exporters/GLTFExporter.js';
+import { combineAxisTracksToQuats } from './clip-tracks.js';
 
 export function buildManifest({ character, pack, clipIds, excluded, date }) {
   return {
@@ -39,27 +40,34 @@ export function downloadBlob(blob, filename) {
 export async function exportCharacterGLB(scene, procClips, roleBoneMap) {
   const keyToRole = { hips: 'hips', spine: 'spine', armL: 'upperArmL', armR: 'upperArmR',
     legL: 'thighL', legR: 'thighR', head: 'head' };
+  // Resolve bone names to REAL skeleton bones first (lesson 2026-11-27: a
+  // display/canonical node with the same name would shadow the real bone
+  // and freeze it in the export). Fall back to getObjectByName.
+  const skeletonBones = new Map();
+  scene.traverse((o) => {
+    if (o.isSkinnedMesh && o.skeleton) {
+      for (const b of o.skeleton.bones) if (!skeletonBones.has(b.name)) skeletonBones.set(b.name, b);
+    }
+  });
   const clips = [];
   for (const pc of procClips) {
-    const tracks = [];
+    // Map role-key tracks to bone-name tracks, then combine the per-axis
+    // tracks into ONE quaternion track per bone. The old code wrote one
+    // QuaternionKeyframeTrack per (bone, axis): with 2-3 axis tracks on the
+    // same bone (wave clip, and every mocap bone) the tracks conflicted and
+    // only the last one survived in the exported GLB.
+    const named = [];
     for (const tr of pc.tracks) {
       const role = keyToRole[tr.bone];
       const boneName = role ? roleBoneMap[role] : null;
       if (!boneName || tr.unit === 'm') continue;
-      const node = scene.getObjectByName(boneName);
+      named.push({ bone: boneName, axis: tr.axis, unit: tr.unit, times: tr.times, values: tr.values });
+    }
+    const tracks = [];
+    for (const c of combineAxisTracksToQuats(named)) {
+      const node = skeletonBones.get(c.bone) || scene.getObjectByName(c.bone);
       if (!node) continue;
-      const values = tr.values.map((deg) => THREE.MathUtils.degToRad(deg));
-      const times = tr.times;
-      // rotation tracks: write the animated axis, keep others 0 (quaternion
-      // track built from Euler per keyframe — simplified: rotate on one axis).
-      const quat = [];
-      for (const v of values) {
-        const e = new THREE.Euler(
-          tr.axis === 'x' ? v : 0, tr.axis === 'y' ? v : 0, tr.axis === 'z' ? v : 0);
-        const q = new THREE.Quaternion().setFromEuler(e);
-        quat.push(q.x, q.y, q.z, q.w);
-      }
-      tracks.push(new THREE.QuaternionKeyframeTrack(`${boneName}.quaternion`, times, quat));
+      tracks.push(new THREE.QuaternionKeyframeTrack(`${c.bone}.quaternion`, c.times, c.quats));
     }
     if (tracks.length) clips.push(new THREE.AnimationClip(pc.name, pc.duration, tracks));
   }

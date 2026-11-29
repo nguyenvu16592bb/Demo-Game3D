@@ -3,9 +3,18 @@ import { freshState, computeSteps, resetForNewCharacter, nextStepLabel, STEPS } 
 import { PROFILES, generateRig, skinWeights, checkNeckHeadGeometry, parentOf } from './rig.js';
 import { ROLES, autoMap, applyManualFix } from './mapping.js';
 import { PACKS, getPack, getClip, searchClips, generateProceduralClip, clipSeamError } from './packs.js';
-import { generateRetarget, applySelected, exportableClips } from './retarget.js';
+import { generateRetarget, applySelected, exportableClips, mergeRetargetResults, batchRetargetSummary } from './retarget.js';
 import { scoreTestRig } from './testrig.js';
 import { measureTestRig } from './testrig-measure.js';
+import { autoGenRig, measureClipPeak, weightForFromSkin, weightForFromSegments } from './rig-autogen.js';
+import { generateRigAI } from './rig-ai.js';
+import { importMocap, KEY_TO_ROLE, slugify, renameMocapClip, deleteMocapClip, duplicateMocapClip, searchMocapClips } from './mocap-import.js';
+import { parseBVH, bvhBoneToRole } from './mocap-bvh.js';
+import { trimClip, mirrorClip, reverseClip, setClipLoop, setClipSpeed, setRootMotion, blendClips, zeroHipsBob } from './clip-edit.js';
+import { landmarksToClip } from './mediapipe-map.js';
+import { loadPoseLandmarker, startCameraCapture, extractFromVideoFile } from './mediapipe-capture.js';
+import { scoreVideoSimilarity, fixRigWithMocap } from './video-similarity.js';
+import * as THREE from 'three';
 import { t, applyI18n } from './i18n.js';
 import { Viewer } from './viewer.js';
 import { loadCharacterFile } from './import.js';
@@ -67,6 +76,8 @@ function renderSteps() {
   $('viewport-tab-retarget').disabled = !state.rigUsable;
   $('btn-gen-retarget').disabled = !(state.character && state.rigUsable && state.selectedClipIds.size > 0);
   $('btn-apply-selected').disabled = state.retargetResults.length === 0;
+  $('btn-batch-retarget').disabled = !(state.character && state.rigUsable && state.mocapClips.some((c) => c.mappable));
+  $('btn-check-deform').disabled = state.appliedClipIds.size === 0;
   $('btn-export-glb').disabled = state.acceptedClipIds.size === 0;
   $('btn-export-manifest').disabled = state.acceptedClipIds.size === 0;
 }
@@ -98,6 +109,7 @@ function renderClips() {
   const q = $('clip-search').value || '';
   const cards = $('clip-cards');
   cards.innerHTML = '';
+  renderMocapLibrary();
   if (!pack) return;
   $('pack-title').textContent = `${pack.name} — Skeleton · ${pack.sourceSkeletonJoints} joints`;
   for (const c of searchClips(pack.id, q)) {
@@ -120,9 +132,32 @@ function renderClips() {
   }
 }
 
+// Resolve a clip id to its definition + its playable (procedural-shape)
+// clip. Imported mocap clips already ARE in procedural shape (their
+// converted tracks live on the record); pack clips are generated on demand
+// and cached in procClips. packId defaults to the selected pack.
+function resolveClip(packId, clipId) {
+  const m = state.mocapClips.find((c) => c.id === clipId);
+  if (m) return { clip: m, procClip: m };
+  const c = getClip(packId || state.selectedPackId, clipId);
+  if (!c) return null;
+  if (!procClips.has(clipId)) procClips.set(clipId, generateProceduralClip(c));
+  return { clip: c, procClip: procClips.get(clipId) };
+}
+
 function boneMapForPlayback() {
   if (!characterObj || !state.mapping) return {};
-  const find = (name) => name ? characterObj.getObjectByName(name) : null;
+  // Prefer REAL skeleton bones over display/canonical nodes with the same
+  // name (lesson 2026-11-27: a display joint shadowed the real bone and
+  // froze it — findNode hit the display joint first). Index the
+  // character's SkinnedMesh skeletons first, fall back to getObjectByName.
+  const skeletonBones = new Map();
+  characterObj.traverse((o) => {
+    if (o.isSkinnedMesh && o.skeleton) {
+      for (const b of o.skeleton.bones) if (!skeletonBones.has(b.name)) skeletonBones.set(b.name, b);
+    }
+  });
+  const find = (name) => (name ? (skeletonBones.get(name) || characterObj.getObjectByName(name)) : null);
   const m = state.mapping.map;
   return {
     hips: find(m.hips), spine: find(m.spine),
@@ -132,21 +167,748 @@ function boneMapForPlayback() {
 }
 
 function previewClip(packId, clipId) {
-  const c = getClip(packId, clipId);
-  if (!c) return;
-  if (!procClips.has(clipId)) procClips.set(clipId, generateProceduralClip(c));
-  const pc = procClips.get(clipId);
+  const r = resolveClip(packId, clipId);
+  if (!r) return;
+  const { clip: c, procClip: pc } = r;
   state.previewClipId = clipId;
   // Previewing a clip counts as choosing it for the Animation step.
   state.selectedClipIds.add(clipId);
   $('time-label').textContent = `0.00 / ${c.duration.toFixed(2)}s`;
   if (characterObj && state.mapping) {
-    viewer.play(pc, boneMapForPlayback(), { loop: $('opt-loop').checked, speed: parseFloat($('speed-select').value) });
+    // A mocap clip may carry its own loop/speed (M2 editor); pack clips use
+    // the global controls. Reflect the clip's values in the controls so the
+    // player UI stays consistent with what is playing.
+    const loop = c.loop ?? $('opt-loop').checked;
+    const speed = c.speed ?? parseFloat($('speed-select').value);
+    $('opt-loop').checked = loop;
+    $('speed-select').value = String(speed);
+    // Foot Lock (M6/Viggle): play with the hips bob zeroed so the feet do
+    // not lift/bounce. zeroHipsBob returns a copy — the clip record itself
+    // is never mutated by playing it.
+    const playable = c.footLock ? zeroHipsBob(pc) : pc;
+    viewer.play(playable, boneMapForPlayback(), { loop, speed });
   } else {
     toast(t(lang(), 'previewNeedsMapping'));
   }
   renderSteps();
   renderClips();
+}
+
+// ---------- mocap library ("Mocap của tôi", session-only) ----------
+function renderMocapLibrary() {
+  const list = $('mocap-list');
+  if (!list) return;
+  // Refresh target-bone bindings against the CURRENT mapping — the user may
+  // have loaded a new character or generated a new rig since the import.
+  const m = state.mapping ? state.mapping.map : null;
+  if (m) {
+    for (const c of state.mocapClips) {
+      for (const [key, role] of Object.entries(KEY_TO_ROLE)) c.targetBones[key] = m[role] || null;
+    }
+  }
+  list.innerHTML = '';
+  if (!state.mocapClips.length) {
+    const p = document.createElement('p');
+    p.className = 'muted';
+    p.textContent = t(lang(), 'mocap.empty');
+    list.appendChild(p);
+    return;
+  }
+  const shown = searchMocapClips(state.mocapClips, $('mocap-search') ? $('mocap-search').value : '');
+  if (!shown.length) {
+    const p = document.createElement('p');
+    p.className = 'muted';
+    p.textContent = t(lang(), 'mocap.searchEmpty');
+    list.appendChild(p);
+    return;
+  }
+  for (const c of shown) {
+    const sel = state.selectedClipIds.has(c.id);
+    const res = state.retargetResults.find((r) => r.clipId === c.id);
+    const card = document.createElement('div');
+    card.className = 'clip' + (sel ? ' selected' : '') + (c.mappable ? '' : ' disabled');
+    // File-derived names go through textContent (never innerHTML).
+    const label = document.createElement('label');
+    const cb = document.createElement('input');
+    cb.type = 'checkbox';
+    cb.checked = sel;
+    cb.disabled = !c.mappable;
+    cb.onchange = (e) => {
+      if (e.target.checked) state.selectedClipIds.add(c.id);
+      else state.selectedClipIds.delete(c.id);
+      renderSteps(); renderClips();
+    };
+    label.append(cb, document.createTextNode(` ${c.name}`));
+    const meta = document.createElement('span');
+    meta.className = 'dur';
+    meta.textContent = t(lang(), 'mocap.meta', {
+      file: c.sourceFile, duration: c.duration.toFixed(2), tracks: c.tracks.length,
+      joints: c.sourceJointCount, fps: c.fps ?? '—',
+    });
+    const st = document.createElement('span');
+    st.className = 'res';
+    st.textContent = res ? res.status : (c.mappable ? t(lang(), 'notRun') : t(lang(), 'mocap.notMappable'));
+    const play = document.createElement('button');
+    play.textContent = '▶';
+    play.disabled = !c.mappable;
+    play.onclick = () => previewClip(null, c.id);
+    card.append(label, meta, st, play);
+    // Library actions (M1): rename (inline input), duplicate, delete (two-step arm).
+    const ren = document.createElement('button');
+    ren.textContent = t(lang(), 'mocap.rename');
+    ren.onclick = () => {
+      const input = document.createElement('input');
+      input.type = 'text';
+      input.value = c.name;
+      input.style.maxWidth = '140px';
+      label.replaceChildren(cb, input);
+      input.focus();
+      input.select();
+      let done = false;
+      const commit = (save) => {
+        if (done) return;
+        done = true;
+        if (save) {
+          const r2 = renameMocapClip(state.mocapClips, c.id, input.value);
+          if (r2.ok) {
+            state.mocapClips = r2.clips;
+            toast(t(lang(), 'mocap.renamed', { name: input.value.trim() }));
+          } else {
+            toast(t(lang(), 'mocap.renameEmpty'));
+          }
+        }
+        renderSteps(); renderClips();
+      };
+      input.addEventListener('keydown', (e) => {
+        if (e.key === 'Enter') commit(true);
+        else if (e.key === 'Escape') commit(false);
+      });
+      input.addEventListener('blur', () => commit(true));
+    };
+    const dup = document.createElement('button');
+    dup.textContent = t(lang(), 'mocap.duplicate');
+    dup.onclick = () => {
+      const r2 = duplicateMocapClip(state.mocapClips, c.id, { nameSuffix: t(lang(), 'mocap.copySuffix') });
+      if (r2.ok) {
+        state.mocapClips = r2.clips;
+        toast(t(lang(), 'mocap.duplicated', { name: r2.clip.name }));
+        renderSteps(); renderClips();
+      }
+    };
+    const del = document.createElement('button');
+    del.textContent = t(lang(), 'mocap.delete');
+    let armed = false, armTimer = null;
+    del.onclick = () => {
+      if (!armed) {
+        armed = true;
+        del.textContent = t(lang(), 'mocap.deleteConfirm');
+        armTimer = setTimeout(() => {
+          armed = false;
+          del.textContent = t(lang(), 'mocap.delete');
+        }, 3000);
+        return;
+      }
+      clearTimeout(armTimer);
+      const r2 = deleteMocapClip(state.mocapClips, c.id);
+      if (r2.ok) {
+        // Revoke the side-by-side video blob URL (M6) with the clip.
+        if (c.videoURL) { try { URL.revokeObjectURL(c.videoURL); } catch (_) { /* already revoked */ } }
+        state.mocapClips = r2.clips;
+        state.selectedClipIds.delete(c.id);
+        delete state.similarityResults[c.id];
+        state.retargetResults = state.retargetResults.filter((r) => r.clipId !== c.id);
+        toast(t(lang(), 'mocap.deleted', { name: c.name }));
+        renderSteps(); renderClips();
+      }
+    };
+    card.append(ren, dup, del);
+    const edit = document.createElement('button');
+    edit.textContent = t(lang(), 'mocap.edit');
+    edit.onclick = () => {
+      editingMocapId = editingMocapId === c.id ? null : c.id;
+      renderMocapLibrary();
+    };
+    card.appendChild(edit);
+    const mapLine = document.createElement('span');
+    mapLine.className = 'dur';
+    mapLine.textContent = t(lang(), 'mocap.mapped', {
+      mapped: c.mappedRoles.length, roles: c.mappedRoles.join(', ') || '—',
+    }) + (c.unmappedRoles.length ? ` · ${t(lang(), 'mocap.unmapped', { roles: c.unmappedRoles.join(', ') })}` : '');
+    card.appendChild(mapLine);
+    if (c.rootMotion) {
+      const rm = document.createElement('span');
+      rm.className = 'dur';
+      rm.textContent = `Root motion · x ${c.rootMotionDisp.x} m · y ${c.rootMotionDisp.y} m · z ${c.rootMotionDisp.z} m`;
+      card.appendChild(rm);
+    }
+    for (const w of c.warnings) {
+      const wEl = document.createElement('span');
+      wEl.className = 'dur';
+      wEl.textContent = t(lang(), `mocap.warn.${w.code}`, { detail: w.detail }) || w.code;
+      card.appendChild(wEl);
+    }
+    // M6: "Kiểm tra giống video" — only video/camera clips carry the raw
+    // landmark frames the check needs. The results panel (score, side-by-
+    // side video, Viggle-style Mix Settings, Auto Gen fix) is rendered
+    // under the card when a result exists.
+    if (c.landmarkFrames && c.landmarkFrames.length) {
+      const checkBtn = document.createElement('button');
+      checkBtn.textContent = t(lang(), 'm6.checkBtn');
+      checkBtn.onclick = () => onCheckSimilarity(c.id);
+      card.appendChild(checkBtn);
+    }
+    list.appendChild(card);
+    const m6 = buildM6Panel(c);
+    if (m6) list.appendChild(m6);
+    // Inline clip editor (M2), shown under the card being edited.
+    if (editingMocapId === c.id) list.appendChild(buildMocapEditor(c));
+  }
+}
+
+// M6 results panel for one video/camera mocap clip (rendered under its
+// card when a similarity result exists for it).
+// Side-by-side view: the source video plays in this panel while the 3D
+// character plays the extracted clip in the main viewport — press Play on
+// both at the same time, with the same Loop/speed (the viewer has no seek,
+// so there is no shared seekable timeline; the docs say so). Viggle-style
+// Mix Settings that CAN be done locally: aspect ratio (the video element),
+// background (the viewport), Foot Lock (hips bob suppressed at playback),
+// Smooth Motion is set at import time. What is NOT here (needs a server /
+// credits): AI video generation, watermark, ready-made motion templates.
+let m6Background = 0x1a1d24; // viewport background, session-only
+const M6_ASPECTS = { auto: 'auto', '1:1': '1 / 1', '16:9': '16 / 9', '4:3': '4 / 3', '9:16': '9 / 16' };
+const M6_BACKGROUNDS = { default: 0x1a1d24, green: 0x00ff00, white: 0xffffff, black: 0x000000 };
+function buildM6Panel(c) {
+  const res = state.similarityResults[c.id];
+  if (!res) return null;
+  const L = lang();
+  const panel = document.createElement('div');
+  panel.className = 'mocap-editor';
+  panel.style.cssText = 'border:1px solid var(--border,#ccc);border-radius:6px;padding:8px;margin:4px 0 10px;display:flex;flex-direction:column;gap:6px';
+  const title = document.createElement('strong');
+  title.textContent = `${t(L, 'm6.panelTitle')}: ${c.name}`;
+  panel.appendChild(title);
+  const line = document.createElement('span');
+  if (res.status === 'UNMEASURED') {
+    line.textContent = t(L, 'm6.unmeasured', { reason: res.reason || '' });
+  } else {
+    line.textContent = t(L, 'm6.resultLine', {
+      score: res.score, status: res.status,
+      mean: (res.meanErr * 100).toFixed(2), p95: (res.p95 * 100).toFixed(2),
+      worstFrame: res.worstFrame ? res.worstFrame.time.toFixed(2) : '—',
+      worstJoint: res.worstJoint ? res.worstJoint.role : '—',
+      conf: res.meanConfidence != null ? Math.round(res.meanConfidence * 100) : '—',
+      low: res.lowConfidenceFrames ?? 0,
+    });
+  }
+  panel.appendChild(line);
+  const note = document.createElement('span');
+  note.className = 'dur';
+  note.textContent = t(L, 'm6.thresholdsNote');
+  panel.appendChild(note);
+  if (res.fix) {
+    const fixLine = document.createElement('span');
+    fixLine.textContent = t(L, 'm6.fixLine', {
+      simBefore: res.fix.beforeSimilarity && res.fix.beforeSimilarity.score != null ? res.fix.beforeSimilarity.score : '—',
+      simAfter: res.fix.afterSimilarity && res.fix.afterSimilarity.score != null ? res.fix.afterSimilarity.score : '—',
+      meanBefore: res.fix.beforeSimilarity ? (res.fix.beforeSimilarity.meanErr * 100).toFixed(2) : '—',
+      meanAfter: res.fix.afterSimilarity ? (res.fix.afterSimilarity.meanErr * 100).toFixed(2) : '—',
+      testRigBefore: res.fix.testRigBefore ?? '—',
+      iterations: res.fix.iterations,
+      bothPass: res.fix.bothPass ? t(L, 'm6.bothPass') : t(L, 'm6.notBothPass'),
+    });
+    panel.appendChild(fixLine);
+  }
+  // Side-by-side: the source video (video clips only — camera clips have
+  // no recorded video to replay).
+  if (c.videoURL) {
+    const vid = document.createElement('video');
+    vid.src = c.videoURL;
+    vid.controls = true;
+    vid.loop = $('opt-loop') ? $('opt-loop').checked : true;
+    vid.style.cssText = 'width:100%;border-radius:6px;background:#000';
+    if (c.videoAspect && M6_ASPECTS[c.videoAspect]) vid.style.aspectRatio = M6_ASPECTS[c.videoAspect];
+    panel.appendChild(vid);
+    const syncNote = document.createElement('span');
+    syncNote.className = 'dur';
+    syncNote.textContent = t(L, 'm6.syncNote');
+    panel.appendChild(syncNote);
+  }
+  // Mix Settings (Viggle-style, local-only): aspect ratio, background,
+  // Foot Lock. Smooth Motion lives at import time (see the import box).
+  const mixRow = document.createElement('div');
+  mixRow.style.cssText = 'display:flex;gap:10px;align-items:center;flex-wrap:wrap';
+  if (c.videoURL) {
+    const aspLab = document.createElement('label');
+    aspLab.textContent = `${t(L, 'm6.aspect')} `;
+    const aspSel = document.createElement('select');
+    for (const k of Object.keys(M6_ASPECTS)) {
+      const o = document.createElement('option');
+      o.value = k; o.textContent = k === 'auto' ? t(L, 'm6.aspectAuto') : k;
+      if ((c.videoAspect || 'auto') === k) o.selected = true;
+      aspSel.appendChild(o);
+    }
+    aspSel.onchange = () => {
+      c.videoAspect = aspSel.value;
+      renderMocapLibrary();
+    };
+    aspLab.appendChild(aspSel);
+    mixRow.appendChild(aspLab);
+  }
+  const bgLab = document.createElement('label');
+  bgLab.textContent = `${t(L, 'm6.background')} `;
+  const bgSel = document.createElement('select');
+  for (const k of Object.keys(M6_BACKGROUNDS)) {
+    const o = document.createElement('option');
+    o.value = k; o.textContent = t(L, `m6.bg.${k}`);
+    if (M6_BACKGROUNDS[k] === m6Background) o.selected = true;
+    bgSel.appendChild(o);
+  }
+  bgSel.onchange = () => {
+    m6Background = M6_BACKGROUNDS[bgSel.value];
+    if (viewer) viewer.setBackground(m6Background);
+  };
+  bgLab.appendChild(bgSel);
+  mixRow.appendChild(bgLab);
+  const flLab = document.createElement('label');
+  const flCb = document.createElement('input');
+  flCb.type = 'checkbox';
+  flCb.checked = !!c.footLock;
+  flCb.onchange = () => {
+    c.footLock = flCb.checked;
+    renderMocapLibrary();
+  };
+  flLab.append(flCb, document.createTextNode(` ${t(L, 'm6.footLock')}`));
+  mixRow.appendChild(flLab);
+  panel.appendChild(mixRow);
+  const flNote = document.createElement('span');
+  flNote.className = 'dur';
+  flNote.textContent = t(L, 'm6.footLockNote');
+  panel.appendChild(flNote);
+  // Auto Gen with mocap (only when the check did not pass — it re-fits the
+  // rig prioritising the joints the clip moves most, then re-measures both
+  // scores, up to 3 iterations).
+  if (res.status === 'FAIL' || res.status === 'REVIEW') {
+    const fixBtn = document.createElement('button');
+    fixBtn.textContent = t(L, 'm6.fixBtn');
+    fixBtn.setAttribute('data-m6fix', c.id);
+    fixBtn.onclick = () => onAutoGenWithMocap(c.id);
+    panel.appendChild(fixBtn);
+  }
+  return panel;
+}
+
+// Which mocap clip (if any) has its inline editor open.
+let editingMocapId = null;
+
+// Replace one mocap record after an edit. The clip id stays the same, but
+// its content changed, so any retarget result for it is stale and dropped.
+function replaceMocapClip(id, next) {
+  state.mocapClips = state.mocapClips.map((c) => (c.id === id ? next : c));
+  state.retargetResults = state.retargetResults.filter((r) => r.clipId !== id);
+  renderSteps(); renderClips();
+}
+
+// Inline editor for one imported clip (M2): trim, loop, speed, mirror,
+// reverse, root motion on/off, blend with another clip.
+function buildMocapEditor(c) {
+  const L = lang();
+  const ed = document.createElement('div');
+  ed.className = 'mocap-editor';
+  ed.style.cssText = 'border:1px solid var(--border,#ccc);border-radius:6px;padding:8px;margin:4px 0 10px;display:flex;flex-direction:column;gap:6px';
+  const title = document.createElement('strong');
+  title.textContent = `${t(L, 'mocap.editTitle')}: ${c.name}`;
+  ed.appendChild(title);
+
+  // Trim: in/out points in seconds.
+  const trimRow = document.createElement('div');
+  trimRow.style.cssText = 'display:flex;gap:6px;align-items:center;flex-wrap:wrap';
+  const inLab = document.createElement('label');
+  inLab.textContent = t(L, 'mocap.trimIn');
+  const inIn = document.createElement('input');
+  inIn.type = 'number'; inIn.min = '0'; inIn.max = String(c.duration); inIn.step = '0.01'; inIn.value = '0';
+  inIn.style.width = '70px';
+  const outLab = document.createElement('label');
+  outLab.textContent = t(L, 'mocap.trimOut');
+  const outIn = document.createElement('input');
+  outIn.type = 'number'; outIn.min = '0'; outIn.max = String(c.duration); outIn.step = '0.01'; outIn.value = c.duration.toFixed(2);
+  outIn.style.width = '70px';
+  const trimBtn = document.createElement('button');
+  trimBtn.textContent = t(L, 'mocap.trimApply');
+  trimBtn.onclick = () => {
+    const r = trimClip(c, parseFloat(inIn.value), parseFloat(outIn.value));
+    if (!r.ok) { toast(t(L, 'mocap.trimInvalid')); return; }
+    replaceMocapClip(c.id, r.clip);
+    toast(t(L, 'mocap.edited', { name: c.name }));
+  };
+  trimRow.append(inLab, inIn, outLab, outIn, trimBtn);
+  ed.appendChild(trimRow);
+
+  // Loop + speed (per clip; previewClip applies them and mirrors the
+  // global player controls).
+  const psRow = document.createElement('div');
+  psRow.style.cssText = 'display:flex;gap:10px;align-items:center;flex-wrap:wrap';
+  const loopLab = document.createElement('label');
+  const loopCb = document.createElement('input');
+  loopCb.type = 'checkbox';
+  loopCb.checked = c.loop ?? $('opt-loop').checked;
+  loopCb.onchange = () => {
+    const r = setClipLoop(c, loopCb.checked);
+    if (r.ok) { replaceMocapClip(c.id, r.clip); $('opt-loop').checked = loopCb.checked; }
+  };
+  loopLab.append(loopCb, document.createTextNode(` ${t(L, 'mocap.loop')}`));
+  const speedLab = document.createElement('label');
+  speedLab.textContent = `${t(L, 'mocap.speed')} `;
+  const speedSel = document.createElement('select');
+  for (const v of ['0.25', '0.5', '1', '1.5', '2']) {
+    const o = document.createElement('option');
+    o.value = v; o.textContent = `${v}×`;
+    speedSel.appendChild(o);
+  }
+  speedSel.value = String(c.speed ?? parseFloat($('speed-select').value));
+  speedSel.onchange = () => {
+    const r = setClipSpeed(c, parseFloat(speedSel.value));
+    if (r.ok) { replaceMocapClip(c.id, r.clip); $('speed-select').value = speedSel.value; }
+    else toast(t(L, 'mocap.speedInvalid'));
+  };
+  speedLab.appendChild(speedSel);
+  psRow.append(loopLab, speedLab);
+  ed.appendChild(psRow);
+
+  // Mirror / reverse (one click, immediate).
+  const mrRow = document.createElement('div');
+  mrRow.style.cssText = 'display:flex;gap:6px;flex-wrap:wrap';
+  const mirBtn = document.createElement('button');
+  mirBtn.textContent = t(L, 'mocap.mirror');
+  mirBtn.onclick = () => {
+    const r = mirrorClip(c);
+    if (r.ok) { replaceMocapClip(c.id, r.clip); toast(t(L, 'mocap.mirrored', { name: c.name })); }
+  };
+  const revBtn = document.createElement('button');
+  revBtn.textContent = t(L, 'mocap.reverse');
+  revBtn.onclick = () => {
+    const r = reverseClip(c);
+    if (r.ok) { replaceMocapClip(c.id, r.clip); toast(t(L, 'mocap.reversed', { name: c.name })); }
+  };
+  mrRow.append(mirBtn, revBtn);
+  ed.appendChild(mrRow);
+
+  // Root motion on/off (only when the clip has root motion data).
+  if (c.rootMotion) {
+    const rmLab = document.createElement('label');
+    const rmCb = document.createElement('input');
+    rmCb.type = 'checkbox';
+    rmCb.checked = c.rootMotionEnabled ?? true;
+    rmCb.onchange = () => {
+      const r = setRootMotion(c, rmCb.checked);
+      if (r.ok) {
+        replaceMocapClip(c.id, r.clip);
+        toast(t(L, rmCb.checked ? 'mocap.rootMotionOn' : 'mocap.rootMotionOff'));
+      }
+    };
+    rmLab.append(rmCb, document.createTextNode(` ${t(L, 'mocap.rootMotion')}`));
+    ed.appendChild(rmLab);
+  }
+
+  // Blend with another clip (crossfade in seconds).
+  const others = state.mocapClips.filter((x) => x.id !== c.id && x.mappable);
+  if (others.length) {
+    const blRow = document.createElement('div');
+    blRow.style.cssText = 'display:flex;gap:6px;align-items:center;flex-wrap:wrap';
+    const blLab = document.createElement('label');
+    blLab.textContent = `${t(L, 'mocap.blendWith')} `;
+    const blSel = document.createElement('select');
+    for (const o of others) {
+      const opt = document.createElement('option');
+      opt.value = o.id; opt.textContent = o.name;
+      blSel.appendChild(opt);
+    }
+    blLab.appendChild(blSel);
+    const cfLab = document.createElement('label');
+    cfLab.textContent = `${t(L, 'mocap.crossfade')} `;
+    const cfIn = document.createElement('input');
+    cfIn.type = 'number'; cfIn.min = '0.05'; cfIn.step = '0.1'; cfIn.value = '0.3';
+    cfIn.style.width = '60px';
+    cfLab.appendChild(cfIn);
+    const blBtn = document.createElement('button');
+    blBtn.textContent = t(L, 'mocap.blend');
+    blBtn.onclick = () => {
+      const other = state.mocapClips.find((x) => x.id === blSel.value);
+      if (!other) return;
+      const baseId = `mocap-blend-${slugify(c.name)}-${slugify(other.name)}`;
+      let newId = baseId, n = 2;
+      const used = new Set(state.mocapClips.map((x) => x.id));
+      while (used.has(newId)) newId = `${baseId}-${n++}`;
+      const r = blendClips(c, other, parseFloat(cfIn.value), { id: newId, name: `${c.name} + ${other.name}` });
+      if (!r.ok) { toast(t(L, 'mocap.blendInvalid')); return; }
+      state.mocapClips.push(r.clip);
+      toast(t(L, 'mocap.blended', { name: r.clip.name }));
+      renderSteps(); renderClips();
+    };
+    blRow.append(blLab, cfLab, blBtn);
+    ed.appendChild(blRow);
+  }
+
+  const closeBtn = document.createElement('button');
+  closeBtn.textContent = t(L, 'mocap.close');
+  closeBtn.onclick = () => { editingMocapId = null; renderMocapLibrary(); };
+  ed.appendChild(closeBtn);
+  return ed;
+}
+
+// Import real mocap clips from FBX/GLB/BVH files. Only the ANIMATION is kept —
+// the character in the file is never shown or swapped in (loadCharacterFile
+// is reused for its loaders; the parsed mesh is discarded with the object).
+// BVH has no mesh at all: it is parsed as text (js/mocap-bvh.js) and plays
+// on the target character that already has a rig.
+// Clips live in state.mocapClips for this session only (reload loses them).
+// One file -> per-file toast (as before); several files -> one batch summary.
+async function onMocapImport(files) {
+  const list = [...files];
+  const batch = list.length > 1;
+  let batchClips = 0;
+  const batchFailed = [];
+  for (const file of list) {
+    try {
+      let parsed, fuzzy = [];
+      if (/\.bvh$/i.test(file.name)) {
+        const bvh = parseBVH(await file.text(), file.name);
+        parsed = bvh.parsed;
+        fuzzy = bvh.fuzzy;
+      } else {
+        const { object, stats, animations } = await loadCharacterFile(file);
+        if (!animations.length) {
+          if (batch) { batchFailed.push(file.name); continue; }
+          toast(t(lang(), 'mocap.noAnim', { file: file.name }));
+          continue;
+        }
+        const restPose = {};
+        object.traverse((o) => {
+          if (o.isBone) {
+            restPose[o.name] = {
+              quaternion: [o.quaternion.x, o.quaternion.y, o.quaternion.z, o.quaternion.w],
+              position: [o.position.x, o.position.y, o.position.z],
+            };
+          }
+        });
+        parsed = {
+          fileName: file.name,
+          restPose,
+          sourceBones: stats.bones,
+          animations: animations.map((a) => ({
+            name: a.name,
+            duration: a.duration,
+            tracks: a.tracks.map((tr) => ({ name: tr.name, times: [...tr.times], values: [...tr.values] })),
+          })),
+        };
+      }
+      const isBvh = /\.bvh$/i.test(file.name);
+      const res = importMocap(parsed, {
+        targetMapping: state.mapping ? state.mapping.map : null,
+        existingIds: state.mocapClips.map((c) => c.id),
+        ...(isBvh ? { boneToRole: bvhBoneToRole } : {}),
+      });
+      if (fuzzy.length) {
+        const detail = fuzzy.map((f) => `${f.bone} → ${f.role}`).join(', ');
+        for (const clip of res.clips) clip.warnings.push({ code: 'fuzzy-bone-match', detail });
+      }
+      state.mocapClips.push(...res.clips);
+      if (batch) {
+        batchClips += res.imported;
+        if (res.failed.length) batchFailed.push(`${file.name} (${res.failed.map((f) => f.name).join(', ')})`);
+      } else if (res.failed.length) {
+        toast(t(lang(), 'mocap.importPartial', { n: res.imported, file: file.name, failed: res.failed.map((f) => f.name).join(', ') }));
+      } else {
+        toast(t(lang(), 'mocap.importOk', { n: res.imported, file: file.name }));
+      }
+    } catch (err) {
+      const reason = err && err.message ? err.message : String(err);
+      if (batch) batchFailed.push(`${file.name} (${reason})`);
+      else toast(t(lang(), 'mocap.importFail', { file: file.name, reason }));
+    }
+  }
+  if (batch) {
+    toast(batchFailed.length
+      ? t(lang(), 'mocap.batchPartial', { n: batchClips, f: list.length, e: batchFailed.length, names: batchFailed.join('; ') })
+      : t(lang(), 'mocap.batchOk', { n: batchClips, f: list.length }));
+  }
+  renderSteps(); renderClips();
+}
+
+// ---------- MediaPipe camera / video mocap (M3, local in the browser) ----------
+// The clip is built from the Pose Landmarker WORLD landmarks by
+// js/mediapipe-map.js (pure, Node-tested); this part only captures frames.
+// The raw landmark frames are kept on the clip record (clip.landmarkFrames)
+// for the M6 video-similarity check.
+let cameraCapture = null;
+let cameraFrames = [];
+
+function mocapClipId(prefix) {
+  const id = `${prefix}-${Date.now()}`;
+  return state.mocapClips.some((c) => c.id === id) ? `${id}-2` : id;
+}
+
+function addLandmarkClip(frames, { source, name, smooth = true, videoURL = null } = {}) {
+  if (!frames || frames.length < 2) {
+    toast(t(lang(), 'mocap.noPoseFrames'));
+    return null;
+  }
+  const clip = landmarksToClip(frames, { id: mocapClipId(`mocap-${source}`), name, fps: 15, source, smooth });
+  // videoURL: a blob URL of the source video file (video clips only) — the
+  // side-by-side view in the M6 check plays it next to the 3D character.
+  // Session-only, like the clip itself; revoked when the clip is deleted.
+  if (videoURL) clip.videoURL = videoURL;
+  state.mocapClips.push(clip);
+  toast(t(lang(), 'mocap.saved', { name: clip.name, n: clip.frames, conf: Math.round(clip.meanConfidence * 100) }));
+  renderSteps(); renderClips();
+  return clip;
+}
+
+async function onMocapCameraOpen() {
+  const box = $('mocap-camera-box');
+  box.hidden = !box.hidden;
+  if (box.hidden) return;
+  const status = $('mocap-camera-status');
+  status.textContent = t(lang(), 'mocap.loadingMediapipe');
+  try {
+    await loadPoseLandmarker();
+    status.textContent = t(lang(), 'mocap.mediapipeReady');
+  } catch (err) {
+    status.textContent = t(lang(), 'mocap.mediapipeFail', { reason: err && err.message ? err.message : String(err) });
+  }
+}
+
+async function onMocapRecStart() {
+  const status = $('mocap-camera-status');
+  cameraFrames = [];
+  $('btn-mocap-rec-start').disabled = true;
+  $('btn-mocap-rec-stop').disabled = false;
+  try {
+    cameraCapture = await startCameraCapture($('mocap-camera-preview'), (frame) => {
+      cameraFrames.push(frame);
+      status.textContent = t(lang(), 'mocap.recording', { n: cameraFrames.length });
+    });
+  } catch (err) {
+    $('btn-mocap-rec-start').disabled = false;
+    $('btn-mocap-rec-stop').disabled = true;
+    const msg = err && err.name === 'NotAllowedError' ? t(lang(), 'mocap.cameraDenied') : (err && err.message ? err.message : String(err));
+    status.textContent = t(lang(), 'mocap.mediapipeFail', { reason: msg });
+  }
+}
+
+function onMocapRecStop() {
+  if (cameraCapture) cameraCapture.stop();
+  cameraCapture = null;
+  $('btn-mocap-rec-start').disabled = false;
+  $('btn-mocap-rec-stop').disabled = true;
+  const status = $('mocap-camera-status');
+  const clip = addLandmarkClip(cameraFrames, {
+    source: 'camera',
+    name: `Camera ${new Date().toLocaleTimeString()}`,
+  });
+  cameraFrames = [];
+  status.textContent = clip ? '' : t(lang(), 'mocap.noPoseFrames');
+}
+
+async function onMocapVideoImport(files) {
+  const file = [...files][0];
+  if (!file) return;
+  const status = $('mocap-camera-status');
+  $('mocap-camera-box').hidden = false;
+  status.textContent = t(lang(), 'mocap.extracting', { file: file.name, pct: 0 });
+  // M6/Viggle "Trim video": the start/end inputs (seconds) limit the
+  // extracted segment; "Smooth Motion" (on by default) is the 3-frame
+  // moving average in landmarksToClip. Both are read here, before the
+  // extraction starts.
+  const trimIn = parseFloat($('mocap-trim-in') ? $('mocap-trim-in').value : '') || 0;
+  const trimOut = parseFloat($('mocap-trim-out') ? $('mocap-trim-out').value : '');
+  const smooth = $('mocap-smooth') ? $('mocap-smooth').checked : true;
+  try {
+    const frames = await extractFromVideoFile(file, (frac) => {
+      status.textContent = t(lang(), 'mocap.extracting', { file: file.name, pct: Math.round(frac * 100) });
+    }, { startTime: trimIn, endTime: Number.isFinite(trimOut) ? trimOut : null });
+    const base = file.name.replace(/\.[^.]+$/, '');
+    const clip = addLandmarkClip(frames, { source: 'video', name: `Video ${base}`, smooth, videoURL: URL.createObjectURL(file) });
+    status.textContent = clip ? '' : t(lang(), 'mocap.noPoseFrames');
+  } catch (err) {
+    status.textContent = t(lang(), 'mocap.mediapipeFail', { reason: err && err.message ? err.message : String(err) });
+  }
+}
+
+// ---------- M6: video-similarity check + Auto Gen with mocap ----------
+// The check compares the extracted clip against the video it came from:
+// for every landmark frame it poses the CURRENT rig with the clip (FK with
+// the rig's rest offsets), projects the joints to 2D and compares them with
+// the video's image landmarks. Thresholds are self-defined (see
+// js/video-similarity.js) — not a 3DLabTools standard. The result depends
+// on the current rig, so it is cleared whenever the rig is replaced.
+function onCheckSimilarity(clipId) {
+  const c = state.mocapClips.find((x) => x.id === clipId);
+  if (!c || !c.landmarkFrames || !c.landmarkFrames.length) { toast(t(lang(), 'm6.noLandmarks')); return; }
+  if (!state.character) { toast(t(lang(), 'importFirst')); return; }
+  const joints = currentRigJoints();
+  if (!joints || !joints.length) { toast(t(lang(), 'autoGenNeedRig')); return; }
+  if (!state.mapping) { toast(t(lang(), 'previewNeedsMapping')); return; }
+  const res = scoreVideoSimilarity(c, joints, state.mapping.map);
+  state.similarityResults[clipId] = res || { status: 'UNMEASURED', reason: 'no frames' };
+  renderSteps(); renderClips();
+}
+
+function onAutoGenWithMocap(clipId) {
+  const c = state.mocapClips.find((x) => x.id === clipId);
+  if (!c) return;
+  if (!state.character) { toast(t(lang(), 'importFirst')); return; }
+  const joints = currentRigJoints();
+  if (!joints || !joints.length) { toast(t(lang(), 'autoGenNeedRig')); return; }
+  const before = state.similarityResults[clipId];
+  const btn = document.querySelector(`[data-m6fix="${clipId}"]`);
+  if (btn) { btn.disabled = true; btn.textContent = t(lang(), 'm6.fixRunning'); }
+  // Let the "running" label paint before the (synchronous, seconds-long)
+  // fix loop blocks the main thread — same pattern as onAutoGen.
+  setTimeout(() => {
+    try {
+      const input = collectTestRigInput();
+      const fix = fixRigWithMocap({
+        positions: input.positions, indices: input.indices,
+        joints,
+        skinJoints: input.skinJoints, skinWeights: input.skinWeights,
+        jointNames: input.jointNames, segments: input.segments,
+        height: input.height, feetMinY: input.feetMinY,
+        neckVertsNear: input.neckVertsNear, headVertsNear: input.headVertsNear,
+        mapping: input.mapping,
+      }, c, { scoreSimilarity: (j2) => scoreVideoSimilarity(c, j2, state.mapping.map) });
+      const last = fix.iterations[fix.iterations.length - 1];
+      // Apply the fixed rig exactly like onAutoGen does, then re-measure
+      // the Test Rig through the normal path (onTestRig).
+      state.autogenOriginal = state.autogenOriginal || {
+        joints: joints.map((j) => ({ ...j, position: [...j.position] })),
+        skinJoints: input.skinJoints ? [...input.skinJoints] : null,
+        skinWeights: input.skinWeights ? [...input.skinWeights] : null,
+      };
+      applyRigToViewer(fix.final.joints, fix.final.skinJoints, fix.final.skinWeights);
+      state.similarityResults = {};
+      state.similarityResults[clipId] = {
+        ...(last.similarity || { status: 'UNMEASURED', reason: 'no frames' }),
+        fix: {
+          beforeSimilarity: before && before.meanErr != null ? { score: before.score, meanErr: before.meanErr } : null,
+          afterSimilarity: last.similarity && last.similarity.meanErr != null ? { score: last.similarity.score, meanErr: last.similarity.meanErr } : null,
+          testRigBefore: state.testRig ? state.testRig.score : null,
+          iterations: fix.iterations.length,
+          bothPass: fix.bothPass,
+        },
+      };
+      onTestRig();
+      toast(t(lang(), 'm6.fixDoneToast', {
+        simBefore: before && before.score != null ? before.score : '—',
+        simAfter: last.similarity && last.similarity.score != null ? last.similarity.score : '—',
+        iterations: fix.iterations.length,
+      }));
+    } catch (e) {
+      toast(t(lang(), 'importFailed', { msg: e.message }));
+    }
+    if (btn) { btn.disabled = false; btn.textContent = t(lang(), 'm6.fixBtn'); }
+    renderAll();
+  }, 50);
 }
 
 // ---------- inspector ----------
@@ -194,6 +956,14 @@ function renderInspector() {
       ${state.rigAccepted
         ? `<p>${t(lang(), 'rigAcceptedNote', { score: tr.score })}</p>`
         : (!tr.passed ? `<p>${t(lang(), 'rigAcceptNeeded')}</p>` : '')}
+      ${state.autogen ? `<h4>${t(lang(), 'autogenHeading')}</h4>
+      <p>${t(lang(), 'autogenBeforeAfter', { bs: state.autogen.before.score, bp: state.autogen.before.poses, as: state.autogen.after.score, ap: state.autogen.after.poses })}</p>
+      <p>${t(lang(), 'autogenRounds', { n: state.autogen.rounds.length })}</p>
+      <p>${t(lang(), 'autogenFixes')}</p>
+      <ul>${state.autogen.fixes.map((f) => `<li>${autogenFixLabel(f)}</li>`).join('')}</ul>
+      ${state.autogen.fullPass ? `<p>${t(lang(), 'autogenFullPass')}</p>` : `<p>${t(lang(), 'autogenNotFull')}</p>`}
+      ${state.autogen.remaining.poses.length ? `<p>${t(lang(), 'autogenRemaining', { list: state.autogen.remaining.poses.map((id) => (state.poseChecks?.results.find((r) => r.id === id)?.label || id)).join(', ') })}</p>` : ''}
+      <p class="muted">${t(lang(), 'autogenNote')}</p>` : ''}
       <p class="muted">${t(lang(), 'validationScoreNote')}</p>`;
   }
 }
@@ -226,12 +996,118 @@ function renderMapping() {
 
 function renderRetarget() {
   const host = $('retarget-results');
-  if (!state.retargetResults.length) { host.innerHTML = `<p class="muted">${t(lang(), 'retargetNoResults')}</p>`; return; }
-  host.innerHTML = state.retargetResults.map((r) => {
+  host.innerHTML = '';
+  if (!state.retargetResults.length) {
+    const p = document.createElement('p');
+    p.className = 'muted';
+    p.textContent = t(lang(), 'retargetNoResults');
+    host.appendChild(p);
+    return;
+  }
+  for (const r of state.retargetResults) {
     const applied = state.appliedClipIds.has(r.clipId);
-    return `<div class="ret ${r.status}"><b>${r.clipId}</b> — ${r.status}${applied ? ' · Applied ✓' : ''}
-      <br><span class="muted">${r.notes.join(' ')}</span></div>`;
-  }).join('');
+    const row = document.createElement('div');
+    row.className = `ret ${r.status}`;
+    const head = document.createElement('div');
+    // clipId is user/file-derived: textContent, never innerHTML.
+    head.appendChild(document.createTextNode(`${r.clipId} — ${r.status}${applied ? ' · Applied ✓' : ''}`));
+    row.appendChild(head);
+    const notes = document.createElement('span');
+    notes.className = 'muted';
+    notes.textContent = r.notes.join(' ');
+    row.appendChild(notes);
+    // M4: peak-frame deformation measured after retarget (if checked).
+    const d = state.deformationResults.find((x) => x.clipId === r.clipId);
+    if (d) {
+      const dLine = document.createElement('div');
+      dLine.className = 'muted';
+      dLine.textContent = d.measured
+        ? t(lang(), 'deformResult', { p95: d.p95.toFixed(2), max: d.max.toFixed(2), verdict: d.passed ? t(lang(), 'deformOk') : t(lang(), 'deformBad') })
+        : t(lang(), 'deformUnmeasured', { reason: d.reason });
+      row.appendChild(dLine);
+    }
+    // M4: export this one clip alone (only when it was applied).
+    if (applied) {
+      const exp = document.createElement('button');
+      exp.textContent = t(lang(), 'exportSingleClip');
+      exp.onclick = () => onExportSingleClip(r.clipId);
+      row.appendChild(exp);
+    }
+    host.appendChild(row);
+  }
+}
+
+// ---------- M4: batch retarget + deformation check + single-clip export ----------
+function retargetOpts() {
+  return {
+    coverage: state.mapping ? state.mapping.coverage : 0,
+    rigUsable: state.rigUsable,
+    mapping: state.mapping,
+    testRigScore: state.testRig ? state.testRig.score : null,
+    rigAccepted: state.rigAccepted,
+  };
+}
+
+// Retarget ALL mappable imported mocap clips at once, one clip at a time
+// (same generateRetarget validation as the single Generate button — nothing
+// is loosened), with a per-clip progress line. A failing clip keeps its
+// reason in its result row (batchRetargetSummary counts them).
+async function onBatchRetarget() {
+  const clips = state.mocapClips.filter((c) => c.mappable);
+  if (!clips.length) { toast(t(lang(), 'batchRetargetNone')); return; }
+  if (state.testRig && !state.testRig.passed && !state.rigAccepted) {
+    toast(t(lang(), 'testRigAcceptFirst', { score: state.testRig.score }));
+    return;
+  }
+  const status = $('batch-retarget-status');
+  reviewConfirmed = false;
+  for (let i = 0; i < clips.length; i++) {
+    status.textContent = t(lang(), 'batchRetargetProgress', { i: i + 1, n: clips.length, name: clips[i].name });
+    // Let the progress line repaint between clips.
+    await new Promise((r) => setTimeout(r, 0));
+    const res = generateRetarget([clips[i]], retargetOpts());
+    state.retargetResults = mergeRetargetResults(state.retargetResults, res);
+    renderRetarget();
+  }
+  const s = batchRetargetSummary(state.retargetResults.filter((r) => clips.some((c) => c.id === r.clipId)));
+  status.textContent = t(lang(), 'batchRetargetDone', { ready: s.ready, review: s.review, fail: s.fail });
+  if (s.fail) toast(t(lang(), 'batchRetargetFail', { fail: s.fail, reasons: s.failedReasons.map((f) => `${f.clipId}: ${f.reason}`).join('; ') }));
+  renderRetarget(); renderSteps(); renderClips();
+}
+
+// Measure the peak-frame stretch of every APPLIED clip on the current rig
+// (js/rig-autogen.js measureClipPeak, same thresholds as the Test Rig
+// poses: p95 <= 2.0, max <= 20) and report which clips deform.
+function onCheckDeformation() {
+  if (!characterObj || !state.mapping) { toast(t(lang(), 'importFirst')); return; }
+  const ids = [...state.appliedClipIds];
+  if (!ids.length) { toast(t(lang(), 'deformNoneApplied')); return; }
+  const input = collectTestRigInput();
+  const weightFor = input.skinJoints
+    ? weightForFromSkin(input.skinJoints, input.skinWeights, input.jointNames)
+    : weightForFromSegments(input.positions, input.segments || []);
+  const out = [];
+  for (const id of ids) {
+    const pc = resolveClip(null, id)?.procClip;
+    if (!pc) { out.push({ clipId: id, measured: false, reason: t(lang(), 'deformNoClip') }); continue; }
+    const m = measureClipPeak(input.positions, weightFor, input.jointPositions, input.mapping, pc);
+    if (!m) out.push({ clipId: id, measured: false, reason: t(lang(), 'deformNoTracks') });
+    else out.push({ clipId: id, measured: true, ...m });
+  }
+  state.deformationResults = out;
+  const bad = out.filter((d) => d.measured && !d.passed).length;
+  toast(t(lang(), 'deformDone', { n: out.length, bad }));
+  renderRetarget();
+}
+
+async function onExportSingleClip(clipId) {
+  if (!characterObj) { toast(t(lang(), 'nothingToExport')); return; }
+  const pc = resolveClip(null, clipId)?.procClip;
+  if (!pc) { toast(t(lang(), 'nothingToExport')); return; }
+  const roleMap = state.mapping ? state.mapping.map : {};
+  const blob = await exportCharacterGLB(characterObj, [pc], roleMap);
+  downloadBlob(blob, `${(state.character?.name || 'character').replace(/\.[^.]+$/, '')}-${clipId}.glb`);
+  toast(t(lang(), 'exportedSingleGlb', { clip: clipId }));
 }
 
 // ---------- phase actions ----------
@@ -270,6 +1146,13 @@ async function onImportFile(file) {
 // Phase 2 — Generate rig candidate
 function onGenerateRig() {
   if (!state.character) { toast(t(lang(), 'importFirst')); return; }
+  // A new generated rig supersedes any earlier Auto Gen result, and any
+  // M6 similarity result (it was measured on the old rig), and any Rig AI
+  // region skin (the old button's rig uses nearest-bone skin).
+  state.autogen = null;
+  state.autogenOriginal = null;
+  state.rigAISkin = null;
+  state.similarityResults = {};
   const profileId = $('rig-profile-select').value;
   const rig = generateRig(profileId, state.character.height);
   state.generatedRig = rig;
@@ -298,6 +1181,84 @@ function onGenerateRig() {
     toast(t(lang(), 'generatedRigToast', { label: rig.label, n: rig.jointCount, dev: skin.maxDev.toFixed(4), u: skin.unweighted }));
   }
   renderAll();
+}
+
+// ---------- Rig AI (newest rig technology, local pipeline) ----------
+// Button "Rig AI — Công nghệ mới nhất" next to "Tạo Bộ xương & Skin".
+// HONEST: this is NOT the real UniRig model (GPU-only, Colab) — it is the
+// best rig pipeline achievable locally (mesh-fit joint placement + region
+// skinning, calibrated on the hand-rigged v2 rig). The UI + docs say so.
+// Two modes: if the character already has an IMPORTED rig (and no generated
+// rig), the Rig AI REFITS those joints (names kept); otherwise it GENERATES
+// a new rig with the selected profile. After generating it runs the Test
+// Rig immediately and shows the score + poses.
+function onRigAI() {
+  if (!state.character) { toast(t(lang(), 'importFirst')); return; }
+  const btn = $('btn-rig-ai');
+  btn.disabled = true;
+  btn.textContent = t(lang(), 'rigAiRunning');
+  // Let the "running" label paint before the (synchronous, seconds-long)
+  // generation blocks the main thread — same pattern as onAutoGen.
+  setTimeout(() => {
+    try {
+      const profileId = $('rig-profile-select').value;
+      const input = collectTestRigInput();
+      // Refit mode: an imported skeleton exists and no generated rig does.
+      const joints = currentRigJoints();
+      const refit = !state.generatedRig && joints && joints.length ? joints : null;
+      const res = generateRigAI({
+        positions: input.positions, indices: input.indices,
+        profileId, height: input.height, feetMinY: input.feetMinY,
+        neckVertsNear: input.neckVertsNear, headVertsNear: input.headVertsNear,
+        mapping: input.mapping,
+      }, refit ? { refitJoints: refit } : {});
+      if (!res.ok) {
+        // The real site's exact Neck error — no fabricated neck.
+        toast(res.error);
+        return;
+      }
+      // A new Rig AI rig supersedes any earlier Auto Gen / generated rig.
+      state.autogen = null;
+      state.autogenOriginal = null;
+      state.similarityResults = {};
+      if (refit) {
+        // Refit: update the imported skeleton's bones + skin in the viewer.
+        state.rigAISkin = null;
+        applyRigToViewer(res.joints, res.skinJoints, res.skinWeights);
+        state.rigUsable = true;
+        state.rigStatus = 'RIGGED_NEEDS_MAPPING';
+        state.character = { ...state.character, bones: res.joints.map((j) => j.name), jointCount: res.joints.length };
+        state.mapping = autoMap(state.character.bones);
+        state.mappingComplete = state.mapping.ready;
+      } else {
+        // Generate: the Rig AI rig becomes the generated rig; its region
+        // skin is stored so the app's Test Rig uses it (not nearest-bone).
+        state.generatedRig = { profile: profileId, label: `Rig AI — ${PROFILES[profileId].label}`, jointCount: res.joints.length, height: input.height, joints: res.joints };
+        state.rigAISkin = { skinJoints: res.skinJoints, skinWeights: res.skinWeights };
+        state.rigProfile = profileId;
+        const neck = state.neckCheck || checkNeckHeadGeometry(state.character.positions, state.character.height);
+        state.neckCheck = neck;
+        state.rigUsable = true;
+        state.rigStatus = 'RIGGED_NEEDS_MAPPING';
+        state.character = { ...state.character, bones: res.joints.map((j) => j.name), jointCount: res.joints.length, skinnedMeshes: 1 };
+        state.mapping = autoMap(state.character.bones);
+        state.mappingComplete = state.mapping.ready;
+      }
+      // The module already measured the Test Rig (same shared module), so
+      // the state takes it directly — then onTestRig re-measures through
+      // the normal path to confirm the number the app shows.
+      onTestRig();
+      toast(t(lang(), 'rigAiDoneToast', {
+        score: res.testRig.score, poses: res.testRig.poses, total: res.testRig.posesTotal,
+        joints: res.joints.length, mode: refit ? t(lang(), 'rigAiRefit') : t(lang(), 'rigAiGenerate'),
+      }));
+    } catch (e) {
+      toast(t(lang(), 'importFailed', { msg: e.message }));
+    }
+    btn.disabled = false;
+    btn.textContent = t(lang(), 'rigAiBtn');
+    renderAll();
+  }, 50);
 }
 
 // Phase 6 — Test Rig (round 4: REAL measurement, no constants).
@@ -378,10 +1339,14 @@ function collectTestRigInput() {
     useRealSkin = false;
   }
   const neck = state.neckCheck || checkNeckHeadGeometry(c.positions, c.height);
+  // RIG-AI: a generated rig with a region skin uses THAT skin (not the
+  // nearest-bone skin from the segments) — otherwise the Test Rig the app
+  // measures after Rig AI would not match the score the button showed.
+  const aiSkin = state.generatedRig && state.rigAISkin;
   return {
     positions, indices: indices.length ? indices : null,
-    skinJoints: useRealSkin ? skinJoints : null,
-    skinWeights: useRealSkin ? skinWeights : null,
+    skinJoints: aiSkin ? state.rigAISkin.skinJoints : (useRealSkin ? skinJoints : null),
+    skinWeights: aiSkin ? state.rigAISkin.skinWeights : (useRealSkin ? skinWeights : null),
     jointNames, jointPositions, segments,
     height: c.height, feetMinY: c.feetMinY,
     neckVertsNear: neck.neck.max, headVertsNear: neck.head.max,
@@ -419,9 +1384,159 @@ function onAcceptRig() {
   renderAll();
 }
 
+// ---------- Auto Gen (clone-only: the real site has no such button) ----------
+// Regenerates the rig (fit joints + mirror + destack + region re-skin) so
+// it passes Test Rig without deformation. Runs on the same plain data
+// collectTestRigInput() builds for onTestRig, so the score it reports is
+// the score onTestRig would report. Applies the new rig to the viewer:
+// generated rigs are virtual (state only); imported rigs get their THREE
+// bone positions + skin attributes rewritten.
+function currentRigJoints() {
+  if (state.generatedRig) {
+    return state.generatedRig.joints.map((j) => ({ name: j.name, parent: j.parent || null, position: [...j.position] }));
+  }
+  if (characterObj) {
+    let skel = null;
+    characterObj.traverse((o) => { if (!skel && o.isSkinnedMesh && o.skeleton) skel = o.skeleton; });
+    if (skel) {
+      characterObj.updateMatrixWorld(true);
+      return skel.bones.map((b) => {
+        const me = b.matrixWorld.elements;
+        return { name: b.name, parent: (b.parent && b.parent.isBone) ? b.parent.name : null, position: [me[12], me[13], me[14]] };
+      });
+    }
+  }
+  return null;
+}
+
+function applyRigToViewer(joints, skinJoints, skinWeights) {
+  if (state.generatedRig) {
+    state.generatedRig = { ...state.generatedRig, joints: joints.map((j) => ({ name: j.name, parent: j.parent, position: [...j.position] })) };
+    state.character = { ...state.character, bones: joints.map((j) => j.name), jointCount: joints.length };
+    return;
+  }
+  if (!characterObj) return;
+  const posByName = {};
+  joints.forEach((j) => { posByName[j.name] = j.position; });
+  characterObj.updateMatrixWorld(true);
+  const inv = new THREE.Matrix4();
+  characterObj.traverse((o) => {
+    if (o.isBone) {
+      const p = posByName[o.name];
+      if (!p) return;
+      if (o.parent) inv.copy(o.parent.matrixWorld).invert();
+      else inv.identity();
+      const v = new THREE.Vector3(p[0], p[1], p[2]).applyMatrix4(inv);
+      o.position.set(v.x, v.y, v.z);
+    }
+  });
+  characterObj.updateMatrixWorld(true);
+  // Rewrite skinIndex/skinWeight attributes from the new arrays, sliced
+  // per mesh in traversal order — the same order collectTestRigInput()
+  // concatenates the vertices in (non-skinned meshes count toward the
+  // offset, they just get no attributes written).
+  if (skinJoints && skinWeights) {
+    let offset = 0;
+    characterObj.traverse((o) => {
+      if ((!o.isMesh && !o.isSkinnedMesh) || !o.geometry) return;
+      const g = o.geometry;
+      const count = g.attributes.position.count;
+      if (o.isSkinnedMesh) {
+        const si = g.attributes.skinIndex, sw = g.attributes.skinWeight;
+        if (si && sw) {
+          for (let i = 0; i < count; i++) {
+            si.setXYZW(i, skinJoints[(offset+i)*4], skinJoints[(offset+i)*4+1], skinJoints[(offset+i)*4+2], skinJoints[(offset+i)*4+3]);
+            sw.setXYZW(i, skinWeights[(offset+i)*4], skinWeights[(offset+i)*4+1], skinWeights[(offset+i)*4+2], skinWeights[(offset+i)*4+3]);
+          }
+          si.needsUpdate = true; sw.needsUpdate = true;
+        }
+      }
+      offset += count;
+    });
+  }
+}
+
+function autogenFixLabel(f) {
+  const L = lang();
+  if (f.type === 'joint-fit') return t(L, 'autogenFixJointFit', { count: f.count, joints: (f.joints || []).join(', ') });
+  if (f.type === 'mirror') return t(L, 'autogenFixMirror', { count: f.count });
+  if (f.type === 'destack') return t(L, 'autogenFixDestack', { count: f.count, joints: (f.joints || []).join(', ') });
+  if (f.type === 'reskin') return t(L, 'autogenFixReskin');
+  if (f.type === 'no-improve') return t(L, 'autogenFixNoImprove', { round: f.round });
+  return f.type;
+}
+
+function onAutoGen() {
+  if (!state.character) { toast(t(lang(), 'importFirst')); return; }
+  if (!state.testRig) { toast(t(lang(), 'autoGenNeedTestRig')); return; }
+  const joints = currentRigJoints();
+  if (!joints || !joints.length) { toast(t(lang(), 'autoGenNeedRig')); return; }
+  const btn = $('btn-autogen');
+  btn.disabled = true;
+  btn.textContent = t(lang(), 'autoGenRunning');
+  // Let the "running" label paint before the (synchronous, seconds-long)
+  // regeneration blocks the main thread.
+  setTimeout(() => {
+    try {
+      const input = collectTestRigInput();
+      const res = autoGenRig({
+        positions: input.positions, indices: input.indices,
+        joints,
+        skinJoints: input.skinJoints, skinWeights: input.skinWeights,
+        jointNames: input.jointNames, segments: input.segments,
+        height: input.height, feetMinY: input.feetMinY,
+        neckVertsNear: input.neckVertsNear, headVertsNear: input.headVertsNear,
+        mapping: input.mapping,
+      });
+      state.autogenOriginal = {
+        joints: res.originalJoints,
+        skinJoints: input.skinJoints ? [...input.skinJoints] : null,
+        skinWeights: input.skinWeights ? [...input.skinWeights] : null,
+      };
+      state.autogen = res;
+      applyRigToViewer(res.joints, res.skinJoints, res.skinWeights);
+      // The rig changed, so any M6 similarity result (measured on the old
+      // rig) is stale — clear it; the user re-runs the check on the new rig.
+      state.similarityResults = {};
+      // The module's after-measurement IS the Test Rig measurement (same
+      // shared module), so the state takes it directly, no re-measure.
+      state.testRig = res.afterFull.tr;
+      state.poseChecks = res.afterFull.m.poseChecks;
+      state.testRigUnmeasured = res.afterFull.m.unmeasured;
+      state.testRigSkinSource = res.afterFull.m.skinSource;
+      state.rigAccepted = false;
+      toast(t(lang(), 'autoGenDoneToast', { before: res.before.score, after: res.after.score, pb: res.before.poses, pa: res.after.poses, rounds: res.rounds.length }));
+    } catch (e) {
+      toast(t(lang(), 'importFailed', { msg: e.message }));
+    }
+    btn.disabled = false;
+    btn.textContent = t(lang(), 'autoGenBtn');
+    renderAll();
+  }, 50);
+}
+
+function onRestoreAutogen() {
+  const orig = state.autogenOriginal;
+  if (!orig) return;
+  applyRigToViewer(orig.joints, orig.skinJoints, orig.skinWeights);
+  state.autogen = null;
+  state.autogenOriginal = null;
+  state.similarityResults = {}; // the restored rig is not the measured one
+  onTestRig(); // re-measure the restored rig through the normal path
+  toast(t(lang(), 'autoGenRestoredToast'));
+}
+
+function syncAutogenButtons() {
+  const btn = $('btn-autogen');
+  if (!btn) return;
+  btn.hidden = !(state.character && state.testRig);
+  const rb = $('btn-autogen-restore');
+  if (rb) rb.hidden = !state.autogen;
+}
+
 // Phase 5 — Retarget
 function onGenerateRetarget() {
-  const clips = [...state.selectedClipIds].map((id) => getClip(state.selectedPackId, id)).filter(Boolean);
+  const clips = [...state.selectedClipIds].map((id) => resolveClip(null, id)?.clip).filter(Boolean);
   const coverage = state.mapping ? state.mapping.coverage : 0;
   // H6: NO auto-accept. After a failing Test Rig (< 70) the user must press
   // "Vẫn chấp nhận bộ xương" first; Generate is blocked until then.
@@ -458,7 +1573,7 @@ function onApplySelected() {
 async function onExportGLB() {
   const ids = exportableClips(state.retargetResults, state.acceptedClipIds);
   if (!ids.length || !characterObj) { toast(t(lang(), 'nothingToExport')); return; }
-  const pcs = ids.map((id) => procClips.get(id) || generateProceduralClip(getClip(state.selectedPackId, id)));
+  const pcs = ids.map((id) => resolveClip(null, id)?.procClip).filter(Boolean);
   const roleMap = state.mapping ? state.mapping.map : {};
   const blob = await exportCharacterGLB(characterObj, pcs, roleMap);
   downloadBlob(blob, `${(state.character?.name || 'character').replace(/\.[^.]+$/, '')}-animated.glb`);
@@ -471,7 +1586,7 @@ function onExportManifest() {
   downloadJson(state.exportManifest, 'export-manifest.json');
 }
 
-function renderAll() { renderStatus(); renderSteps(); renderPacks(); renderClips(); renderInspector(); renderRetarget(); syncAcceptRigButton(); }
+function renderAll() { renderStatus(); renderSteps(); renderPacks(); renderClips(); renderInspector(); renderRetarget(); syncAcceptRigButton(); syncAutogenButtons(); }
 
 // ---------- init ----------
 function init() {
@@ -479,6 +1594,21 @@ function init() {
   $('file-input').addEventListener('change', (e) => { const f = e.target.files[0]; if (f) onImportFile(f); });
   $('btn-import').onclick = () => $('file-input').click();
   $('btn-import-target').onclick = () => $('file-input').click();
+  $('btn-mocap-import').onclick = () => $('mocap-file-input').click();
+  $('mocap-search').addEventListener('input', renderMocapLibrary);
+  $('btn-mocap-camera').onclick = onMocapCameraOpen;
+  $('btn-mocap-rec-start').onclick = onMocapRecStart;
+  $('btn-mocap-rec-stop').onclick = onMocapRecStop;
+  $('btn-mocap-video').onclick = () => $('mocap-video-input').click();
+  $('mocap-video-input').addEventListener('change', (e) => {
+    onMocapVideoImport(e.target.files);
+    e.target.value = '';
+  });
+  $('mocap-file-input').addEventListener('change', (e) => {
+    const fs = e.target.files;
+    if (fs && fs.length) onMocapImport(fs);
+    e.target.value = ''; // allow re-importing the same file
+  });
   // Workflow dialog (Đang xử lý — 5 steps)
   $('btn-workflow').onclick = () => { renderSteps(); $('workflow-dialog').showModal(); };
   $('btn-close-workflow').onclick = () => $('workflow-dialog').close();
@@ -522,11 +1652,16 @@ function init() {
   };
   $('btn-deselect').onclick = () => { state.selectedClipIds.clear(); renderSteps(); renderClips(); };
   $('btn-gen-rig').onclick = onGenerateRig;
+  $('btn-rig-ai').onclick = onRigAI;
   $('btn-test-rig').onclick = onTestRig;
   $('btn-accept-rig').onclick = onAcceptRig;
+  $('btn-autogen').onclick = onAutoGen;
+  $('btn-autogen-restore').onclick = onRestoreAutogen;
   $('bone-search').oninput = renderInspector;
   $('btn-gen-retarget').onclick = onGenerateRetarget;
   $('btn-apply-selected').onclick = onApplySelected;
+  $('btn-batch-retarget').onclick = onBatchRetarget;
+  $('btn-check-deform').onclick = onCheckDeformation;
   $('btn-export-glb').onclick = onExportGLB;
   $('btn-export-manifest').onclick = onExportManifest;
   $('btn-confirm-review').onclick = () => { reviewConfirmed = true; $('review-dialog').close(); onApplySelected(); };

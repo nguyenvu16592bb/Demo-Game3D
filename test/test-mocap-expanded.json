@@ -1,0 +1,66 @@
+{
+  "generatedAt": "2026-11-29T07:59:09.667Z",
+  "m1": {
+    "bvhClip": {
+      "id": "mocap-walk-walk",
+      "fps": 30,
+      "tracks": 16,
+      "mappedRoles": [
+        "hips",
+        "spine",
+        "head",
+        "thighL",
+        "thighR"
+      ],
+      "rootMotion": true
+    }
+  },
+  "m2": {
+    "trimmed": {
+      "duration": 1,
+      "frames": 31
+    },
+    "blended": {
+      "duration": 2.5
+    }
+  },
+  "m3": {
+    "tasksVision": "1.2.3",
+    "mpClip": {
+      "id": "mocap-camera-test",
+      "tracks": 22,
+      "duration": 0.26666666666666666,
+      "meanConfidence": 0.7999999999999996,
+      "lowFrames": 1
+    }
+  },
+  "m4": {
+    "attackClip": "Primary_Melee_A_Slow",
+    "peaks": {
+      "file2": {
+        "p95": 2.678497413803064,
+        "max": 8.412944232621737,
+        "passed": false,
+        "frame": 3,
+        "amp": 525.8
+      },
+      "file3": {
+        "p95": 1.7501477057971728,
+        "max": 5.817467446934397,
+        "passed": true,
+        "frame": 3,
+        "amp": 525.8
+      }
+    },
+    "batch": {
+      "bad": [
+        "FAIL",
+        "FAIL"
+      ],
+      "good": [
+        "Ready",
+        "Ready"
+      ]
+    }
+  }
+}

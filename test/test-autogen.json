@@ -1,0 +1,808 @@
+{
+  "generatedAt": "2026-11-29T07:59:06.689Z",
+  "results": {
+    "file2": {
+      "file": "nhanvat2_Rigged.glb",
+      "baseline": {
+        "score": 75,
+        "poses": 13,
+        "states": {
+          "passed": 11,
+          "total": 12,
+          "results": [
+            {
+              "id": "idle",
+              "label": "Idle",
+              "p95": 1.055032392856901,
+              "max": 1.2987986380623933,
+              "passed": true,
+              "reason": null
+            },
+            {
+              "id": "walk",
+              "label": "Walk",
+              "p95": 1.7575027413153588,
+              "max": 6.007949856751553,
+              "passed": true,
+              "reason": null
+            },
+            {
+              "id": "run",
+              "label": "Run",
+              "p95": 2.272430115807346,
+              "max": 8.556322533695976,
+              "passed": false,
+              "reason": null
+            },
+            {
+              "id": "attack",
+              "label": "Attack",
+              "p95": 1.5965759176223075,
+              "max": 6.603049578890125,
+              "passed": true,
+              "reason": null
+            },
+            {
+              "id": "jump",
+              "label": "Jump",
+              "p95": 1.8945583278852283,
+              "max": 12.765203860834399,
+              "passed": true,
+              "reason": null
+            },
+            {
+              "id": "wave",
+              "label": "Wave",
+              "p95": 1.5789463853884138,
+              "max": 9.329436869036126,
+              "passed": true,
+              "reason": null
+            },
+            {
+              "id": "bow",
+              "label": "Bow",
+              "p95": 1.3783267695759254,
+              "max": 4.545046332296618,
+              "passed": true,
+              "reason": null
+            },
+            {
+              "id": "slash",
+              "label": "Slash",
+              "p95": 1.7287945587444096,
+              "max": 7.90745656079877,
+              "passed": true,
+              "reason": null
+            },
+            {
+              "id": "thrust",
+              "label": "Thrust",
+              "p95": 1.5697588647526746,
+              "max": 7.90745656079877,
+              "passed": true,
+              "reason": null
+            },
+            {
+              "id": "jab",
+              "label": "Jab",
+              "p95": 1.400474985011833,
+              "max": 5.88430944690728,
+              "passed": true,
+              "reason": null
+            },
+            {
+              "id": "cross",
+              "label": "Cross",
+              "p95": 1.669788312659847,
+              "max": 6.603049578890125,
+              "passed": true,
+              "reason": null
+            },
+            {
+              "id": "hook-uppercut-combo",
+              "label": "Hook / Uppercut / Combo",
+              "p95": 1.592719091479965,
+              "max": 5.809003180628773,
+              "passed": true,
+              "reason": null
+            }
+          ]
+        },
+        "clips": {
+          "idle": {
+            "p95": 1.055032392856901,
+            "max": 1.2987986380623933,
+            "passed": true,
+            "frame": 12,
+            "amp": 8.5
+          },
+          "walk": {
+            "p95": 1.7478000564757434,
+            "max": 6.0024920224933025,
+            "passed": true,
+            "frame": 9,
+            "amp": 100
+          },
+          "run": {
+            "p95": 2.2226820604313424,
+            "max": 8.542685187578883,
+            "passed": false,
+            "frame": 6,
+            "amp": 174
+          },
+          "attack": {
+            "p95": 1.5769986423129696,
+            "max": 6.32817849522822,
+            "passed": true,
+            "frame": 14,
+            "amp": 98.9
+          },
+          "jump": {
+            "p95": 1.5594250352015602,
+            "max": 8.25013357384287,
+            "passed": true,
+            "frame": 12,
+            "amp": 80
+          },
+          "wave": {
+            "p95": 1.5684471880541007,
+            "max": 9.292584608867896,
+            "passed": true,
+            "frame": 63,
+            "amp": 129.4
+          },
+          "bow": {
+            "p95": 1.378261230870299,
+            "max": 4.544442854423549,
+            "passed": true,
+            "frame": 59,
+            "amp": 45
+          }
+        },
+        "jointsInside": {
+          "frac": 1,
+          "inside": 21,
+          "total": 21,
+          "unmeasured": false,
+          "reason": null
+        },
+        "symmetry": 0,
+        "stretch": {
+          "p95": 1.800623086311979,
+          "max": 28.302512642352124
+        }
+      },
+      "autogen": {
+        "ms": 5530,
+        "rounds": [
+          {
+            "round": 1,
+            "score": 74,
+            "poses": 14,
+            "fixes": [
+              {
+                "type": "reskin",
+                "count": 1
+              }
+            ],
+            "improved": true,
+            "kept": true,
+            "keepScore": null
+          }
+        ],
+        "fixes": [
+          {
+            "type": "reskin",
+            "count": 1
+          }
+        ],
+        "reached": true,
+        "fullPass": true,
+        "remaining": {
+          "poses": [],
+          "tests": [
+            "neck-geometry",
+            "stretch-p95",
+            "stretch-max"
+          ]
+        }
+      },
+      "after": {
+        "score": 74,
+        "poses": 14,
+        "states": {
+          "passed": 12,
+          "total": 12,
+          "results": [
+            {
+              "id": "idle",
+              "label": "Idle",
+              "p95": 1.0431304004551079,
+              "max": 1.1704770998149647,
+              "passed": true,
+              "reason": null
+            },
+            {
+              "id": "walk",
+              "label": "Walk",
+              "p95": 1.4242147640033411,
+              "max": 2.5098505530192643,
+              "passed": true,
+              "reason": null
+            },
+            {
+              "id": "run",
+              "label": "Run",
+              "p95": 1.6937494348492128,
+              "max": 3.3883526150269403,
+              "passed": true,
+              "reason": null
+            },
+            {
+              "id": "attack",
+              "label": "Attack",
+              "p95": 1.5159909440999908,
+              "max": 4.178595281933524,
+              "passed": true,
+              "reason": null
+            },
+            {
+              "id": "jump",
+              "label": "Jump",
+              "p95": 1.6479190041497378,
+              "max": 2.9371187077197547,
+              "passed": true,
+              "reason": null
+            },
+            {
+              "id": "wave",
+              "label": "Wave",
+              "p95": 1.4768765487589182,
+              "max": 5.967291755749525,
+              "passed": true,
+              "reason": null
+            },
+            {
+              "id": "bow",
+              "label": "Bow",
+              "p95": 1.349127703155471,
+              "max": 3.140546496643606,
+              "passed": true,
+              "reason": null
+            },
+            {
+              "id": "slash",
+              "label": "Slash",
+              "p95": 1.6320792199497185,
+              "max": 4.918581964073496,
+              "passed": true,
+              "reason": null
+            },
+            {
+              "id": "thrust",
+              "label": "Thrust",
+              "p95": 1.4635007932196626,
+              "max": 4.918581964073496,
+              "passed": true,
+              "reason": null
+            },
+            {
+              "id": "jab",
+              "label": "Jab",
+              "p95": 1.3182349084831604,
+              "max": 3.7708558794316716,
+              "passed": true,
+              "reason": null
+            },
+            {
+              "id": "cross",
+              "label": "Cross",
+              "p95": 1.6366261715344113,
+              "max": 4.178595281933524,
+              "passed": true,
+              "reason": null
+            },
+            {
+              "id": "hook-uppercut-combo",
+              "label": "Hook / Uppercut / Combo",
+              "p95": 1.672829546245815,
+              "max": 4.395260404980908,
+              "passed": true,
+              "reason": null
+            }
+          ]
+        },
+        "clips": {
+          "idle": {
+            "p95": 1.0431304004551079,
+            "max": 1.1704770998149647,
+            "passed": true,
+            "frame": 12,
+            "amp": 8.5
+          },
+          "walk": {
+            "p95": 1.4242147640033405,
+            "max": 2.5098505530192647,
+            "passed": true,
+            "frame": 9,
+            "amp": 100
+          },
+          "run": {
+            "p95": 1.700456093121633,
+            "max": 3.388352615026944,
+            "passed": true,
+            "frame": 6,
+            "amp": 174
+          },
+          "attack": {
+            "p95": 1.525807621279926,
+            "max": 5.13506866290986,
+            "passed": true,
+            "frame": 14,
+            "amp": 98.9
+          },
+          "jump": {
+            "p95": 1.472359527074314,
+            "max": 3.1345703383480683,
+            "passed": true,
+            "frame": 12,
+            "amp": 80
+          },
+          "wave": {
+            "p95": 1.4588362634877512,
+            "max": 5.83645025687222,
+            "passed": true,
+            "frame": 63,
+            "amp": 129.4
+          },
+          "bow": {
+            "p95": 1.3490636404227536,
+            "max": 3.1401617952333267,
+            "passed": true,
+            "frame": 59,
+            "amp": 45
+          }
+        },
+        "jointsInside": {
+          "frac": 1,
+          "inside": 21,
+          "total": 21,
+          "unmeasured": false,
+          "reason": null
+        },
+        "symmetry": 0,
+        "stretch": {
+          "p95": 2.0716699972651327,
+          "max": 11.716260201687136
+        }
+      }
+    },
+    "file3": {
+      "file": "nhanvat2_NeckFix.glb",
+      "baseline": {
+        "score": 83,
+        "poses": 13,
+        "states": {
+          "passed": 11,
+          "total": 12,
+          "results": [
+            {
+              "id": "idle",
+              "label": "Idle",
+              "p95": 1.0249763555694993,
+              "max": 1.173930572883029,
+              "passed": true,
+              "reason": null
+            },
+            {
+              "id": "walk",
+              "label": "Walk",
+              "p95": 1.3393702867627217,
+              "max": 2.9686318796926012,
+              "passed": true,
+              "reason": null
+            },
+            {
+              "id": "run",
+              "label": "Run",
+              "p95": 1.5611417729203683,
+              "max": 4.4101579975150536,
+              "passed": true,
+              "reason": null
+            },
+            {
+              "id": "attack",
+              "label": "Attack",
+              "p95": 1.2940298483563946,
+              "max": 4.742093743088991,
+              "passed": true,
+              "reason": null
+            },
+            {
+              "id": "jump",
+              "label": "Jump",
+              "p95": 2.01128697578486,
+              "max": 7.872538825062403,
+              "passed": false,
+              "reason": null
+            },
+            {
+              "id": "wave",
+              "label": "Wave",
+              "p95": 1.1846014515706151,
+              "max": 6.754234330140751,
+              "passed": true,
+              "reason": null
+            },
+            {
+              "id": "bow",
+              "label": "Bow",
+              "p95": 1.1470295741178118,
+              "max": 2.9922117627817295,
+              "passed": true,
+              "reason": null
+            },
+            {
+              "id": "slash",
+              "label": "Slash",
+              "p95": 1.3516016462910718,
+              "max": 5.613264586682753,
+              "passed": true,
+              "reason": null
+            },
+            {
+              "id": "thrust",
+              "label": "Thrust",
+              "p95": 1.2708991722258953,
+              "max": 5.613264586682753,
+              "passed": true,
+              "reason": null
+            },
+            {
+              "id": "jab",
+              "label": "Jab",
+              "p95": 1.1900035596311676,
+              "max": 4.262070672651131,
+              "passed": true,
+              "reason": null
+            },
+            {
+              "id": "cross",
+              "label": "Cross",
+              "p95": 1.3621920843756752,
+              "max": 4.742093743088991,
+              "passed": true,
+              "reason": null
+            },
+            {
+              "id": "hook-uppercut-combo",
+              "label": "Hook / Uppercut / Combo",
+              "p95": 1.338114091663799,
+              "max": 4.322208739486949,
+              "passed": true,
+              "reason": null
+            }
+          ]
+        },
+        "clips": {
+          "idle": {
+            "p95": 1.0249763555694993,
+            "max": 1.173930572883029,
+            "passed": true,
+            "frame": 12,
+            "amp": 8.5
+          },
+          "walk": {
+            "p95": 1.3313087152960288,
+            "max": 2.9686318796926012,
+            "passed": true,
+            "frame": 9,
+            "amp": 100
+          },
+          "run": {
+            "p95": 1.559265782144974,
+            "max": 4.091685702087123,
+            "passed": true,
+            "frame": 6,
+            "amp": 174
+          },
+          "attack": {
+            "p95": 1.289264133194212,
+            "max": 4.5585165397750185,
+            "passed": true,
+            "frame": 14,
+            "amp": 98.9
+          },
+          "jump": {
+            "p95": 1.2520289020365403,
+            "max": 3.783178248413447,
+            "passed": true,
+            "frame": 12,
+            "amp": 80
+          },
+          "wave": {
+            "p95": 1.1853537710451019,
+            "max": 6.558349789220745,
+            "passed": true,
+            "frame": 63,
+            "amp": 129.4
+          },
+          "bow": {
+            "p95": 1.1470045450811381,
+            "max": 2.991872625968102,
+            "passed": true,
+            "frame": 59,
+            "amp": 45
+          }
+        },
+        "jointsInside": {
+          "frac": 0.859375,
+          "inside": 55,
+          "total": 64,
+          "unmeasured": false,
+          "reason": null
+        },
+        "symmetry": 0,
+        "stretch": {
+          "p95": 1.2685359068581676,
+          "max": 9.799375478731035
+        }
+      },
+      "autogen": {
+        "ms": 8992,
+        "rounds": [
+          {
+            "round": 1,
+            "score": 90,
+            "poses": 14,
+            "fixes": [
+              {
+                "type": "joint-fit",
+                "count": 9,
+                "joints": [
+                  "ForeArm_L",
+                  "ForeArm_R",
+                  "Hand_L",
+                  "Hand_R",
+                  "ForeArmTwist_L",
+                  "ForeArmTwist_R",
+                  "Thumb02_L",
+                  "Thumb02_R",
+                  "Calcaneus_L"
+                ]
+              },
+              {
+                "type": "mirror",
+                "count": 5
+              },
+              {
+                "type": "destack",
+                "count": 1,
+                "joints": [
+                  "Pelvis"
+                ]
+              },
+              {
+                "type": "reskin",
+                "count": 1
+              }
+            ],
+            "improved": true,
+            "kept": true,
+            "keepScore": null
+          }
+        ],
+        "fixes": [
+          {
+            "type": "joint-fit",
+            "count": 9,
+            "joints": [
+              "ForeArm_L",
+              "ForeArm_R",
+              "Hand_L",
+              "Hand_R",
+              "ForeArmTwist_L",
+              "ForeArmTwist_R",
+              "Thumb02_L",
+              "Thumb02_R",
+              "Calcaneus_L"
+            ]
+          },
+          {
+            "type": "mirror",
+            "count": 5
+          },
+          {
+            "type": "destack",
+            "count": 1,
+            "joints": [
+              "Pelvis"
+            ]
+          },
+          {
+            "type": "reskin",
+            "count": 1
+          }
+        ],
+        "reached": true,
+        "fullPass": true,
+        "remaining": {
+          "poses": [],
+          "tests": [
+            "joints-inside",
+            "stretch-max"
+          ]
+        }
+      },
+      "after": {
+        "score": 90,
+        "poses": 14,
+        "states": {
+          "passed": 12,
+          "total": 12,
+          "results": [
+            {
+              "id": "idle",
+              "label": "Idle",
+              "p95": 1.0176368673040812,
+              "max": 1.1189435127900733,
+              "passed": true,
+              "reason": null
+            },
+            {
+              "id": "walk",
+              "label": "Walk",
+              "p95": 1.0946362745060043,
+              "max": 1.866826699121113,
+              "passed": true,
+              "reason": null
+            },
+            {
+              "id": "run",
+              "label": "Run",
+              "p95": 1.1716531486052293,
+              "max": 2.3740297496786624,
+              "passed": true,
+              "reason": null
+            },
+            {
+              "id": "attack",
+              "label": "Attack",
+              "p95": 1.30138041590739,
+              "max": 2.4039746570319656,
+              "passed": true,
+              "reason": null
+            },
+            {
+              "id": "jump",
+              "label": "Jump",
+              "p95": 1.464114934180777,
+              "max": 4.622836261848885,
+              "passed": true,
+              "reason": null
+            },
+            {
+              "id": "wave",
+              "label": "Wave",
+              "p95": 1.0000000000000069,
+              "max": 1.7022349574691251,
+              "passed": true,
+              "reason": null
+            },
+            {
+              "id": "bow",
+              "label": "Bow",
+              "p95": 1.2094521427819576,
+              "max": 2.4111853604863978,
+              "passed": true,
+              "reason": null
+            },
+            {
+              "id": "slash",
+              "label": "Slash",
+              "p95": 1.3603914738087568,
+              "max": 2.67887649339954,
+              "passed": true,
+              "reason": null
+            },
+            {
+              "id": "thrust",
+              "label": "Thrust",
+              "p95": 1.1884345970020538,
+              "max": 2.513906326693638,
+              "passed": true,
+              "reason": null
+            },
+            {
+              "id": "jab",
+              "label": "Jab",
+              "p95": 1.1262548265479773,
+              "max": 2.0704934296862914,
+              "passed": true,
+              "reason": null
+            },
+            {
+              "id": "cross",
+              "label": "Cross",
+              "p95": 1.3903902949288434,
+              "max": 2.9505824929408266,
+              "passed": true,
+              "reason": null
+            },
+            {
+              "id": "hook-uppercut-combo",
+              "label": "Hook / Uppercut / Combo",
+              "p95": 1.3798288864373187,
+              "max": 3.2185754478429396,
+              "passed": true,
+              "reason": null
+            }
+          ]
+        },
+        "clips": {
+          "idle": {
+            "p95": 1.0176368673040812,
+            "max": 1.1189435127900733,
+            "passed": true,
+            "frame": 12,
+            "amp": 8.5
+          },
+          "walk": {
+            "p95": 1.0944053320912521,
+            "max": 1.866826699121114,
+            "passed": true,
+            "frame": 9,
+            "amp": 100
+          },
+          "run": {
+            "p95": 1.1782696564617865,
+            "max": 2.4730965327156227,
+            "passed": true,
+            "frame": 6,
+            "amp": 174
+          },
+          "attack": {
+            "p95": 1.2860175204669964,
+            "max": 2.3270792383885937,
+            "passed": true,
+            "frame": 14,
+            "amp": 98.9
+          },
+          "jump": {
+            "p95": 1.005243459409975,
+            "max": 2.2254872223823914,
+            "passed": true,
+            "frame": 12,
+            "amp": 80
+          },
+          "wave": {
+            "p95": 1.0000000000000069,
+            "max": 1.6855432594388495,
+            "passed": true,
+            "frame": 63,
+            "amp": 129.4
+          },
+          "bow": {
+            "p95": 1.2094164874697892,
+            "max": 2.4109451325570483,
+            "passed": true,
+            "frame": 59,
+            "amp": 45
+          }
+        },
+        "jointsInside": {
+          "frac": 0.875,
+          "inside": 56,
+          "total": 64,
+          "unmeasured": false,
+          "reason": null
+        },
+        "symmetry": 0,
+        "stretch": {
+          "p95": 1.2405948888416996,
+          "max": 6.189911920333858
+        }
+      }
+    }
+  }
+}
