@@ -153,6 +153,30 @@
       <button id="btn-export-glb" class="primary" disabled data-i18n="animExportGlb">Tải GLB đã áp dụng hoạt ảnh</button>
       <button id="btn-export-manifest" disabled data-i18n="exportManifest">Tải manifest JSON</button>
     </div>
+    <div id="cleanup-box" style="margin-top:8px">
+      <h4 style="margin:4px 0" data-i18n="cleanupTitle">Cleanup clip (kiểu Rokoko Studio)</h4>
+      <label style="display:block;margin-bottom:4px"><span data-i18n="cleanupClip">Clip</span>
+        <select id="cleanup-clip-select" style="width:100%"></select>
+      </label>
+      <div style="display:flex;flex-wrap:wrap;gap:8px;margin-bottom:4px">
+        <label><input type="checkbox" id="cleanup-rootlock"> <span data-i18n="cleanupRootLock">Root Lock</span></label>
+        <label><input type="checkbox" id="cleanup-footlock"> <span data-i18n="cleanupFootLock">Foot Lock</span></label>
+        <label><input type="checkbox" id="cleanup-kneepop"> <span data-i18n="cleanupKneePop">Knee-Pop Smoothing</span></label>
+        <label><input type="checkbox" id="cleanup-smoothing"> <span data-i18n="cleanupSmoothing">Smoothing</span></label>
+      </div>
+      <label style="display:block;margin-bottom:4px"><span data-i18n="cleanupStrength">Độ mạnh</span>
+        <input id="cleanup-strength" type="range" min="0" max="1" step="0.1" value="0.5" style="width:100%">
+      </label>
+      <button id="btn-apply-cleanup" style="width:100%" data-i18n="cleanupApply">Áp dụng cleanup + xem trước</button>
+      <label style="display:block;margin-top:8px"><span data-i18n="exportPresetLabel">Skeleton preset khi xuất BVH</span>
+        <select id="export-preset" style="width:100%">
+          <option value="mixamo" selected>Mixamo</option>
+          <option value="manny">UE5 Manny</option>
+        </select>
+      </label>
+      <button id="btn-export-bvh" style="width:100%;margin-top:4px" data-i18n="exportBvh">Xuất BVH của clip đã chọn</button>
+      <p class="muted" style="margin:4px 0 0" data-i18n="exportPresetHint">Preset chỉ đổi tên xương khi xuất BVH (GLB giữ tên xương gốc trong scene). FBX không xuất được trong trình duyệt.</p>
+    </div>
     <p class="muted" id="batch-retarget-status" style="margin:4px 0 0"></p>
     <div id="retarget-results"></div>
     <div class="workflow-sticky">
@@ -187,6 +211,51 @@
         <button id="btn-accept-rig" hidden data-i18n="acceptRigBtn">Vẫn chấp nhận bộ xương</button>
         <button id="btn-autogen" hidden data-i18n="autoGenBtn">Auto Gen — Tạo lại rig</button>
         <button id="btn-autogen-restore" hidden data-i18n="autoGenRestoreBtn">Khôi phục rig cũ</button>
+      </div>
+      <div id="auto-rig-box" style="margin-bottom:8px">
+        <label style="display:block;margin-bottom:4px"><span data-i18n="autoRigFingersLabel">Số ngón tay khi rig tay</span>
+          <select id="autorig-fingers" style="width:100%">
+            <option value="5" selected>5 ngón</option>
+            <option value="3">3 ngón (cái/trỏ/giữa)</option>
+            <option value="0">0 ngón (chibi không ngón rõ)</option>
+          </select>
+        </label>
+        <button id="btn-auto-rig" class="primary" style="width:100%" data-i18n="autoRigBtn">Auto Rig — Xương + da thật (1 bấm)</button>
+        <p id="auto-rig-status" class="muted" style="margin:4px 0 0"></p>
+        <button id="btn-accurig" style="width:100%;margin-top:4px" data-i18n="accurigBtn">AccuRIG — Rig 5 bước</button>
+        <div id="accurig-panel" hidden style="margin-top:8px"></div>
+      </div>
+      <div id="bind-box" style="margin-bottom:8px">
+        <h4 style="margin:4px 0" data-i18n="bindTitle">Bind riêng — Gắn da vào xương</h4>
+        <label style="display:block;margin-bottom:4px"><span data-i18n="bindWeightModeLabel">Chế độ trọng số</span>
+          <select id="bind-weight-mode" style="width:100%">
+            <option value="bone-heat" selected data-i18n="bindWeightBoneHeat">Bone Heat (kiểu Blender)</option>
+            <option value="nearest-bone" data-i18n="bindWeightNearest">Nearest-bone (dự phòng)</option>
+          </select>
+        </label>
+        <button id="btn-bind-mesh" style="width:100%" data-i18n="bindBtn">Bind — Gắn da vào xương</button>
+        <button id="btn-bind-undo" hidden style="width:100%;margin-top:4px" data-i18n="bindUndoBtn">Hoàn tác Bind</button>
+        <p id="bind-status" class="muted" style="margin:4px 0 0"></p>
+      </div>
+      <div id="weight-paint-box" style="margin-bottom:8px">
+        <h4 style="margin:4px 0" data-i18n="weightPaintTitle">Weight Paint — Sửa trọng số</h4>
+        <label style="display:block;margin-bottom:4px"><span data-i18n="weightPaintBone">Xương</span>
+          <select id="wp-bone-select" style="width:100%"></select>
+        </label>
+        <label style="display:block;margin-bottom:4px"><span data-i18n="weightPaintBrush">Cỡ cọ (m)</span>
+          <input id="wp-brush-size" type="range" min="0.01" max="0.2" step="0.01" value="0.05" style="width:100%">
+        </label>
+        <label style="display:block;margin-bottom:4px"><span data-i18n="weightPaintStrength">Độ mạnh</span>
+          <input id="wp-strength" type="range" min="0.1" max="1" step="0.1" value="0.5" style="width:100%">
+        </label>
+        <label style="display:block;margin-bottom:4px"><span data-i18n="weightPaintMode">Chế độ</span>
+          <select id="wp-mode" style="width:100%">
+            <option value="add" data-i18n="weightPaintAdd">Tăng (đỏ)</option>
+            <option value="subtract" data-i18n="weightPaintSubtract">Giảm (xanh)</option>
+          </select>
+        </label>
+        <button id="btn-weight-paint" style="width:100%" data-i18n="weightPaintBtn">Bật Weight Paint</button>
+        <p class="muted" style="margin:4px 0 0" data-i18n="weightPaintHint">Tô chuột lên mesh để tăng/giảm ảnh hưởng của xương đã chọn (đỏ = cao, xanh = thấp). Cần chạy Auto Rig trước.</p>
       </div>
       <div id="rig-dynamic"></div>
     </div>

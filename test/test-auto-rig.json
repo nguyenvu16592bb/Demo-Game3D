@@ -1,0 +1,108 @@
+{
+  "generatedAt": "2026-11-29T14:34:55.699Z",
+  "file": "nhanvat2_NeckFix.glb",
+  "verts": 39753,
+  "height": 1,
+  "results": {
+    "bindPlan": {
+      "bones": 64,
+      "rootCount": 1,
+      "maxErr": 0
+    },
+    "boneHeat": {
+      "source": "bone-heat",
+      "unweighted": 0,
+      "maxDev": 3.3306690738754696e-16,
+      "smoothed": true,
+      "ms": 1025,
+      "fallbackReason": null
+    },
+    "skinArrays": {
+      "ok": true,
+      "maxInfluences": 4,
+      "maxDev": 2.220446049250313e-16,
+      "unweighted": 0
+    },
+    "elbow90": {
+      "elbowTris": 846,
+      "heat": {
+        "stretchP95": 1.1232957632173195,
+        "stretchMax": 2.7936029933712923,
+        "variance": 0.13661834179060495,
+        "balance": 0,
+        "maxDisp": 0.16981995290598048
+      },
+      "nearestBone": {
+        "stretchP95": 1.1500195298419928,
+        "stretchMax": 4.913824638703273,
+        "variance": 0.21021001478095042,
+        "balance": 0,
+        "maxDisp": 0.2039561428146964
+      }
+    },
+    "rotate30": {
+      "maxDisp": 0.03217278663204334,
+      "meanDisp": 0.0008218295065689124,
+      "affected": 2477
+    },
+    "jointDensity": [
+      {
+        "joint": "ForeArm_L",
+        "count": 337,
+        "ok": true
+      },
+      {
+        "joint": "ForeArm_R",
+        "count": 114,
+        "ok": true
+      },
+      {
+        "joint": "ForeArmTwist_L",
+        "count": 256,
+        "ok": true
+      },
+      {
+        "joint": "ForeArmTwist_R",
+        "count": 90,
+        "ok": true
+      },
+      {
+        "joint": "Calf_L",
+        "count": 0,
+        "ok": false
+      },
+      {
+        "joint": "Calf_R",
+        "count": 0,
+        "ok": false
+      },
+      {
+        "joint": "CalfTwist_L",
+        "count": 10,
+        "ok": false
+      },
+      {
+        "joint": "CalfTwist_R",
+        "count": 0,
+        "ok": false
+      }
+    ],
+    "calfFinding": {
+      "calfLCount": 0,
+      "nearestVertToCalfL": 0.066
+    },
+    "fingers": {
+      "f5": 64,
+      "f3": 56,
+      "f0": 44
+    },
+    "drag": {
+      "mirrored": "UpperArm_R",
+      "localDeltaX": 0.01999999999999999
+    },
+    "weightPaint": {
+      "addChanged": 5,
+      "subtractChanged": 5
+    }
+  }
+}

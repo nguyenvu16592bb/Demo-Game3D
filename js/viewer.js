@@ -69,6 +69,30 @@ export class Viewer {
     this.controls.target.set(0, 0.6, 0);
     this.controls.update();
   }
+  // AccuRIG-style 6 camera angles for placing joints precisely:
+  // Front/Back/Left/Right/Top/Bottom. The camera looks at the model centre
+  // from the chosen direction (Top/Bottom look straight down/up with a
+  // tiny z offset so OrbitControls has a valid up vector).
+  setCameraAngle(angle) {
+    if (!this.model) return;
+    const box = new THREE.Box3().setFromObject(this.model);
+    const size = box.getSize(new THREE.Vector3());
+    const center = box.getCenter(new THREE.Vector3());
+    const d = Math.max(size.x, size.y, size.z, 0.1) * 1.6;
+    const cy = center.y;
+    const pos = {
+      Front: [center.x, cy, center.z + d],
+      Back: [center.x, cy, center.z - d],
+      Left: [center.x - d, cy, center.z],
+      Right: [center.x + d, cy, center.z],
+      Top: [center.x, center.y + d, center.z + 0.001],
+      Bottom: [center.x, center.y - d, center.z + 0.001],
+    }[angle];
+    if (!pos) return;
+    this.camera.position.set(pos[0], pos[1], pos[2]);
+    this.controls.target.copy(center);
+    this.controls.update();
+  }
   setGrid(v) { this.grid.visible = v; }
   setAxes(v) { this.axes.visible = v; }
   setSkeletonVisible(v) {

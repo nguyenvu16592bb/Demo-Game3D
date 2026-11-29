@@ -9,6 +9,12 @@ import { measureTestRig } from './testrig-measure.js';
 import { autoGenRig, measureClipPeak, weightForFromSkin, weightForFromSegments } from './rig-autogen.js';
 import { generateRigAI } from './rig-ai.js';
 import { computeNeckAutofix } from './neck-autofix.js';
+import { runAutoRigPipeline, runBindOnly, restoreSkinSnapshot, createWeightPaintSession, createJointDragSession, collectCharacterMeshes, characterWorldBBox, recomputeSkinAndRebind, fullRebind, updateBonePositions, applyCalibrateOffset } from './auto-rig.js';
+import { createAccuRigWizard } from './accurig-wizard.js';
+import { adjustShoulders, canonicalHandJoints, replaceHandJoints, clipUsedBones, maskUnusedBones } from './accurig-core.js';
+import { applyCleanupFilters } from './cleanup-filters.js';
+import { buildBVH, procClipToBVHFrames } from './bvh-export.js';
+import { PRESETS, presetBoneNames, renameJointsToPreset } from './skeleton-presets.js';
 import { importMocap, KEY_TO_ROLE, slugify, renameMocapClip, deleteMocapClip, duplicateMocapClip, searchMocapClips } from './mocap-import.js';
 import { parseBVH, bvhBoneToRole } from './mocap-bvh.js';
 import { trimClip, mirrorClip, reverseClip, setClipLoop, setClipSpeed, setRootMotion, blendClips, zeroHipsBob } from './clip-edit.js';
@@ -29,6 +35,15 @@ let characterObj = null;      // THREE object
 let lastOverlayJoints = null; // generated-rig joints the overlay was built from (rebuild only on change)
 let procClips = new Map();    // clipId -> procedural clip
 let reviewConfirmed = false;
+let autoRigRunning = false;  // Auto Rig pipeline in flight (button disabled meanwhile)
+let bindRunning = false;     // standalone Bind in flight (button disabled meanwhile)
+let bindUndoSnapshot = null; // previous skin captured by the last Bind (1-time Undo)
+let paintSession = null;     // Weight Paint session (created lazily)
+let dragSession = null;      // joint-drag session (created lazily)
+let accurigWizard = null;    // AccuRIG 5-step wizard instance
+let shoulderBaseJoints = null; // joints before any shoulder adjustment (sliders are absolute)
+let lastAppliedOffsets = null; // last Calibrate pose offsets applied (deltas, not re-applied)
+let lastPaintBonesKey = '';  // bone-list key for the Weight Paint select
 
 function toast(msg) {
   const el = $('toast');
@@ -1111,6 +1126,20 @@ function onAutoGenWithMocap(clipId) {
 }
 
 // ---------- inspector ----------
+// Auto Rig report (per-step results + measured numbers) in the Rig tab.
+function autoRigReportHtml(report) {
+  const stepIcon = (s) => s.status === 'ok' ? '✓' : s.status === 'fail' ? '✗' : s.status === 'skip' ? '–' : '●';
+  const rows = report.steps.map((s) => `<li>${stepIcon(s)} <b>${escHtml(s.label)}</b>${s.detail ? ` — ${escHtml(s.detail)}` : ''}</li>`).join('');
+  return `<h4>Auto Rig — ${report.ok ? '✓ ' + t(lang(), 'autoRigDoneShort') : '✗ ' + t(lang(), 'autoRigFailedShort')}</h4><ul>${rows}</ul>`;
+}
+// Standalone Bind report (same per-step shape as the Auto Rig report).
+function bindReportHtml(report) {
+  const stepIcon = (s) => s.status === 'ok' ? '✓' : s.status === 'fail' ? '✗' : s.status === 'skip' ? '–' : '●';
+  const rows = report.steps.map((s) => `<li>${stepIcon(s)} <b>${escHtml(s.label)}</b>${s.detail ? ` — ${escHtml(s.detail)}` : ''}</li>`).join('');
+  return `<h4>Bind — ${report.ok ? '✓ ' + t(lang(), 'bindDoneShort') : '✗ ' + t(lang(), 'bindFailedShort')}</h4><ul>${rows}</ul>`;
+}
+function escHtml(s) { return String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c])); }
+
 function renderInspector() {
   // Details
   const d = $('panel-details');
@@ -1132,8 +1161,10 @@ function renderInspector() {
   const shown = bones.filter((b) => !q || b.toLowerCase().includes(q)).slice(0, 200);
   r.innerHTML = `
     <h3>${t(lang(), 'rigTargetHeading', { n: bones.length })}</h3>
-    ${state.generatedRig ? `<p>Generated rig: <b>${state.generatedRig.label}</b> — ${state.generatedRig.jointCount} joints (height-ratio placement, nearest-bone skin).</p>` : ''}
-    ${state.generatedRig ? `<p class="muted">${t(lang(), 'rigOverlayStaticNote')}</p>` : ''}
+    ${state.generatedRig ? `<p>Generated rig: <b>${state.generatedRig.label}</b> — ${state.generatedRig.jointCount} joints (${state.autoRigBound ? t(lang(), 'rigBoundNote') : 'height-ratio placement, nearest-bone skin'}).</p>` : ''}
+    ${state.generatedRig && !state.autoRigBound ? `<p class="muted">${t(lang(), 'rigOverlayStaticNote')}</p>` : ''}
+    ${state.autoRigReport ? autoRigReportHtml(state.autoRigReport) : ''}
+    ${state.bindReport ? bindReportHtml(state.bindReport) : ''}
     ${bones.length === 0 ? `<p>${t(lang(), 'noSkeleton')}</p>` : `<ul class="bones">${shown.map((b) => `<li>${b}</li>`).join('')}</ul>`}
     <h4>Mapping — ${state.mapping ? state.mapping.summary : t(lang(), 'mappingNone')}</h4>
     <div id="mapping-list"></div>
@@ -1353,6 +1384,13 @@ function onGenerateRig() {
   state.autogenOriginal = null;
   state.rigAISkin = null;
   state.similarityResults = {};
+  // The old button's rig is virtual (no THREE bones) — it supersedes any
+  // earlier Auto Rig bind for measurement purposes.
+  state.autoRigBound = false;
+  state.autoRigReport = null;
+  state.bindReport = null;
+  bindUndoSnapshot = null;
+  shoulderBaseJoints = null;
   const profileId = $('rig-profile-select').value;
   const rig = generateRig(profileId, state.character.height);
   state.generatedRig = rig;
@@ -1505,6 +1543,13 @@ function onRigAI() {
   const btn = $('btn-rig-ai');
   btn.disabled = true;
   btn.textContent = t(lang(), 'rigAiRunning');
+  // Rig AI's rig is virtual like the old button's — it supersedes any
+  // earlier Auto Rig bind for measurement purposes.
+  state.autoRigBound = false;
+  state.autoRigReport = null;
+  state.bindReport = null;
+  bindUndoSnapshot = null;
+  shoulderBaseJoints = null;
   // Let the "running" label paint before the (synchronous, seconds-long)
   // generation blocks the main thread — same pattern as onAutoGen.
   setTimeout(() => {
@@ -1638,7 +1683,13 @@ function collectTestRigInput() {
   let jointPositions = skelPositions;
   let segments = null;
   let useRealSkin = hasSkin;
-  if (state.generatedRig) {
+  // AUTO RIG: a bound rig has REAL THREE bones + real skin attributes — the
+  // Test Rig must measure those (jointsInside from the real bone positions,
+  // stretch from the real skin weights), NOT the generated rig's virtual
+  // joints + nearest-bone skin. The generated-rig override below is skipped
+  // while autoRigBound is set; state.generatedRig still holds the joint
+  // list (for the overlay when dragging, mapping, Auto Gen input).
+  if (state.generatedRig && !state.autoRigBound) {
     // The generated rig is the candidate under test: its joints + its
     // nearest-bone skin, exactly like the Node harness on NeckFix.
     const posByName = {};
@@ -1845,6 +1896,415 @@ function syncAutogenButtons() {
   if (rb) rb.hidden = !state.autogen;
 }
 
+// ---------- Auto Rig (clone-only: one-press full pipeline) ----------
+// One click: neck check (+auto-fix) -> pre-bind checks -> generate rig +
+// Bone Heat skin (ALL vertices) -> BIND MESH (real THREE bones +
+// SkinnedMesh) -> verify skin follows bones -> Test Rig (real bound skin)
+// -> Auto Gen + rebind if needed -> mapping 23 roles -> smoke play ->
+// done. The pipeline lives in js/auto-rig.js; this section is only the
+// UI glue (progress, report, Weight Paint, drag, Calibrate, wizard).
+function autoRigApi() {
+  return {
+    state, characterObj, viewer,
+    profileId: $('rig-profile-select').value,
+    fingerCount: parseInt(($('autorig-fingers').value || '5'), 10) || 5,
+    progress: (s) => {
+      const el = $('auto-rig-status');
+      if (el) el.textContent = `${s.label}: ${s.detail || ''}`;
+    },
+    collectTestRigInput,
+    applyNeckAutofix: applyNeckAutofixToViewer,
+    toast,
+  };
+}
+async function onAutoRig() {
+  if (!state.character || !characterObj) { toast(t(lang(), 'importFirst')); return null; }
+  if (autoRigRunning) return null;
+  autoRigRunning = true;
+  shoulderBaseJoints = null;
+  lastAppliedOffsets = null;
+  const btn = $('btn-auto-rig');
+  btn.disabled = true;
+  state.autoRigReport = null;
+  state.bindReport = null;
+  bindUndoSnapshot = null;
+  state.autoRigFinalized = false;
+  let report = null;
+  try {
+    report = await runAutoRigPipeline(autoRigApi());
+    state.autoRigReport = report;
+    if (report.ok) toast(t(lang(), 'autoRigDone', { score: state.testRig?.score ?? report.testRig?.score ?? '?', n: report.bones }));
+    else toast(t(lang(), 'autoRigFailed', { reason: report.reason || '' }));
+  } catch (e) {
+    toast(t(lang(), 'autoRigError', { error: e.message }));
+  } finally {
+    autoRigRunning = false;
+    btn.disabled = false;
+    renderAll();
+  }
+  return report;
+}
+
+// ---------- Standalone Bind (AccuRIG-style "Bind Mesh") ----------
+// Runs ONLY the Bind step on the current rig + current marker positions
+// (js/auto-rig.js runBindOnly). Unlike Auto Rig it does NOT run Test Rig,
+// Auto Gen or mapping — it is the re-runnable skin-to-bone step: after
+// dragging markers, changing profile, or painting weights, press Bind
+// again and the new skin replaces the old one (old bones removed first,
+// never duplicated). The previous skin is snapshotted for a 1-time Undo.
+async function onBindMesh() {
+  if (!state.character || !characterObj) { toast(t(lang(), 'importFirst')); return null; }
+  if (bindRunning) return null;
+  bindRunning = true;
+  const btn = $('btn-bind-mesh');
+  btn.disabled = true;
+  state.bindReport = null;
+  let report = null;
+  try {
+    report = await runBindOnly({
+      state, characterObj, viewer,
+      profileId: $('rig-profile-select').value,
+      fingerCount: parseInt(($('autorig-fingers').value || '5'), 10) || 5,
+      weightMode: $('bind-weight-mode').value || 'bone-heat',
+      progress: (s) => {
+        const el = $('bind-status');
+        if (el) el.textContent = `${s.label}: ${s.detail || ''}`;
+      },
+      applyNeckAutofix: applyNeckAutofixToViewer,
+      toast,
+    });
+    // Keep the report in state (rendered in the Rig tab) but hold the Undo
+    // snapshot outside state — it carries the full previous skin arrays.
+    bindUndoSnapshot = report.snapshot || null;
+    const { snapshot, ...reportNoSnapshot } = report;
+    state.bindReport = reportNoSnapshot;
+    if (report.ok) {
+      toast(t(lang(), 'bindDone', {
+        n: report.bones, v: report.skin.verts.toLocaleString(), u: report.skin.unweighted,
+        ms: report.bind.bindMs, bone: report.verify.bone || '?',
+        mm: (report.verify.maxDisp * 1000).toFixed(1),
+      }));
+    } else toast(t(lang(), 'bindFailed', { reason: report.reason || '' }));
+  } catch (e) {
+    toast(t(lang(), 'bindError', { error: e.message }));
+  } finally {
+    bindRunning = false;
+    btn.disabled = false;
+    renderAll();
+  }
+  return report;
+}
+
+// 1-time Undo: restore the skin (and state slice) captured before the last
+// Bind. After undo the snapshot is cleared — a second press has nothing to
+// restore, so the button hides.
+function onBindUndo() {
+  if (!bindUndoSnapshot) { toast(t(lang(), 'bindNoUndo')); return false; }
+  const snap = bindUndoSnapshot;
+  bindUndoSnapshot = null;
+  try {
+    const res = restoreSkinSnapshot(characterObj, snap);
+    state.generatedRig = snap.generatedRig;
+    state.autoRigBound = snap.autoRigBound;
+    state.rigStatus = snap.rigStatus;
+    state.rigUsable = snap.rigUsable;
+    state.character = { ...state.character, bones: snap.characterBones, jointCount: snap.characterJointCount };
+    state.bindReport = null;
+    viewer.setSkeletonVisible(snap.autoRigBound);
+    state.rigOverlayOn = snap.autoRigBound;
+    toast(t(lang(), res.restored === 'skin' ? 'bindUndone' : 'bindUndoneUnbound'));
+    renderAll();
+    return true;
+  } catch (e) {
+    toast(t(lang(), 'bindError', { error: e.message }));
+    return false;
+  }
+}
+function syncBindUndoButton() {
+  const b = $('btn-bind-undo');
+  if (b) b.hidden = !bindUndoSnapshot;
+}
+
+// Re-sample the character stats from the live model (used after the
+// wizard rotates the character to face forward).
+function samplePositions() {
+  if (!characterObj || !state.character) return;
+  const meshes = collectCharacterMeshes(characterObj);
+  const positions = [];
+  let verts = 0, tris = 0;
+  for (const m of meshes) { positions.push(...m.world); verts += m.vertCount; tris += Math.round(m.indices.length / 3); }
+  const bbox = characterWorldBBox(characterObj);
+  state.character = { ...state.character, positions, verts, tris, height: bbox.size[1], feetMinY: bbox.min[1] };
+  state.neckCheck = null;
+}
+
+// Rig-frame -> world-frame offset (bbox centre X/Z, feet Y) — the same
+// offset the pipeline adds to the generated joints.
+function getRigOffset() {
+  if (state.autoRigReport?.generate?.offset) return state.autoRigReport.generate.offset;
+  if (!characterObj) return [0, 0, 0];
+  const b = characterWorldBBox(characterObj);
+  return [b.center[0], b.min[1], b.center[2]];
+}
+
+// ---------- Weight Paint (Blender-style, after bind) ----------
+function ensurePaintSession() {
+  if (!paintSession) paintSession = createWeightPaintSession(viewer, () => characterObj);
+  return paintSession;
+}
+function syncWeightPaintBones() {
+  const sel = $('wp-bone-select');
+  if (!sel) return;
+  const bones = state.character?.bones || [];
+  const key = bones.join(',');
+  if (key === lastPaintBonesKey) return;
+  lastPaintBonesKey = key;
+  const prev = sel.value;
+  sel.innerHTML = bones.map((b) => `<option value="${b}">${b}</option>`).join('');
+  if (bones.includes(prev)) sel.value = prev;
+}
+function onWeightPaintToggle() {
+  const s = ensurePaintSession();
+  const btn = $('btn-weight-paint');
+  if (s.active) {
+    s.disable();
+    btn.textContent = t(lang(), 'weightPaintBtn');
+    btn.classList.remove('on');
+    toast(t(lang(), 'weightPaintOff', { n: s.totalPainted }));
+    // Painted skin invalidates the Auto Gen measurement (it was measured
+    // on the old skin) — re-run Test Rig to get the new score.
+    state.autogen = null;
+    renderAll();
+    return;
+  }
+  if (!state.autoRigBound && !(state.character?.skinnedMeshes > 0)) { toast(t(lang(), 'weightPaintNeedRig')); return; }
+  try {
+    s.radius = parseFloat($('wp-brush-size').value) || 0.05;
+    s.strength = parseFloat($('wp-strength').value) || 0.5;
+    s.mode = $('wp-mode').value || 'add';
+    const bone = $('wp-bone-select').value;
+    s.enable(bone);
+    btn.textContent = t(lang(), 'weightPaintStop');
+    btn.classList.add('on');
+    toast(t(lang(), 'weightPaintOn', { bone }));
+  } catch (e) { toast(e.message); }
+}
+
+// ---------- Joint drag (AccuRIG-style marker dragging) ----------
+function ensureDragSession() {
+  if (!dragSession) {
+    dragSession = createJointDragSession(viewer, {
+      getJoints: () => (state.generatedRig ? state.generatedRig.joints : null),
+      onJointsChanged: (joints, info) => {
+        if (state.generatedRig) state.generatedRig = { ...state.generatedRig, joints };
+        if (state.autoRigBound && characterObj) updateBonePositions(characterObj, joints);
+        viewer.setRigOverlay(joints, state.character ? state.character.height : 1);
+        lastOverlayJoints = joints;
+        if (info.undo || info.reset) renderAll();
+      },
+    });
+  }
+  return dragSession;
+}
+
+// ---------- Calibrate (AccuRIG-style) ----------
+// Runs the 14 Test Rig poses and lists the failing ones with their worst
+// joint — the user then nudges a region's Pose Offset and re-binds.
+function runCalibrate() {
+  if (!state.character) { toast(t(lang(), 'importFirst')); return null; }
+  const m = measureTestRig(collectTestRigInput());
+  const poses = m.poseChecks.results;
+  return { poses, failing: poses.filter((p) => !p.passed), score: scoreTestRig(m).score };
+}
+// Pose offsets are ABSOLUTE slider values — apply only the delta from the
+// last application, so pressing "Apply" twice does not double-apply.
+async function applyOffsets(poseOffsets) {
+  if (!state.generatedRig) return false;
+  const prev = lastAppliedOffsets || {};
+  let joints = state.generatedRig.joints;
+  for (const [region, off] of Object.entries(poseOffsets)) {
+    const p = prev[region] || { x: 0, y: 0, z: 0 };
+    const delta = [off.x - p.x, off.y - p.y, off.z - p.z];
+    if (!delta[0] && !delta[1] && !delta[2]) continue;
+    joints = applyCalibrateOffset(joints, region, delta).joints;
+  }
+  lastAppliedOffsets = JSON.parse(JSON.stringify(poseOffsets));
+  state.generatedRig = { ...state.generatedRig, joints };
+  await recomputeSkinAndRebind({ state, characterObj });
+  renderAll();
+  return true;
+}
+// Shoulder sliders are ABSOLUTE too — apply them to the joints as they
+// were before any shoulder adjustment, not on top of the last one.
+async function applyShoulders(shoulders) {
+  if (!state.generatedRig) return false;
+  if (!shoulderBaseJoints) shoulderBaseJoints = state.generatedRig.joints.map((j) => ({ ...j, position: [...j.position] }));
+  const cx = getRigOffset()[0];
+  const res = adjustShoulders(shoulderBaseJoints, shoulders, cx);
+  state.generatedRig = { ...state.generatedRig, joints: res.joints };
+  await recomputeSkinAndRebind({ state, characterObj });
+  renderAll();
+  return true;
+}
+// Finger count for one hand: replace that hand's chain with the canonical
+// one for the count, then FULL rebind (the joint list changed, so the old
+// skeleton cannot just be moved — new bones + new skin).
+async function applyFingerCount(side, n) {
+  if (!state.generatedRig) return null;
+  const profileId = state.rigProfile || 'standard64';
+  const canon = canonicalHandJoints(profileId, state.character.height, side, n);
+  const off = getRigOffset();
+  const worldHand = canon.map((j) => ({ ...j, position: [j.position[0] + off[0], j.position[1] + off[1], j.position[2] + off[2]] }));
+  const res = replaceHandJoints(state.generatedRig.joints, side, worldHand);
+  await fullRebind({ state, characterObj, viewer }, res.joints);
+  shoulderBaseJoints = null;
+  renderAll();
+  return res;
+}
+// Stylized posing preview (Calibrate): set the arm bones to a fixed pose
+// for inspection; 'tpose' restores the bind pose.
+function previewPose(poseId) {
+  if (!characterObj) return;
+  viewer.stop();
+  let skel = null;
+  characterObj.traverse((o) => { if (!skel && o.isSkinnedMesh && o.skeleton) skel = o.skeleton; });
+  if (!skel) { toast(t(lang(), 'weightPaintNeedRig')); return; }
+  for (const b of skel.bones) {
+    b.rotation.set(0, 0, 0);
+    delete b.userData.baseRot;
+    delete b.userData.baseY;
+  }
+  const byName = new Map(skel.bones.map((b) => [b.name, b]));
+  const set = (name, axis, deg) => { const b = byName.get(name); if (b) b.rotation[axis] = (deg * Math.PI) / 180; };
+  const m = state.mapping?.map || {};
+  if (poseId === 'raise') { set(m.upperArmL, 'z', 120); set(m.upperArmR, 'z', -120); }
+  else if (poseId === 'forward') { set(m.upperArmL, 'x', -90); set(m.upperArmR, 'x', -90); }
+  characterObj.updateMatrixWorld(true);
+  skel.update();
+}
+function finalizeRig() {
+  state.autoRigFinalized = true;
+  if (dragSession) dragSession.disable();
+  toast(t(lang(), 'calibrateFinalized'));
+  renderAll();
+}
+
+// ---------- AccuRIG wizard glue ----------
+function clipUsedBonesFor(clipId) {
+  const pack = PACKS.find((p) => p.clips.some((c) => c.id === clipId));
+  if (!pack || !state.generatedRig) return [];
+  const clip = getClip(pack.id, clipId);
+  if (!clip) return [];
+  const proc = generateProceduralClip(clip);
+  return clipUsedBones(proc, state.mapping ? state.mapping.map : {}, state.generatedRig.joints);
+}
+function selectClip(packId, clipId) {
+  state.selectedPackId = packId;
+  state.selectedClipIds = new Set([clipId]);
+  state.previewClipId = clipId;
+  renderAll();
+  previewClip(packId, clipId);
+}
+// BVH export (Rokoko-style): the clip's frames + the (preset-renamed,
+// masked) joint hierarchy, as plain text. FBX export is NOT possible in a
+// browser — GLB is the only binary export (see docs).
+function onExportBVH(clipId, maskedBones = []) {
+  const pack = PACKS.find((p) => p.clips.some((c) => c.id === clipId));
+  if (!pack) { toast(t(lang(), 'pickClipFirst')); return; }
+  const clip = getClip(pack.id, clipId);
+  if (!clip) { toast(t(lang(), 'pickClipFirst')); return; }
+  let joints = state.generatedRig ? state.generatedRig.joints : currentRigJoints();
+  if (!joints || !joints.length) { toast(t(lang(), 'autoGenNeedRig')); return; }
+  const presetId = ($('export-preset')?.value) || 'mixamo';
+  let roleMap = state.mapping ? state.mapping.map : {};
+  if (presetId !== 'mixamo') {
+    joints = renameJointsToPreset(joints, roleMap, presetId);
+    roleMap = presetBoneNames(presetId);
+  }
+  if (maskedBones.length) {
+    const keep = joints.map((j) => j.name).filter((n) => !maskedBones.includes(n));
+    joints = maskUnusedBones(joints, keep).joints;
+  }
+  const proc = generateProceduralClip(clip);
+  const sampled = procClipToBVHFrames(proc, roleMap, joints);
+  const bvh = buildBVH(joints, sampled.frames, { frameTime: sampled.dt });
+  downloadBlob(new Blob([bvh.text], { type: 'text/plain' }), `${clip.id}-${presetId}.bvh`);
+  toast(t(lang(), 'bvhExported', { frames: bvh.frames, joints: joints.length }));
+}
+// Load a saved Bone Definition (JSON) — replaces the joint list and fully
+// rebinds (new bones + new skin).
+async function loadBoneDefinitionFromWizard(res) {
+  if (!state.character || !characterObj) return false;
+  await fullRebind({ state, characterObj, viewer }, res.joints);
+  if (res.meta?.profile) state.rigProfile = res.meta.profile;
+  shoulderBaseJoints = null;
+  renderAll();
+  return true;
+}
+// Cleanup filters (Rokoko-style) for a clip: apply, add the cleaned clip
+// to the mocap library, and preview it immediately.
+function onApplyCleanup() {
+  const clipId = $('cleanup-clip-select')?.value;
+  const pack = PACKS.find((p) => p.clips.some((c) => c.id === clipId));
+  if (!pack) { toast(t(lang(), 'pickClipFirst')); return; }
+  const clip = getClip(pack.id, clipId);
+  const proc = generateProceduralClip(clip);
+  const strength = parseFloat($('cleanup-strength')?.value) || 0.5;
+  const opts = {
+    rootLock: $('cleanup-rootlock')?.checked || false,
+    footLock: $('cleanup-footlock')?.checked || false,
+    kneePop: $('cleanup-kneepop')?.checked || false,
+    smoothing: $('cleanup-smoothing')?.checked || false,
+    kneePopStrength: strength,
+    smoothingStrength: strength,
+  };
+  // applyCleanupFilters returns {clip, applied} — the clip is the cleaned
+  // one (id suffixed '-cleaned'), applied lists per-filter {filter, changed, maxDelta}.
+  const { clip: cleaned, applied } = applyCleanupFilters(proc, opts);
+  state.mocapClips.push(cleaned);
+  state.selectedPackId = pack.id;
+  state.selectedClipIds = new Set([cleaned.id]);
+  state.previewClipId = cleaned.id;
+  previewClip(pack.id, cleaned.id);
+  const appliedText = applied.map((f) => `${f.filter} ${t(lang(), 'cleanupFilterDelta', { delta: f.maxDelta.toFixed(1) })}`).join(', ');
+  toast(t(lang(), 'cleanupApplied', { filters: appliedText || t(lang(), 'none') }));
+  renderAll();
+}
+function accurigApi() {
+  // characterObj/viewer are getters, not snapshot values: accurigApi() is
+  // called once at init (when characterObj is still null — the character is
+  // imported later), so a plain `characterObj` property would stay null
+  // forever and the wizard's runChecks() would throw on open. The getters
+  // read the live module-level variables on every access.
+  return {
+    state,
+    get characterObj() { return characterObj; },
+    get viewer() { return viewer; },
+    runPipeline: () => onAutoRig(),
+    recomputeSkinAndRebind: () => recomputeSkinAndRebind({ state, characterObj }),
+    enableDrag: (joints) => { const s = ensureDragSession(); s.enable(joints); viewer.setRigOverlay(joints, state.character.height); },
+    disableDrag: () => { if (dragSession) dragSession.disable(); syncRigOverlay(); },
+    dragSession: ensureDragSession(),
+    runCalibrate,
+    applyOffset: applyOffsets,
+    applyShoulders,
+    applyFingerCount,
+    selectClip,
+    generateRetarget: onGenerateRetarget,
+    exportGLB: onExportGLB,
+    exportBVH: (clipId, masked) => onExportBVH(clipId, masked),
+    downloadJson,
+    loadBoneDefinition: (res) => loadBoneDefinitionFromWizard(res),
+    clipUsedBonesFor,
+    previewPose,
+    finalizeRig,
+    samplePositions,
+    getRigOffset,
+    toast,
+    renderAll,
+  };
+}
+
 // Phase 5 — Retarget
 function onGenerateRetarget() {
   const clips = [...state.selectedClipIds].map((id) => resolveClip(null, id)?.clip).filter(Boolean);
@@ -1905,8 +2365,13 @@ function onExportManifest() {
 // refreshes it; the overlay itself rebuilds only when the joints changed.
 function syncRigOverlay() {
   if (!viewer) return;
+  // AUTO RIG: a bound rig's bones MOVE (SkeletonHelper follows them live).
+  // The static overlay would show a stale T-pose, so it is hidden while
+  // bound — EXCEPT while the drag session is active (the user needs the
+  // joint dots to grab; the session rebuilds them from the live joints).
+  const dragging = dragSession && dragSession.active;
   const joints = state.generatedRig ? state.generatedRig.joints : null;
-  if (!joints) {
+  if (!joints || (state.autoRigBound && !dragging)) {
     viewer.clearRigOverlay();
     lastOverlayJoints = null;
   } else {
@@ -1920,7 +2385,7 @@ function syncRigOverlay() {
   if (btn) btn.classList.toggle('on', !!state.rigOverlayOn);
 }
 
-function renderAll() { renderStatus(); renderSteps(); renderPacks(); renderClips(); renderInspector(); renderRetarget(); syncAcceptRigButton(); syncAutogenButtons(); syncNeckAutofixButton(); syncRigOverlay(); }
+function renderAll() { renderStatus(); renderSteps(); renderPacks(); renderClips(); renderInspector(); renderRetarget(); syncAcceptRigButton(); syncAutogenButtons(); syncNeckAutofixButton(); syncRigOverlay(); syncWeightPaintBones(); syncBindUndoButton(); }
 
 // ---------- init ----------
 function init() {
@@ -1994,6 +2459,29 @@ function init() {
   $('btn-accept-rig').onclick = onAcceptRig;
   $('btn-autogen').onclick = onAutoGen;
   $('btn-autogen-restore').onclick = onRestoreAutogen;
+  // Auto Rig: one-press full pipeline (real bone bind + Bone Heat skin).
+  $('btn-auto-rig').onclick = onAutoRig;
+  // Standalone Bind: only the skin-to-bone step, re-runnable (same Bind
+  // step the pipeline runs internally) + 1-time Undo to the previous skin.
+  $('btn-bind-mesh').onclick = onBindMesh;
+  $('btn-bind-undo').onclick = onBindUndo;
+  // Weight Paint: select bone / brush size / strength / mode, then paint.
+  $('btn-weight-paint').onclick = onWeightPaintToggle;
+  $('wp-bone-select').onchange = (e) => { if (paintSession?.active) paintSession.setBone(e.target.value); };
+  $('wp-brush-size').onchange = (e) => { if (paintSession) paintSession.radius = parseFloat(e.target.value) || 0.05; };
+  $('wp-strength').onchange = (e) => { if (paintSession) paintSession.strength = parseFloat(e.target.value) || 0.5; };
+  $('wp-mode').onchange = (e) => { if (paintSession) paintSession.mode = e.target.value; };
+  // AccuRIG 5-step wizard (own panel inside the Rig tab).
+  accurigWizard = createAccuRigWizard(accurigApi(), $('accurig-panel'));
+  $('btn-accurig').onclick = () => accurigWizard.open();
+  // Cleanup filters (Rokoko-style): clip select is filled once from PACKS.
+  const cleanupSel = $('cleanup-clip-select');
+  if (cleanupSel) {
+    cleanupSel.innerHTML = PACKS.map((p) => `<optgroup label="${p.label}">${p.clips.map((c) => `<option value="${c.id}">${c.name}</option>`).join('')}</optgroup>`).join('');
+  }
+  $('btn-apply-cleanup').onclick = onApplyCleanup;
+  $('btn-export-bvh').onclick = () => onExportBVH($('cleanup-clip-select').value, []);
+  window.__autoRig = { state, getReport: () => state.autoRigReport, getBindReport: () => state.bindReport, getBindUndo: () => bindUndoSnapshot, viewer: () => viewer, characterObj: () => characterObj, accurigWizard: () => accurigWizard, paintSession: () => paintSession, dragSession: () => dragSession };
   $('bone-search').oninput = renderInspector;
   $('btn-gen-retarget').onclick = onGenerateRetarget;
   $('btn-apply-selected').onclick = onApplySelected;

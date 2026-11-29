@@ -1,0 +1,57 @@
+{
+  "generatedAt": "2026-11-29T14:34:56.298Z",
+  "file": "nhanvat2_NeckFix.glb",
+  "height": 1,
+  "results": {
+    "step1": {
+      "pelvisX": 0.0012833012733608484,
+      "symmetry": {
+        "left": 19850,
+        "right": 18939,
+        "asymmetry": 0.023,
+        "extentDiff": 0,
+        "ok": true,
+        "warning": ""
+      },
+      "facing": {
+        "facing": "+Z",
+        "confidence": 0.75,
+        "forward": 0.16,
+        "backward": 0.053
+      },
+      "tpose": {
+        "pose": "A",
+        "angle": -38.3,
+        "armVerts": 2977
+      }
+    },
+    "step2": {
+      "movedLocal": [
+        0.14,
+        0.020000000000000018,
+        0
+      ],
+      "widthDelta": 0.016000000000000014
+    },
+    "step3": {
+      "handR5": 11,
+      "handL0": 1,
+      "handL3": 7
+    },
+    "step4": {
+      "poses": 14,
+      "spineMoved": [
+        "Spine01",
+        "Spine02",
+        "Chest",
+        "UpperChest"
+      ]
+    },
+    "step5": {
+      "defJoints": 64,
+      "kept": 8,
+      "masked": 56,
+      "bvhFrames": 48
+    }
+  }
+}

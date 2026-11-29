@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-11-29T13:40:36.140Z",
+  "generatedAt": "2026-11-29T14:33:36.497Z",
   "note": "Phase 5B harness. Read-only test on real nv2 GLBs in ~/workspace/nhanvat23 (no files copied into the repo). The 7 new tools are original designs (no real 3DLabTools UI exists for them — all 20 were \"Sắp ra mắt\"); approximations are labelled in the UI and docs (draw-call/memory estimates, STL volume estimate, texture decompressed-size estimate).",
   "tools": [
     "gltf-viewer",

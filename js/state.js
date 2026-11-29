@@ -39,6 +39,10 @@ export function freshState() {
     autogen: null, // Auto Gen result (js/rig-autogen.js) — clone-only feature
     autogenOriginal: null, // rig before Auto Gen, for "Restore previous rig"
     rigAISkin: null, // RIG-AI region skin for a GENERATED rig ({skinJoints, skinWeights}) — the app's Test Rig uses it instead of nearest-bone skin; cleared when a new rig is generated
+    autoRigBound: false, // Auto Rig bound REAL THREE bones (SkinnedMesh + Skeleton) — the skin is live, not a computed overlay; Test Rig then measures the real bound skin
+    autoRigReport: null, // last Auto Rig pipeline report (per-step results + measurements)
+    bindReport: null, // last standalone Bind report (per-step results + measurements; the Undo snapshot itself lives in app.js, not state)
+    autoRigFinalized: false, // Calibrate Finalize (AccuRIG wizard) locked the rig
     exportManifest: null,
     stepStates: { character: 'pending', rig: 'pending', animation: 'pending', retarget: 'pending', export: 'pending' },
   };
@@ -109,6 +113,10 @@ export function resetForNewCharacter(state) {
   state.autogen = null;
   state.autogenOriginal = null;
   state.rigAISkin = null;
+  state.autoRigBound = false;
+  state.autoRigReport = null;
+  state.bindReport = null;
+  state.autoRigFinalized = false;
   state.exportManifest = null;
   // NOTE: state.mocapClips is NOT cleared here — the imported mocap library
   // lives for the whole session (page reload loses it); only the selection

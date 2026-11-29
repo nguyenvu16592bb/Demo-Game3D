@@ -1,0 +1,35 @@
+{
+  "generatedAt": "2026-11-29T14:34:59.661Z",
+  "file": "nhanvat2_NeckFix.glb",
+  "verts": 39753,
+  "height": 1,
+  "results": {
+    "weightModes": {
+      "heatSource": "bone-heat",
+      "nbSource": "nearest-bone",
+      "diffVerts": 39753
+    },
+    "bindTwice": {
+      "bones": 64,
+      "unique": 64,
+      "maxErr": 0
+    },
+    "dragBind": {
+      "changedVerts": 4140,
+      "maxDispBefore": 0.03449469485445548,
+      "maxDispAfter": 0.036577569652204864
+    },
+    "undo": {
+      "diffAB": 39753,
+      "restoredEqual": true,
+      "maxInfluences": 2
+    },
+    "paintUndo": {
+      "paintedChanged": 650,
+      "restoredEqual": true
+    },
+    "fingerBind": {
+      "bones0": 44
+    }
+  }
+}
