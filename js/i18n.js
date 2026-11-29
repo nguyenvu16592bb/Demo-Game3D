@@ -80,6 +80,7 @@ export const I18N = {
     animExportGlb: 'Tải GLB đã áp dụng hoạt ảnh',
     generateRig: 'Tạo bộ xương & Skin', testRig: 'Test Rig',
     searchBone: 'Tìm xương…', noSkeleton: 'Chưa có bộ xương mục tiêu.',
+    rigOverlayStaticNote: 'Xương đang hiện ở tư thế T-pose (chấm cam = khớp, đường xanh = xương) — bật/tắt bằng nút “Bộ xương”. Khi phát clip, xương không theo chuyển động vì rig tự tạo chưa có xương thật trong scene.',
     // ---------- animation (new) ----------
     animPageTitle: 'Hoạt ảnh — Demo-Game3D Animation Tool',
     animHeading: 'Hoạt ảnh',
@@ -977,6 +978,7 @@ export const I18N = {
     animExportGlb: 'Download GLB with animation applied',
     generateRig: 'Generate Rig & Skin', testRig: 'Test Rig',
     searchBone: 'Search bone…', noSkeleton: 'No target skeleton.',
+    rigOverlayStaticNote: 'Bones are shown in T-pose (orange dots = joints, cyan lines = bones) — toggle with the “Skeleton” button. They do not follow clip playback because a generated rig has no real bones in the scene.',
     animPageTitle: 'Animation — Demo-Game3D Animation Tool',
     animHeading: 'Animation',
     animWhat1: 'Upload a GLB character, check whether its skeleton is usable, pick animations and preview the result. You can download the GLB with the animation applied.',

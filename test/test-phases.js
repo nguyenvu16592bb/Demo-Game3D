@@ -21,8 +21,8 @@ function check(name, cond, detail = '') {
 function eq(a, b) { return JSON.stringify(a) === JSON.stringify(b); }
 
 // ---- Packs (observed data) ----
-check('packs: 2 packs', PACKS.length === 2);
-check('packs: total 45 clips (5+40)', TOTAL_CLIPS === 45);
+check('packs: 5 packs', PACKS.length === 5);
+check('packs: total 81 clips (5+40+12+12+12)', TOTAL_CLIPS === 81);
 const melee = PACKS.find((p) => p.id === 'attack-melee');
 const motif = PACKS.find((p) => p.id === 'motifect-daily');
 check('melee: 5 clips', melee.clips.length === 5);

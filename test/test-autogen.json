@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-11-29T10:08:38.145Z",
+  "generatedAt": "2026-11-29T13:39:04.846Z",
   "results": {
     "file2": {
       "file": "nhanvat2_Rigged.glb",
@@ -173,7 +173,7 @@
         }
       },
       "autogen": {
-        "ms": 3480,
+        "ms": 3274,
         "rounds": [
           {
             "round": 1,
@@ -549,7 +549,7 @@
         }
       },
       "autogen": {
-        "ms": 5212,
+        "ms": 4813,
         "rounds": [
           {
             "round": 1,

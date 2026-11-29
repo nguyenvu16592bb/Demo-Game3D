@@ -192,7 +192,7 @@ for (const [key, f] of Object.entries(FILES)) {
 
 // ---------- 1) Packs: fixed Motifect list (re-verified 2026-11-29 ~07:01) ----------
 console.log('\n=== Packs (fixed list) ===');
-check('packs: 2 packs, 45 clips total', PACKS.length === 2 && TOTAL_CLIPS === 45, `${TOTAL_CLIPS}`);
+check('packs: 5 packs, 81 clips total', PACKS.length === 5 && TOTAL_CLIPS === 81, `${TOTAL_CLIPS}`);
 const motif = PACKS.find((p) => p.id === 'motifect-daily');
 check('motifect: 40 clips', motif.clips.length === 40);
 check('motifect: first clip bow_greeting 4.97', motif.clips[0].id === 'bow_greeting' && motif.clips[0].duration === 4.97);

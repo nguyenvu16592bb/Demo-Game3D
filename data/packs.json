@@ -1,5 +1,5 @@
 {
- "note": "Pack/clip names and durations observed on 3dlabtools.com/vi/tools/animation. Attack Melee verified 2026-11-29. Motifect list RE-VERIFIED 2026-11-29 ~07:01 by opening each pack and using the search box (search 'idle' = sit_idle_slouched, sit_idle_upright; search 'walk' = 0 results; no standalone idle_* or walk_* clips). The earlier 40-clip list (idle_relaxed, walk_casual, ...) was mis-recorded in the first observation and is replaced here. Clips in this clone are PROCEDURAL (generated locally), not the original source FBX files.",
+ "note": "Pack/clip names and durations observed on 3dlabtools.com/vi/tools/animation. Attack Melee verified 2026-11-29. Motifect list RE-VERIFIED 2026-11-29 ~07:01 by opening each pack and using the search box (search 'idle' = sit_idle_slouched, sit_idle_upright; search 'walk' = 0 results; no standalone idle_* or walk_* clips). The earlier 40-clip list (idle_relaxed, walk_casual, ...) was mis-recorded in the first observation and is replaced here. Clips in this clone are PROCEDURAL (generated locally), not the original source FBX files. Three clone-original 12-clip packs added 2026-11-29 (basic-states-12, combat-12, wuxia-12): PROCEDURAL clips with no source FBX — sourceSkeletonJoints is 0 for these packs, shown honestly as '0 joints' in the pack list.",
  "packs": [
   {
    "animations": 5,
@@ -290,6 +290,252 @@
    "name": "Motifect Daily Life Motion Pack",
    "sourceSkeleton": "Motifect 76-joint humanoid skeleton",
    "sourceSkeletonJoints": 76
+  },
+  {
+   "animations": 12,
+   "category": "Basic",
+   "clips": [
+    {
+     "duration": 2.0,
+     "id": "basic_idle",
+     "kind": "idle",
+     "name": "basic_idle"
+    },
+    {
+     "duration": 1.2,
+     "id": "basic_walk",
+     "kind": "walk",
+     "name": "basic_walk"
+    },
+    {
+     "duration": 0.9,
+     "id": "basic_run",
+     "kind": "run",
+     "name": "basic_run"
+    },
+    {
+     "duration": 1.2,
+     "id": "basic_jump",
+     "kind": "jump",
+     "name": "basic_jump"
+    },
+    {
+     "duration": 2.0,
+     "id": "basic_wave",
+     "kind": "wave",
+     "name": "basic_wave"
+    },
+    {
+     "duration": 2.5,
+     "id": "basic_bow",
+     "kind": "bow",
+     "name": "basic_bow"
+    },
+    {
+     "duration": 1.4,
+     "id": "basic_attack",
+     "kind": "attack",
+     "name": "basic_attack"
+    },
+    {
+     "duration": 1.3,
+     "id": "basic_slash",
+     "kind": "slash",
+     "name": "basic_slash"
+    },
+    {
+     "duration": 1.2,
+     "id": "basic_thrust",
+     "kind": "thrust",
+     "name": "basic_thrust"
+    },
+    {
+     "duration": 0.9,
+     "id": "basic_jab",
+     "kind": "jab",
+     "name": "basic_jab"
+    },
+    {
+     "duration": 1.1,
+     "id": "basic_cross",
+     "kind": "cross",
+     "name": "basic_cross"
+    },
+    {
+     "duration": 2.4,
+     "id": "basic_combo",
+     "kind": "combo",
+     "name": "basic_combo"
+    }
+   ],
+   "id": "basic-states-12",
+   "name": "Basic States 12 Animation Pack",
+   "sourceSkeleton": "Procedural — no source skeleton (clone-original pack; clips generated locally, not from a source FBX)",
+   "sourceSkeletonJoints": 0
+  },
+  {
+   "animations": 12,
+   "category": "Combat",
+   "clips": [
+    {
+     "duration": 1.5,
+     "id": "combat_block",
+     "kind": "block",
+     "name": "combat_block"
+    },
+    {
+     "duration": 1.2,
+     "id": "combat_parry",
+     "kind": "parry",
+     "name": "combat_parry"
+    },
+    {
+     "duration": 1.6,
+     "id": "combat_dodge_roll",
+     "kind": "dodge",
+     "name": "combat_dodge_roll"
+    },
+    {
+     "duration": 1.3,
+     "id": "combat_kick",
+     "kind": "kick",
+     "name": "combat_kick"
+    },
+    {
+     "duration": 1.2,
+     "id": "combat_uppercut",
+     "kind": "uppercut",
+     "name": "combat_uppercut"
+    },
+    {
+     "duration": 1.1,
+     "id": "combat_hook",
+     "kind": "hook",
+     "name": "combat_hook"
+    },
+    {
+     "duration": 1.8,
+     "id": "combat_spin_attack",
+     "kind": "spin",
+     "name": "combat_spin_attack"
+    },
+    {
+     "duration": 1.7,
+     "id": "combat_power_slam",
+     "kind": "slam",
+     "name": "combat_power_slam"
+    },
+    {
+     "duration": 1.4,
+     "id": "combat_lunge_thrust",
+     "kind": "lunge",
+     "name": "combat_lunge_thrust"
+    },
+    {
+     "duration": 1.9,
+     "id": "combat_double_slash",
+     "kind": "slash",
+     "name": "combat_double_slash"
+    },
+    {
+     "duration": 1.5,
+     "id": "combat_counter",
+     "kind": "counter",
+     "name": "combat_counter"
+    },
+    {
+     "duration": 2.2,
+     "id": "combat_finisher",
+     "kind": "finisher",
+     "name": "combat_finisher"
+    }
+   ],
+   "id": "combat-12",
+   "name": "Combat 12 Animation Pack",
+   "sourceSkeleton": "Procedural — no source skeleton (clone-original pack; clips generated locally, not from a source FBX)",
+   "sourceSkeletonJoints": 0
+  },
+  {
+   "animations": 12,
+   "category": "Wuxia",
+   "clips": [
+    {
+     "duration": 2.0,
+     "id": "wuxia_staff_spin",
+     "kind": "staff-spin",
+     "name": "wuxia_staff_spin"
+    },
+    {
+     "duration": 1.8,
+     "id": "wuxia_staff_sweep",
+     "kind": "staff-sweep",
+     "name": "wuxia_staff_sweep"
+    },
+    {
+     "duration": 1.6,
+     "id": "wuxia_sword_draw",
+     "kind": "sword-draw",
+     "name": "wuxia_sword_draw"
+    },
+    {
+     "duration": 1.5,
+     "id": "wuxia_flying_kick",
+     "kind": "flying-kick",
+     "name": "wuxia_flying_kick"
+    },
+    {
+     "duration": 1.3,
+     "id": "wuxia_palm_strike",
+     "kind": "palm",
+     "name": "wuxia_palm_strike"
+    },
+    {
+     "duration": 3.0,
+     "id": "wuxia_qigong_stance",
+     "kind": "qigong",
+     "name": "wuxia_qigong_stance"
+    },
+    {
+     "duration": 2.4,
+     "id": "wuxia_drunken_step",
+     "kind": "drunken",
+     "name": "wuxia_drunken_step"
+    },
+    {
+     "duration": 3.0,
+     "id": "wuxia_crane_stance",
+     "kind": "crane",
+     "name": "wuxia_crane_stance"
+    },
+    {
+     "duration": 1.4,
+     "id": "wuxia_tiger_claw",
+     "kind": "tiger",
+     "name": "wuxia_tiger_claw"
+    },
+    {
+     "duration": 1.3,
+     "id": "wuxia_whip_kick",
+     "kind": "whip",
+     "name": "wuxia_whip_kick"
+    },
+    {
+     "duration": 4.0,
+     "id": "wuxia_meditation",
+     "kind": "meditate",
+     "name": "wuxia_meditation"
+    },
+    {
+     "duration": 2.0,
+     "id": "wuxia_salute",
+     "kind": "salute",
+     "name": "wuxia_salute"
+    }
+   ],
+   "id": "wuxia-12",
+   "name": "Wuxia 12 Animation Pack",
+   "sourceSkeleton": "Procedural — no source skeleton (clone-original pack; clips generated locally, not from a source FBX)",
+   "sourceSkeletonJoints": 0
   }
  ],
  "version": 1

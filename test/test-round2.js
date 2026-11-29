@@ -262,7 +262,7 @@ check('animation: upload retarget GLB button', animHtml.includes('btn-upload-ret
 check('animation: workflow dialog present', animHtml.includes('workflow-dialog') && animHtml.includes('Đang xử lý'));
 const packs = JSON.parse(fs.readFileSync(path.join(ROOT, 'data/packs.json'), 'utf8'));
 const clipCount = (packs.packs || packs).reduce((a, p) => a + (p.clips || p.animations || []).length, 0);
-check('animation: 45 clips in 2 packs', clipCount === 45, `${clipCount} clips`);
+check('animation: 81 clips in 5 packs', clipCount === 81, `${clipCount} clips`);
 const s = freshState();
 computeSteps(s);
 check('animation state: fresh -> Character active', s.stepStates.character === 'active' && nextStepLabel(s) === 'character');

@@ -1,0 +1,371 @@
+{
+  "generatedAt": "2026-11-29T13:39:58.232Z",
+  "note": "Three clone-original 12-clip packs (basic-states-12, combat-12, wuxia-12). All clips PROCEDURAL (sine-based, generated locally) — no source FBX; sourceSkeletonJoints is 0 for these packs. Retarget smoke ran generate + retarget on the real nhanvat2_NeckFix.glb (read-only): Standard 64 rig, mapping 23/23.",
+  "packs": [
+    {
+      "id": "attack-melee",
+      "name": "Attack Melee Animation Pack",
+      "category": "Misc",
+      "clips": 5,
+      "sourceSkeletonJoints": 161
+    },
+    {
+      "id": "motifect-daily",
+      "name": "Motifect Daily Life Motion Pack",
+      "category": "Misc",
+      "clips": 40,
+      "sourceSkeletonJoints": 76
+    },
+    {
+      "id": "basic-states-12",
+      "name": "Basic States 12 Animation Pack",
+      "category": "Basic",
+      "clips": 12,
+      "sourceSkeletonJoints": 0
+    },
+    {
+      "id": "combat-12",
+      "name": "Combat 12 Animation Pack",
+      "category": "Combat",
+      "clips": 12,
+      "sourceSkeletonJoints": 0
+    },
+    {
+      "id": "wuxia-12",
+      "name": "Wuxia 12 Animation Pack",
+      "category": "Wuxia",
+      "clips": 12,
+      "sourceSkeletonJoints": 0
+    }
+  ],
+  "totalClips": 81,
+  "kinds": 44,
+  "procedural": {
+    "clips": 36,
+    "worstSeam": 0,
+    "minFrames": 22,
+    "nonFinite": [],
+    "perClip": {
+      "basic_idle": {
+        "kind": "idle",
+        "duration": 2,
+        "frames": 48,
+        "tracks": 4,
+        "seam": 0,
+        "procedural": true
+      },
+      "basic_walk": {
+        "kind": "walk",
+        "duration": 1.2,
+        "frames": 29,
+        "tracks": 5,
+        "seam": 0,
+        "procedural": true
+      },
+      "basic_run": {
+        "kind": "run",
+        "duration": 0.9,
+        "frames": 22,
+        "tracks": 6,
+        "seam": 0,
+        "procedural": true
+      },
+      "basic_jump": {
+        "kind": "jump",
+        "duration": 1.2,
+        "frames": 29,
+        "tracks": 3,
+        "seam": 0,
+        "procedural": true
+      },
+      "basic_wave": {
+        "kind": "wave",
+        "duration": 2,
+        "frames": 48,
+        "tracks": 2,
+        "seam": 0,
+        "procedural": true
+      },
+      "basic_bow": {
+        "kind": "bow",
+        "duration": 2.5,
+        "frames": 60,
+        "tracks": 2,
+        "seam": 0,
+        "procedural": true
+      },
+      "basic_attack": {
+        "kind": "attack",
+        "duration": 1.4,
+        "frames": 34,
+        "tracks": 3,
+        "seam": 0,
+        "procedural": true
+      },
+      "basic_slash": {
+        "kind": "slash",
+        "duration": 1.3,
+        "frames": 31,
+        "tracks": 3,
+        "seam": 0,
+        "procedural": true
+      },
+      "basic_thrust": {
+        "kind": "thrust",
+        "duration": 1.2,
+        "frames": 29,
+        "tracks": 4,
+        "seam": 0,
+        "procedural": true
+      },
+      "basic_jab": {
+        "kind": "jab",
+        "duration": 0.9,
+        "frames": 22,
+        "tracks": 3,
+        "seam": 0,
+        "procedural": true
+      },
+      "basic_cross": {
+        "kind": "cross",
+        "duration": 1.1,
+        "frames": 26,
+        "tracks": 4,
+        "seam": 0,
+        "procedural": true
+      },
+      "basic_combo": {
+        "kind": "combo",
+        "duration": 2.4,
+        "frames": 58,
+        "tracks": 4,
+        "seam": 0,
+        "procedural": true
+      },
+      "combat_block": {
+        "kind": "block",
+        "duration": 1.5,
+        "frames": 36,
+        "tracks": 4,
+        "seam": 0,
+        "procedural": true
+      },
+      "combat_parry": {
+        "kind": "parry",
+        "duration": 1.2,
+        "frames": 29,
+        "tracks": 4,
+        "seam": 0,
+        "procedural": true
+      },
+      "combat_dodge_roll": {
+        "kind": "dodge",
+        "duration": 1.6,
+        "frames": 38,
+        "tracks": 5,
+        "seam": 0,
+        "procedural": true
+      },
+      "combat_kick": {
+        "kind": "kick",
+        "duration": 1.3,
+        "frames": 31,
+        "tracks": 4,
+        "seam": 0,
+        "procedural": true
+      },
+      "combat_uppercut": {
+        "kind": "uppercut",
+        "duration": 1.2,
+        "frames": 29,
+        "tracks": 4,
+        "seam": 0,
+        "procedural": true
+      },
+      "combat_hook": {
+        "kind": "hook",
+        "duration": 1.1,
+        "frames": 26,
+        "tracks": 4,
+        "seam": 0,
+        "procedural": true
+      },
+      "combat_spin_attack": {
+        "kind": "spin",
+        "duration": 1.8,
+        "frames": 43,
+        "tracks": 4,
+        "seam": 0,
+        "procedural": true
+      },
+      "combat_power_slam": {
+        "kind": "slam",
+        "duration": 1.7,
+        "frames": 41,
+        "tracks": 4,
+        "seam": 0,
+        "procedural": true
+      },
+      "combat_lunge_thrust": {
+        "kind": "lunge",
+        "duration": 1.4,
+        "frames": 34,
+        "tracks": 5,
+        "seam": 0,
+        "procedural": true
+      },
+      "combat_double_slash": {
+        "kind": "slash",
+        "duration": 1.9,
+        "frames": 46,
+        "tracks": 3,
+        "seam": 0,
+        "procedural": true
+      },
+      "combat_counter": {
+        "kind": "counter",
+        "duration": 1.5,
+        "frames": 36,
+        "tracks": 4,
+        "seam": 0,
+        "procedural": true
+      },
+      "combat_finisher": {
+        "kind": "finisher",
+        "duration": 2.2,
+        "frames": 53,
+        "tracks": 5,
+        "seam": 0,
+        "procedural": true
+      },
+      "wuxia_staff_spin": {
+        "kind": "staff-spin",
+        "duration": 2,
+        "frames": 48,
+        "tracks": 4,
+        "seam": 0,
+        "procedural": true
+      },
+      "wuxia_staff_sweep": {
+        "kind": "staff-sweep",
+        "duration": 1.8,
+        "frames": 43,
+        "tracks": 6,
+        "seam": 0,
+        "procedural": true
+      },
+      "wuxia_sword_draw": {
+        "kind": "sword-draw",
+        "duration": 1.6,
+        "frames": 38,
+        "tracks": 5,
+        "seam": 0,
+        "procedural": true
+      },
+      "wuxia_flying_kick": {
+        "kind": "flying-kick",
+        "duration": 1.5,
+        "frames": 36,
+        "tracks": 5,
+        "seam": 0,
+        "procedural": true
+      },
+      "wuxia_palm_strike": {
+        "kind": "palm",
+        "duration": 1.3,
+        "frames": 31,
+        "tracks": 4,
+        "seam": 0,
+        "procedural": true
+      },
+      "wuxia_qigong_stance": {
+        "kind": "qigong",
+        "duration": 3,
+        "frames": 72,
+        "tracks": 5,
+        "seam": 0,
+        "procedural": true
+      },
+      "wuxia_drunken_step": {
+        "kind": "drunken",
+        "duration": 2.4,
+        "frames": 58,
+        "tracks": 6,
+        "seam": 0,
+        "procedural": true
+      },
+      "wuxia_crane_stance": {
+        "kind": "crane",
+        "duration": 3,
+        "frames": 72,
+        "tracks": 5,
+        "seam": 0,
+        "procedural": true
+      },
+      "wuxia_tiger_claw": {
+        "kind": "tiger",
+        "duration": 1.4,
+        "frames": 34,
+        "tracks": 5,
+        "seam": 0,
+        "procedural": true
+      },
+      "wuxia_whip_kick": {
+        "kind": "whip",
+        "duration": 1.3,
+        "frames": 31,
+        "tracks": 4,
+        "seam": 0,
+        "procedural": true
+      },
+      "wuxia_meditation": {
+        "kind": "meditate",
+        "duration": 4,
+        "frames": 96,
+        "tracks": 5,
+        "seam": 0,
+        "procedural": true
+      },
+      "wuxia_salute": {
+        "kind": "salute",
+        "duration": 2,
+        "frames": 48,
+        "tracks": 4,
+        "seam": 0,
+        "procedural": true
+      }
+    }
+  },
+  "retargetSmoke": {
+    "file": "nhanvat2_NeckFix.glb",
+    "height": 1,
+    "neckUsable": true,
+    "rigJoints": 64,
+    "mapping": "23/23 roles mapped (100%)",
+    "coverage": 1,
+    "packs": {
+      "basic-states-12": {
+        "byStatus": {
+          "Ready": 11,
+          "REVIEW": 1
+        },
+        "applied": 12,
+        "blocked": 0
+      },
+      "combat-12": {
+        "byStatus": {
+          "Ready": 12
+        },
+        "applied": 12,
+        "blocked": 0
+      },
+      "wuxia-12": {
+        "byStatus": {
+          "Ready": 12
+        },
+        "applied": 12,
+        "blocked": 0
+      }
+    }
+  }
+}

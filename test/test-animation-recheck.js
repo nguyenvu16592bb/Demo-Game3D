@@ -98,9 +98,9 @@ check('inspector: TỔNG QUAN empty text via t() in app.js + i18n.js (M5)',
   appJs.includes("t(lang(), 'inspectorOverview')") && appJs.includes("t(lang(), 'inspectorEmpty')") &&
   I18N.vi.inspectorOverview === 'TỔNG QUAN' && I18N.en.inspectorOverview === 'OVERVIEW');
 
-// ---- Packs intact (45 clips) ----
-check('packs: 2 packs', PACKS.length === 2);
-check('packs: total 45 clips (5+40)', TOTAL_CLIPS === 45);
+// ---- Packs intact (81 clips) ----
+check('packs: 5 packs', PACKS.length === 5);
+check('packs: total 81 clips (5+40+12+12+12)', TOTAL_CLIPS === 81);
 const melee = PACKS.find((p) => p.id === 'attack-melee');
 const motif = PACKS.find((p) => p.id === 'motifect-daily');
 check('packs: Attack Melee 5 clips / 161 joints', melee.clips.length === 5 && melee.sourceSkeletonJoints === 161);

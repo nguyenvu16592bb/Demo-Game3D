@@ -2,7 +2,7 @@
 import { freshState, computeSteps, resetForNewCharacter, nextStepLabel, STEPS } from './state.js';
 import { PROFILES, generateRig, skinWeights, checkNeckHeadGeometry, parentOf } from './rig.js';
 import { ROLES, autoMap, applyManualFix } from './mapping.js';
-import { PACKS, getPack, getClip, searchClips, generateProceduralClip, clipSeamError } from './packs.js';
+import { PACKS, getPack, getClip, searchClips, generateProceduralClip, clipSeamError, packJointsLabel } from './packs.js';
 import { generateRetarget, applySelected, exportableClips, mergeRetargetResults, batchRetargetSummary } from './retarget.js';
 import { scoreTestRig } from './testrig.js';
 import { measureTestRig } from './testrig-measure.js';
@@ -26,6 +26,7 @@ const $ = (id) => document.getElementById(id);
 const state = freshState();
 let viewer = null;
 let characterObj = null;      // THREE object
+let lastOverlayJoints = null; // generated-rig joints the overlay was built from (rebuild only on change)
 let procClips = new Map();    // clipId -> procedural clip
 let reviewConfirmed = false;
 
@@ -99,7 +100,7 @@ function renderPacks() {
     if (q && !p.name.toLowerCase().includes(q)) continue;
     const b = document.createElement('button');
     b.className = 'pack' + (state.selectedPackId === p.id ? ' active' : '');
-    b.innerHTML = `<b>${p.name}</b><span>${p.animations} animations · ${p.sourceSkeletonJoints} joints · ${p.category}</span>`;
+    b.innerHTML = `<b>${p.name}</b><span>${p.animations} animations · ${packJointsLabel(p)} · ${p.category}</span>`;
     b.onclick = () => { state.selectedPackId = p.id; renderPacks(); renderClips(); };
     list.appendChild(b);
   }
@@ -113,7 +114,7 @@ function renderClips() {
   cards.innerHTML = '';
   renderMocapLibrary();
   if (!pack) return;
-  $('pack-title').textContent = `${pack.name} — Skeleton · ${pack.sourceSkeletonJoints} joints`;
+  $('pack-title').textContent = `${pack.name} — ${pack.sourceSkeletonJoints ? 'Skeleton · ' : ''}${packJointsLabel(pack)}`;
   for (const c of searchClips(pack.id, q)) {
     const sel = state.selectedClipIds.has(c.id);
     const res = state.retargetResults.find((r) => r.clipId === c.id);
@@ -1132,6 +1133,7 @@ function renderInspector() {
   r.innerHTML = `
     <h3>${t(lang(), 'rigTargetHeading', { n: bones.length })}</h3>
     ${state.generatedRig ? `<p>Generated rig: <b>${state.generatedRig.label}</b> — ${state.generatedRig.jointCount} joints (height-ratio placement, nearest-bone skin).</p>` : ''}
+    ${state.generatedRig ? `<p class="muted">${t(lang(), 'rigOverlayStaticNote')}</p>` : ''}
     ${bones.length === 0 ? `<p>${t(lang(), 'noSkeleton')}</p>` : `<ul class="bones">${shown.map((b) => `<li>${b}</li>`).join('')}</ul>`}
     <h4>Mapping — ${state.mapping ? state.mapping.summary : t(lang(), 'mappingNone')}</h4>
     <div id="mapping-list"></div>
@@ -1377,6 +1379,7 @@ function onGenerateRig() {
     state.mapping = autoMap(state.character.bones);
     state.mappingComplete = state.mapping.ready;
     toast(t(lang(), 'generatedRigToast', { label: rig.label, n: rig.jointCount, dev: skin.maxDev.toFixed(4), u: skin.unweighted }));
+    state.rigOverlayOn = true; // the new rig shows itself in the viewport right away
   }
   renderAll();
 }
@@ -1532,6 +1535,8 @@ function onRigAI() {
         applyRigToViewer(res.joints, res.skinJoints, res.skinWeights);
         state.rigUsable = true;
         state.rigStatus = 'RIGGED_NEEDS_MAPPING';
+        state.rigOverlayOn = true; // the refit bones show right away (SkeletonHelper)
+        viewer.setSkeletonVisible(true);
         state.character = { ...state.character, bones: res.joints.map((j) => j.name), jointCount: res.joints.length };
         state.mapping = autoMap(state.character.bones);
         state.mappingComplete = state.mapping.ready;
@@ -1541,6 +1546,7 @@ function onRigAI() {
         state.generatedRig = { profile: profileId, label: `Rig AI — ${PROFILES[profileId].label}`, jointCount: res.joints.length, height: input.height, joints: res.joints };
         state.rigAISkin = { skinJoints: res.skinJoints, skinWeights: res.skinWeights };
         state.rigProfile = profileId;
+        state.rigOverlayOn = true; // the new rig shows itself in the viewport right away
         const neck = state.neckCheck || checkNeckHeadGeometry(state.character.positions, state.character.height);
         state.neckCheck = neck;
         state.rigUsable = true;
@@ -1891,11 +1897,35 @@ function onExportManifest() {
   downloadJson(state.exportManifest, 'export-manifest.json');
 }
 
-function renderAll() { renderStatus(); renderSteps(); renderPacks(); renderClips(); renderInspector(); renderRetarget(); syncAcceptRigButton(); syncAutogenButtons(); syncNeckAutofixButton(); }
+// ---------- generated-rig viewport overlay ----------
+// The "Bộ xương" button shows BOTH skeleton displays, following one flag
+// (state.rigOverlayOn): the overlay for a generated rig (no THREE bones in
+// the scene) and SkeletonHelper for an imported rig. Called from renderAll
+// so every rig change (generate / Rig AI / Auto Gen / restore / new import)
+// refreshes it; the overlay itself rebuilds only when the joints changed.
+function syncRigOverlay() {
+  if (!viewer) return;
+  const joints = state.generatedRig ? state.generatedRig.joints : null;
+  if (!joints) {
+    viewer.clearRigOverlay();
+    lastOverlayJoints = null;
+  } else {
+    if (joints !== lastOverlayJoints) {
+      viewer.setRigOverlay(joints, state.character ? state.character.height : 1);
+      lastOverlayJoints = joints;
+    }
+    viewer.setRigOverlayVisible(state.rigOverlayOn);
+  }
+  const btn = $('tb-skeleton');
+  if (btn) btn.classList.toggle('on', !!state.rigOverlayOn);
+}
+
+function renderAll() { renderStatus(); renderSteps(); renderPacks(); renderClips(); renderInspector(); renderRetarget(); syncAcceptRigButton(); syncAutogenButtons(); syncNeckAutofixButton(); syncRigOverlay(); }
 
 // ---------- init ----------
 function init() {
   viewer = new Viewer($('viewport'));
+  window.__demo3dViewer = viewer; // debug/test hook (browser tests read the overlay state)
   $('file-input').addEventListener('change', (e) => { const f = e.target.files[0]; if (f) onImportFile(f); });
   $('btn-import').onclick = () => $('file-input').click();
   $('btn-import-target').onclick = () => $('file-input').click();
@@ -1978,7 +2008,13 @@ function init() {
   $('tb-fit').onclick = () => viewer.fitModel();
   $('tb-grid').onclick = (e) => { const v = !viewer.grid.visible; viewer.setGrid(v); e.target.classList.toggle('on', v); };
   $('tb-axes').onclick = (e) => { const v = !viewer.axes.visible; viewer.setAxes(v); e.target.classList.toggle('on', v); };
-  $('tb-skeleton').onclick = (e) => { const on = !e.target.classList.contains('on'); viewer.setSkeletonVisible(on); e.target.classList.toggle('on', on); };
+  $('tb-skeleton').onclick = (e) => {
+    const on = !e.target.classList.contains('on');
+    state.rigOverlayOn = on;
+    viewer.setSkeletonVisible(on); // imported rigs: real THREE bones
+    viewer.setRigOverlayVisible(on); // generated rigs: overlay dots + segments
+    e.target.classList.toggle('on', on);
+  };
   $('tb-display').onclick = (e) => {
     const next = viewer.displayMode === 'material' ? 'wireframe' : 'material';
     viewer.setDisplayMode(next); e.target.textContent = `Display: ${next}`;

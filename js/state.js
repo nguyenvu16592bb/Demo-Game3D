@@ -18,6 +18,7 @@ export function freshState() {
     rigStatus: 'NOT_LOADED', // NOT_LOADED | RIGGED_NEEDS_MAPPING | RIG_COMPLETE | NOT_USABLE
     rigProfile: null, // 'basic35' | 'standard64' | 'advanced133'
     generatedRig: null,
+    rigOverlayOn: false, // "Bộ xương" button state: overlay (generated rig) + SkeletonHelper (imported rig) both follow this flag
     mapping: null, // {role: boneName|null, coverage, warnings[]}
     mappingComplete: false,
     packs: [],
@@ -90,6 +91,7 @@ export function resetForNewCharacter(state) {
   state.rigStatus = 'NOT_LOADED';
   state.rigProfile = null;
   state.generatedRig = null;
+  state.rigOverlayOn = false;
   state.mapping = null;
   state.mappingComplete = false;
   state.selectedClipIds = new Set();

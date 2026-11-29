@@ -1,6 +1,7 @@
 // viewer.js — Three.js viewport (browser only). Touch-friendly OrbitControls.
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+import { buildRigOverlayData, OVERLAY_COLORS, jointRadius, boneRadius } from './rig-overlay.js';
 
 export class Viewer {
   constructor(container) {
@@ -26,6 +27,12 @@ export class Viewer {
     this.scene.add(dir);
     this.model = null;
     this.skeletonHelper = null;
+    // Generated-rig overlay (js/rig-overlay.js data): one dot per joint +
+    // one segment per parent -> child pair. A generated rig has no THREE
+    // bones, so SkeletonHelper cannot show it — this is what the
+    // "Bộ xương" button shows for generated rigs.
+    this.rigOverlay = null;
+    this.rigOverlayKey = null;
     this.displayMode = 'material';
     this.clock = new THREE.Clock();
     this.onTick = null; // hook: called every frame for AnimationMixer updates
@@ -42,6 +49,7 @@ export class Viewer {
   }
   setObject(obj) {
     if (this.model) { this.scene.remove(this.model); this.setSkeletonVisible(false); }
+    this.clearRigOverlay();
     this.model = obj;
     this.scene.add(obj);
     this.fitModel();
@@ -70,6 +78,78 @@ export class Viewer {
       this.skeletonHelper.visible = true;
       this.scene.add(this.skeletonHelper);
     }
+  }
+  // Generated-rig overlay: joints are dots (orange, root yellow + bigger)
+  // and parent -> child segments are cyan cylinders. Unlit + depthTest off
+  // so the rig reads through the mesh (X-ray style, like Blender "In
+  // Front") — most generated joints sit inside the mesh and would otherwise
+  // be invisible. Rebuilds only when the joint list actually changed
+  // (same reference/positions -> no-op); visibility is separate.
+  setRigOverlay(joints, height = 1) {
+    if (!joints || !joints.length) { this.clearRigOverlay(); return; }
+    const key = joints.length + ':' + joints.map((j) => j.position.join(',')).join(';');
+    if (this.rigOverlay && this.rigOverlayKey === key) return;
+    this.clearRigOverlay();
+    const data = buildRigOverlayData(joints);
+    const group = new THREE.Group();
+    group.name = 'RigOverlay';
+    group.renderOrder = 999;
+    const jr = jointRadius(height), br = boneRadius(height);
+    // Joints: one InstancedMesh of spheres (1 draw call for 35-133 joints).
+    const sphere = new THREE.SphereGeometry(1, 12, 8);
+    const jmat = new THREE.MeshBasicMaterial({ depthTest: false });
+    const inst = new THREE.InstancedMesh(sphere, jmat, data.points.length);
+    inst.frustumCulled = false;
+    inst.renderOrder = 999;
+    const m = new THREE.Matrix4(), q = new THREE.Quaternion();
+    const s = new THREE.Vector3(), p = new THREE.Vector3(), col = new THREE.Color();
+    data.points.forEach((pt, i) => {
+      p.set(pt.position[0], pt.position[1], pt.position[2]);
+      const r = pt.isRoot ? jr * 1.8 : jr;
+      m.compose(p, q, s.set(r, r, r));
+      inst.setMatrixAt(i, m);
+      inst.setColorAt(i, col.setHex(pt.isRoot ? OVERLAY_COLORS.root : OVERLAY_COLORS.joint));
+    });
+    inst.instanceMatrix.needsUpdate = true;
+    if (inst.instanceColor) inst.instanceColor.needsUpdate = true;
+    group.add(inst);
+    // Bones: one InstancedMesh of unit cylinders, oriented per segment.
+    if (data.segments.length) {
+      const cyl = new THREE.CylinderGeometry(1, 1, 1, 6, 1, true);
+      const bmat = new THREE.MeshBasicMaterial({ color: OVERLAY_COLORS.bone, depthTest: false });
+      const bins = new THREE.InstancedMesh(cyl, bmat, data.segments.length);
+      bins.frustumCulled = false;
+      bins.renderOrder = 999;
+      const up = new THREE.Vector3(0, 1, 0);
+      const a = new THREE.Vector3(), b = new THREE.Vector3();
+      const dir = new THREE.Vector3(), mid = new THREE.Vector3();
+      data.segments.forEach((sg, i) => {
+        a.set(sg.a[0], sg.a[1], sg.a[2]);
+        b.set(sg.b[0], sg.b[1], sg.b[2]);
+        dir.subVectors(b, a);
+        const len = Math.max(dir.length(), 1e-6);
+        mid.addVectors(a, b).multiplyScalar(0.5);
+        q.setFromUnitVectors(up, dir.normalize());
+        m.compose(mid, q, s.set(br, len, br));
+        bins.setMatrixAt(i, m);
+      });
+      bins.instanceMatrix.needsUpdate = true;
+      group.add(bins);
+    }
+    this.rigOverlay = group;
+    this.rigOverlayKey = key;
+    this.scene.add(group);
+  }
+  setRigOverlayVisible(v) { if (this.rigOverlay) this.rigOverlay.visible = !!v; }
+  clearRigOverlay() {
+    if (!this.rigOverlay) return;
+    this.scene.remove(this.rigOverlay);
+    this.rigOverlay.traverse((o) => {
+      if (o.geometry) o.geometry.dispose();
+      if (o.material) o.material.dispose();
+    });
+    this.rigOverlay = null;
+    this.rigOverlayKey = null;
   }
   setDisplayMode(mode) {
     this.displayMode = mode;
