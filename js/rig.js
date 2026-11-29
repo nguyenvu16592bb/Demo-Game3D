@@ -91,7 +91,12 @@ const PARENTS = {
   Spine03: 'Spine02', Spine04: 'Spine03', Spine05: 'Spine04', Neck03: 'Neck02',
   IKHandRoot: 'Root', IKFootRoot: 'Root', Interaction: 'Root',
 };
-function parentOf(name) {
+function parentOf(name, profileId) {
+  // Head's parent depends on the profile: standard64/advanced133 have a
+  // Neck01/Neck02 chain (no plain Neck), basic35 has only Neck.
+  // H3: the old unconditional 'Neck' dangled on standard64/advanced133.
+  if (name === 'Head' && profileId && PROFILES[profileId]
+      && PROFILES[profileId].bones.includes('Neck02')) return 'Neck02';
   if (name in PARENTS) return PARENTS[name];
   if (/^(Left|Right)Hand(Thumb|Index|Middle|Ring|Pinky)/.test(name)) {
     return name.startsWith('Left') ? 'LeftHand' : 'RightHand';
@@ -103,6 +108,9 @@ function parentOf(name) {
     if (finger[2] === '01') return hand;
     return `${finger[1]}0${parseInt(finger[2]) - 1}_${finger[3]}`;
   }
+  // H3: ToeTip must be checked BEFORE the generic /Tip/ rule below — the
+  // generic rule turned ToeTip_L into Toe03_L, which does not exist.
+  if (/^ToeTip_[LR]$/.test(name)) return name.replace('ToeTip', 'Toe');
   if (/Tip_[LR]$/.test(name)) return name.replace('Tip', '03');
   if (/Twist02/.test(name)) return name.replace('Twist02', 'Twist');
   if (/^(Jaw|Eye|Brow|Cheek|MouthCorner|Tongue|Eyelid)/.test(name)) return 'Head';
@@ -115,7 +123,6 @@ function parentOf(name) {
   if (/^IKHand_[LR]$/.test(name)) return name.replace('IKHand', 'Hand');
   if (/^Heel_[LR]$/.test(name)) return name.replace('Heel', 'Foot');
   if (/^Ankle_[LR]$/.test(name)) return name.replace('Ankle', 'Calf');
-  if (/^ToeTip_[LR]$/.test(name)) return name.replace('ToeTip', 'Toe');
   return null;
 }
 export { parentOf };
@@ -137,20 +144,138 @@ const CORE_PLACEMENT = [
   ['LeftUpLeg', 'Hips', 0.50, 0.06], ['RightUpLeg', 'Hips', 0.50, -0.06],
   ['LeftLeg', 'LeftUpLeg', 0.28, 0.07], ['RightLeg', 'RightUpLeg', 0.28, -0.07],
   ['LeftFoot', 'LeftLeg', 0.06, 0.07], ['RightFoot', 'RightLeg', 0.06, -0.07],
-  ['LeftToeBase', 'LeftFoot', 0.03, 0.07], ['RightToeBase', 'RightFoot', 0.03, -0.07],
+  // Toe points forward (+z) and slightly down from the ankle, not straight
+  // below the foot (H3: the old [±0.07, 0.03, 0] put the toe segment vertical).
+  ['LeftToeBase', 'LeftFoot', 0.02, 0.07, 0.09], ['RightToeBase', 'RightFoot', 0.02, -0.07, 0.09],
 ];
+
+// Explicit placement (fractions of H) for joints the core chain does not
+// place. H3: the old fallback put every unplaced joint at [0, 0.52H, 0]
+// (12 joints on standard64, 37 on advanced133), all twists at
+// [±0.18H, 0.70H, 0] and all fingers at [±0.22H, 0.47H, 0], giving
+// zero-length bone segments and wrong nearest-bone skinning. Every joint
+// below now has its own anatomically plausible position, scaled by H
+// (nothing hardcoded to one character). x: + = character's left, z: + = forward.
+
+// Joints with one fixed position (no side).
+const EXPLICIT = {
+  // Spine/neck split (was: Chest = UpperChest = Spine2 @0.74H,
+  // Neck01 = Neck02 = Neck @0.80H).
+  Chest: [0, 0.72, 0], UpperChest: [0, 0.76, 0],
+  Neck01: [0, 0.80, 0], Neck02: [0, 0.84, 0], Neck03: [0, 0.87, 0],
+  Spine03: [0, 0.69, 0], Spine04: [0, 0.70, 0], Spine05: [0, 0.71, 0],
+  // Near Pelvis (0.52H) but not on it, so Pelvis->CenterOfMass has length.
+  CenterOfMass: [0, 0.53, 0.01],
+  IKHandRoot: [0, 0.49, 0], IKFootRoot: [0, 0.03, 0.02],
+  Interaction: [0, 0.52, 0.05],
+  Jaw: [0, 0.855, 0.02], Tongue: [0, 0.862, 0.04],
+};
+
+// Joints with a mirrored per-side position: base name -> [x, y, z] fractions,
+// x signed + for _L, - for _R.
+const SIDE_EXPLICIT = {
+  // Foot chain, split along the foot (was: all at [0, 0.52H, 0]).
+  // Ankle 0.06H -> heel back / ball forward, down to ~0.01H at the toe tip.
+  Talus: [0.07, 0.055, 0.01], Calcaneus: [0.07, 0.04, -0.03],
+  MidFoot: [0.07, 0.035, 0.03], Ball: [0.07, 0.02, 0.06],
+  ToeTip: [0.07, 0.01, 0.13], Heel: [0.07, 0.03, -0.045],
+  Ankle: [0.07, 0.065, 0.01], IKFoot: [0.07, 0.03, 0.04],
+  Palm: [0.22, 0.485, 0.01], Wrist: [0.215, 0.505, 0],
+  // Pole joints sit on their limb joint but offset, so the segment has length.
+  Elbow: [0.195, 0.635, 0.01], Knee: [0.07, 0.285, 0.01],
+  Weapon: [0.23, 0.465, 0.03], IKHand: [0.22, 0.49, 0.03],
+  // Face (was: all at [±0.03H, 0.88H, 0.02H], Jaw included).
+  Eye: [0.03, 0.90, 0.04], Brow: [0.03, 0.925, 0.035],
+  Cheek: [0.045, 0.875, 0.03], MouthCorner: [0.02, 0.855, 0.035],
+  EyelidUpper: [0.03, 0.908, 0.045], EyelidLower: [0.03, 0.892, 0.045],
+};
+
+// Fingers hang down from the hand (0.49H); each finger has its own x offset
+// across the hand and each segment steps down, so no two finger joints share
+// a point (was: all 10/20 per hand at [±0.22H, 0.47H, 0]).
+const FINGERS = {
+  Thumb:  { dx: 0.025, y0: 0.475, step: 0.012, z: 0.015, drift: 0.005 },
+  Index:  { dx: 0.010, y0: 0.470, step: 0.015, z: 0.005, drift: 0 },
+  Middle: { dx: 0,     y0: 0.470, step: 0.016, z: 0.005, drift: 0 },
+  Ring:   { dx: -0.010, y0: 0.470, step: 0.015, z: 0.005, drift: 0 },
+  Pinky:  { dx: -0.020, y0: 0.470, step: 0.012, z: 0.005, drift: 0 },
+};
+
+// Limb anchors (fractions of H) for twist interpolation.
+const LIMB_ANCHOR = {
+  UpperArm: (s) => [0.16 * s, 0.76, 0], ForeArm: (s) => [0.20 * s, 0.63, 0],
+  Hand: (s) => [0.22 * s, 0.49, 0], Thigh: (s) => [0.06 * s, 0.50, 0],
+  Calf: (s) => [0.07 * s, 0.28, 0], Foot: (s) => [0.07 * s, 0.06, 0],
+  Clavicle: (s) => [0.11 * s, 0.78, 0],
+};
+
+function placedPos(name, height) {
+  if (EXPLICIT[name]) {
+    const [x, y, z] = EXPLICIT[name];
+    return [x * height, y * height, z * height];
+  }
+  // basic35 face names carry no _L/_R suffix (Jaw is in EXPLICIT above).
+  if (name === 'LeftEye' || name === 'RightEye') {
+    const s = name === 'LeftEye' ? 1 : -1;
+    return [0.03 * s * height, 0.90 * height, 0.04 * height];
+  }
+  const side = name.match(/^([A-Za-z]+)_(L|R)$/);
+  if (side && SIDE_EXPLICIT[side[1]]) {
+    const s = side[2] === 'R' ? -1 : 1;
+    const [x, y, z] = SIDE_EXPLICIT[side[1]];
+    return [x * s * height, y * height, z * height];
+  }
+  // Fingers: Thumb01_L / Index02_R / ThumbTip_L / LeftHandIndex1.
+  let m = name.match(/^(Thumb|Index|Middle|Ring|Pinky)(01|02|03)_(L|R)$/);
+  let finger, seg, s;
+  if (m) { [, finger, seg, s] = m; seg = parseInt(seg, 10); }
+  else if ((m = name.match(/^(Thumb|Index|Middle|Ring|Pinky)Tip_(L|R)$/))) {
+    [, finger, s] = m; seg = 4;
+  } else if ((m = name.match(/^(Left|Right)Hand(Thumb|Index|Middle|Ring|Pinky)1$/))) {
+    [, s, finger] = m; s = s === 'Left' ? 'L' : 'R'; seg = 1;
+  }
+  if (finger) {
+    const sign = s === 'R' ? -1 : 1;
+    const f = FINGERS[finger];
+    return [
+      (0.22 * sign + (f.dx + f.drift * (seg - 1)) * sign) * height,
+      (f.y0 - f.step * (seg - 1)) * height,
+      (f.z + 0.002 * (seg - 1)) * height,
+    ];
+  }
+  // Twists sit along their limb: 25% / 75% of the segment
+  // (was: every twist at [±0.18H, 0.70H, 0]).
+  m = name.match(/^(UpperArm|ForeArm|Thigh|Calf)Twist(02)?_(L|R)$/);
+  if (m) {
+    const [, limb, two, lr] = m;
+    const sign = lr === 'R' ? -1 : 1;
+    const t = two ? 0.75 : 0.25;
+    const ends = { UpperArm: ['UpperArm', 'ForeArm'], ForeArm: ['ForeArm', 'Hand'],
+      Thigh: ['Thigh', 'Calf'], Calf: ['Calf', 'Foot'] }[limb];
+    const a = LIMB_ANCHOR[ends[0]](sign), b = LIMB_ANCHOR[ends[1]](sign);
+    return [0, 1, 2].map((i) => (a[i] + (b[i] - a[i]) * t) * height);
+  }
+  m = name.match(/^ShoulderTwist_(L|R)$/);
+  if (m) {
+    const sign = m[1] === 'R' ? -1 : 1;
+    const a = LIMB_ANCHOR.Clavicle(sign), b = LIMB_ANCHOR.UpperArm(sign);
+    return [0, 1, 2].map((i) => (a[i] + (b[i] - a[i]) * 0.5) * height);
+  }
+  return null;
+}
 
 export function generateRig(profileId, height = 1.0) {
   const profile = PROFILES[profileId];
   if (!profile) throw new Error('Unknown rig profile: ' + profileId);
   const pos = {};
-  for (const [bone, , yF, xF] of CORE_PLACEMENT) {
-    pos[bone] = [xF * height, yF * height, 0];
+  for (const [bone, , yF, xF, zF] of CORE_PLACEMENT) {
+    pos[bone] = [xF * height, yF * height, (zF || 0) * height];
   }
   // Map Standard/Advanced names onto the core chain positions.
+  // Chest/UpperChest/Neck01/Neck02 are NOT aliased here — placedPos() gives
+  // them their own heights (H3); aliasing them onto Spine2/Neck collapsed them.
   const alias = {
     Root: 'Hips', Pelvis: 'Hips', Spine01: 'Spine', Spine02: 'Spine1',
-    Chest: 'Spine2', UpperChest: 'Spine2', Neck01: 'Neck', Neck02: 'Neck',
     Clavicle_L: 'LeftShoulder', Clavicle_R: 'RightShoulder',
     UpperArm_L: 'LeftArm', UpperArm_R: 'RightArm',
     ForeArm_L: 'LeftForeArm', ForeArm_R: 'RightForeArm',
@@ -162,16 +287,19 @@ export function generateRig(profileId, height = 1.0) {
   };
   const joints = profile.bones.map((name) => {
     let p = pos[name];
+    if (!p) p = placedPos(name, height); // explicit/computed position (H3)
     if (!p && alias[name]) p = pos[alias[name]];
     if (!p) {
-      // Fingers/toes/twist/face: inherit nearest core parent position.
+      // Safety net for future bones only — no current profile bone may land
+      // here (the test asserts no coincident joints). Keep the old behaviour
+      // (nearest core parent position) rather than crashing.
       const base = name.includes('_R') || name.startsWith('Right') ? -1 : 1;
       if (/Thumb|Index|Middle|Ring|Pinky/.test(name)) p = [0.22 * base * height, 0.47 * height, 0];
       else if (/Twist/.test(name)) p = [0.18 * base * height, 0.70 * height, 0];
       else if (/Eye|Brow|Cheek|Jaw|Mouth|Tongue|Eyelid/.test(name)) p = [0.03 * base * height, 0.88 * height, 0.02];
       else p = [0, 0.52 * height, 0];
     }
-    return { name, parent: parentOf(name), position: [...p] };
+    return { name, parent: parentOf(name, profileId), position: [...p] };
   });
   return { profile: profileId, label: profile.label, jointCount: joints.length, height, joints };
 }

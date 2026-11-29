@@ -24,6 +24,13 @@
 //   shape only) and multi-primitive meshes are decimated per primitive.
 // - Non-manifold input is handled defensively (degenerate triangles are
 //   dropped), but the output is only as clean as the input.
+// - SKINNED input is ACCEPTED: decimation works on geometry only
+//   (positions/indices); skin attributes, when present, are carried
+//   along by vertex as intermediate data, and the app (js/lod-app.js)
+//   strips skin + skeleton when exporting, so the exported file is a
+//   static GLB. Per user decision 2026-11-29 this deliberately goes
+//   beyond the real 3DLabTools LOD Generator, which REFUSES skinned
+//   meshes — see js/skinned.js. Do NOT re-add a refusal here.
 
 export const DEFAULT_LEVELS = [
   { name: 'LOD1', keep: 0.50 },
@@ -285,6 +292,7 @@ function compact(pos, tri, triCount, attrs, collapsed, liveTris, vertCount, aliv
 // levels: [{ name, keep }] with keep = fraction of triangles to keep.
 // options: same as decimate (attributes, ...) plus hasNormals/hasUVs/
 // hasSkin for the size estimate (inferred from attributes when omitted).
+// Skinned input is accepted like static input (see the header note).
 export function generateLODs(positions, indices, levels = DEFAULT_LEVELS, options = {}) {
   const origTris = Math.floor((indices ? indices.length : positions.length) / 3);
   const attrs = options.attributes || {};

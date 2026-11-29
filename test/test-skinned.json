@@ -1,0 +1,77 @@
+{
+  "generatedAt": "2026-11-29T00:20:26.811Z",
+  "note": "Read-only test on real nv2 GLBs in ~/workspace/nhanvat23 (no files copied into the repo). js/skinned.js is detector + warnings ONLY: it exposes no refusal API (no throw/block for rigged files). Rigged files are ACCEPTED in all three tools with a warning that skin weights + skeleton binding are NOT kept in the exported (static) GLB — a deliberate user-requested feature (2026-11-29) that goes beyond the real 3DLabTools site, which REFUSES rigged files in LOD (\"Skinned (rigged) meshes are not supported yet, because simplifying them would break the skeleton binding.\") and Texture (\"Skinned (rigged) meshes are not supported: re-baking them would break the skeleton binding.\") and only accepts them in Retopology (with the warning quoted verbatim).",
+  "warnings": {
+    "LOD_RIGGED_WARNING": "Mô hình đã rig (skinned): LOD Generator chỉ xử lý hình học. Trọng số skin và liên kết bộ xương KHÔNG được giữ lại ở file xuất — file xuất là GLB tĩnh.",
+    "TEXTURE_RIGGED_WARNING": "Mô hình đã rig (skinned): Texture Optimizer chỉ xử lý UV và texture. Trọng số skin và liên kết bộ xương KHÔNG được giữ lại ở file xuất — file xuất là GLB tĩnh.",
+    "RETOPOLOGY_RIGGED_WARNING": "Phát hiện mô hình có bộ xương hoặc hoạt ảnh. Bản Alpha này chỉ xử lý hình học. Trọng số skin, liên kết bộ xương, morph target và khả năng tương thích hoạt ảnh không được giữ lại.",
+    "RETOPOLOGY_READY_STATUS": "Ready to optimize."
+  },
+  "results": {
+    "file1": {
+      "file": "nhanvat2_1.glb",
+      "skin": {
+        "isSkinned": false,
+        "skinCount": 0,
+        "jointCount": 0,
+        "skinnedNodeCount": 0,
+        "skinnedPrimitiveCount": 0,
+        "reasons": []
+      },
+      "rigged": {
+        "isRigged": false,
+        "hasSkin": false,
+        "hasSkeleton": false,
+        "hasAnimation": false,
+        "animationCount": 0,
+        "warning": null,
+        "status": null
+      }
+    },
+    "file2": {
+      "file": "nhanvat2_Rigged.glb",
+      "skin": {
+        "isSkinned": true,
+        "skinCount": 1,
+        "jointCount": 21,
+        "skinnedNodeCount": 1,
+        "skinnedPrimitiveCount": 1,
+        "reasons": [
+          "1 skin(s)",
+          "21 joint(s)",
+          "1 node(s) with skin",
+          "1 primitive(s) with JOINTS_0/WEIGHTS_0"
+        ]
+      },
+      "rigged": {
+        "isRigged": true,
+        "hasSkin": true,
+        "hasSkeleton": true,
+        "hasAnimation": false,
+        "animationCount": 0,
+        "warning": "Phát hiện mô hình có bộ xương hoặc hoạt ảnh. Bản Alpha này chỉ xử lý hình học. Trọng số skin, liên kết bộ xương, morph target và khả năng tương thích hoạt ảnh không được giữ lại.",
+        "status": "Ready to optimize."
+      }
+    },
+    "file3": {
+      "file": "nhanvat2_NeckFix.glb",
+      "skin": {
+        "isSkinned": false,
+        "skinCount": 0,
+        "jointCount": 0,
+        "skinnedNodeCount": 0,
+        "skinnedPrimitiveCount": 0,
+        "reasons": []
+      },
+      "rigged": {
+        "isRigged": false,
+        "hasSkin": false,
+        "hasSkeleton": false,
+        "hasAnimation": false,
+        "animationCount": 0,
+        "warning": null,
+        "status": null
+      }
+    }
+  }
+}

@@ -25,8 +25,8 @@
   <button id="btn-upload">Tải lên</button>
   <input type="file" id="file-input" accept=".glb" hidden>
   <div id="what-box">
-    <p>Đo UV và texture của GLB tĩnh, tạo UV còn thiếu, bake bản đồ, thu nhỏ và nén texture rồi xuất.</p>
-    <p class="muted">Hãy nhập một GLB. Texture Optimizer đo UV và texture của nó, đề xuất những gì cần sửa và thực hiện ngay trên trình duyệt. Up to 100 MB. UV generation and baking up to 500,000 triangles. Static GLB.</p>
+    <p>Đo UV và texture của GLB (tĩnh hoặc đã rig — file rigged chỉ xử lý hình học/UV, không giữ skin/binding), tạo UV còn thiếu, bake bản đồ, thu nhỏ và nén texture rồi xuất.</p>
+    <p class="muted">Hãy nhập một GLB. Texture Optimizer đo UV và texture của nó, đề xuất những gì cần sửa và thực hiện ngay trên trình duyệt. Up to 100 MB. UV generation and baking up to 500,000 triangles. GLB (tĩnh hoặc đã rig — file rigged chỉ xử lý hình học/UV, không giữ skin/binding).</p>
     <p class="muted">Baking có thể thay đổi diện mạo. UV và texture được tối ưu trong trình duyệt. Bản đồ bake trong bản clone này là xấp xỉ (AO: curvature proxy; Normal: pháp tuyến mặt) — không phải ray-traced bake.</p>
   </div>
 </header>
@@ -45,8 +45,8 @@
     </nav>
     <aside class="packs">
       <h2>UV, BAKE VÀ TEXTURE</h2>
-      <p>Hãy nhập một GLB. Texture Optimizer đo UV và texture của nó, đề xuất những gì cần sửa và thực hiện ngay trên trình duyệt. Up to 100 MB. UV generation and baking up to 500,000 triangles. Static GLB.</p>
-      <p class="muted">Đo UV và texture của GLB tĩnh, tạo UV còn thiếu, bake bản đồ, thu nhỏ và nén texture rồi xuất.</p>
+      <p>Hãy nhập một GLB. Texture Optimizer đo UV và texture của nó, đề xuất những gì cần sửa và thực hiện ngay trên trình duyệt. Up to 100 MB. UV generation and baking up to 500,000 triangles. GLB (tĩnh hoặc đã rig — file rigged chỉ xử lý hình học/UV, không giữ skin/binding).</p>
+      <p class="muted">Đo UV và texture của GLB (tĩnh hoặc đã rig — file rigged chỉ xử lý hình học/UV, không giữ skin/binding), tạo UV còn thiếu, bake bản đồ, thu nhỏ và nén texture rồi xuất.</p>
       <section><h3 style="font-size:12px;color:var(--muted)">TỐI ƯU TEXTURE</h3>
         <label>Kích thước tối đa <select id="sel-maxdim" style="width:100%">
           <option value="512" selected>512 px</option>
@@ -84,7 +84,7 @@
         <button id="btn-reset-view">Đặt lại camera</button>
       </div>
       <div id="empty-state">
-        <h2>Nhập một GLB tĩnh để đo UV và texture của nó rồi tối ưu, kèm kết quả đã đo.</h2>
+        <h2>Nhập một GLB (tĩnh hoặc đã rig) để đo UV và texture của nó rồi tối ưu, kèm kết quả đã đo.</h2>
         <button id="btn-import2" class="primary">Import Model</button>
         <p><a href="https://3dlabtools.com/resources">Mở từ Tài nguyên</a></p>
         <p class="muted">GLB · Được xử lý trong trình duyệt của bạn. Không có gì được tải lên.</p>
@@ -98,7 +98,7 @@
         <span class="step">3. Apply optimization</span>
         <span class="step">4. Export optimized GLB</span>
       </div>
-      <p class="muted" id="next-label">Tiếp theo: nhập một GLB tĩnh.</p>
+      <p class="muted" id="next-label">Tiếp theo: nhập một GLB (tĩnh hoặc đã rig).</p>
     </div>
     <p class="muted">Quay quanh: kéo · Di chuyển: kéo chuột phải · Thu phóng: cuộn</p>
   </main>
@@ -112,7 +112,7 @@
 <dialog id="flow-dialog">
   <h3>Texture Optimizer — quy trình 4 bước</h3>
   <ol>
-    <li><b>Import a GLB</b> — nhập một GLB tĩnh (tối đa 100 MB).</li>
+    <li><b>Import a GLB</b> — nhập một GLB (tĩnh hoặc đã rig — file rigged chỉ xử lý UV/texture, không giữ skin/binding; tối đa 100 MB).</li>
     <li><b>Review UV and texture</b> — xem UV (tràn [0,1]? texel density?), danh sách texture thật (tên, MIME, dung lượng, kích thước) và đề xuất sửa.</li>
     <li><b>Apply optimization</b> — tạo UV còn thiếu (box projection), thu nhỏ + nén texture (PNG / JPG / WebP), bake AO + Normal (xấp xỉ).</li>
     <li><b>Export optimized GLB</b> — tải xuống GLB đã tối ưu (nút chỉ bật sau bước 3).</li>

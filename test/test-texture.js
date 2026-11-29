@@ -12,6 +12,7 @@ import {
   validateLimits, generateBoxUVs, generatePlanarUVs, wrapUVsToTile,
   approximateVertexAO, normalMapFromHeight, buildOptimizationPlan,
 } from '../js/texture-ops.js';
+import { detectSkinnedGLTF, TEXTURE_RIGGED_WARNING } from '../js/skinned.js';
 
 const NV2 = path.resolve(process.env.HOME, 'workspace/nhanvat23');
 let pass = 0, fail = 0;
@@ -190,6 +191,33 @@ check('validateLimits: over 500k tris fails', validateLimits({ fileBytes: 10, tr
     plan.steps.find((s) => s.id === 'fix-overflow').applies === false);
 }
 
+// Rigged files are ACCEPTED (user decision 2026-11-29): UV/texture are
+// measured and optimized exactly like a static file, with a clone
+// warning that skin weights + skeleton binding are NOT kept in the
+// exported (static) GLB. This deliberately goes beyond the real
+// 3DLabTools Texture Optimizer, which REFUSES skinned meshes.
+console.log('--- pure: rigged-file detection + warning ---');
+check('detectSkinnedGLTF: {} -> not skinned', detectSkinnedGLTF({}).isSkinned === false);
+{
+  const s = detectSkinnedGLTF({ skins: [{ joints: [0, 1] }], nodes: [{ skin: 0 }] });
+  check('detectSkinnedGLTF: skins + skinned node -> skinned, 1 skin / 2 joints',
+    s.isSkinned === true && s.skinCount === 1 && s.jointCount === 2, s.reasons.join(', '));
+  check('detectSkinnedGLTF: animations alone do NOT make a file skinned',
+    detectSkinnedGLTF({ animations: [{ name: 'walk' }] }).isSkinned === false);
+}
+check('TEXTURE_RIGGED_WARNING: exact clone wording (UV/texture only, skin NOT kept, static GLB export)',
+  TEXTURE_RIGGED_WARNING === 'Mô hình đã rig (skinned): Texture Optimizer chỉ xử lý UV và texture. Trọng số skin và liên kết bộ xương KHÔNG được giữ lại ở file xuất — file xuất là GLB tĩnh.');
+{
+  // A rigged file gets a NORMAL optimization plan (accepted, not refused).
+  const plan = buildOptimizationPlan(
+    { missingUV: false, uvOverflow: false, textures: [{ index: 0, name: 'base', width: 1024, height: 1024 }] },
+    { maxDim: 512, format: 'webp' });
+  check('buildOptimizationPlan: rigged file is NOT refused — plan has resize+compress steps, no refusal flag',
+    plan.steps.some((s) => s.id === 'resize-0' && s.applies) &&
+    plan.steps.some((s) => s.id === 'compress-0') && !('blocked' in plan),
+    `${plan.steps.length} steps`);
+}
+
 // ================= REAL nv2 files =================
 console.log('--- real nv2 GLBs (read-only) ---');
 const EXPECTED_IMAGES = [
@@ -269,6 +297,18 @@ function analyzeReal(file, label) {
   check('nv2_Rigged: all 1024x1024 JPEG', r.dims.every((d) => d && d.width === 1024 && d.height === 1024));
   check('nv2_Rigged: UV count 37,637, overflow 0', r.uvReports[0].count === 37637 && r.uvReports[0].overflow === 0, `count=${r.uvReports[0].count}`);
   check('nv2_Rigged: texel density @1024 finite', r.uvReports[0].density1024 !== null && r.uvReports[0].density1024 > 0);
+  // Rigged file ACCEPTED (user decision 2026-11-29): detected as skinned,
+  // but UV/texture measurement and the optimization plan run exactly like
+  // the static file — no refusal anywhere.
+  const skin = detectSkinnedGLTF(r.g.json);
+  check('nv2_Rigged: detected as skinned (1 skin, 21 joints)',
+    skin.isSkinned === true && skin.skinCount === 1 && skin.jointCount === 21, skin.reasons.join(', '));
+  const rigPlan = buildOptimizationPlan(
+    { missingUV: false, uvOverflow: false, textures: r.list.map((t, i) => ({ index: i, name: t.name, width: 1024, height: 1024 })) },
+    { maxDim: 512, format: 'webp' });
+  check('nv2_Rigged: ACCEPTED — plan resizes all 3 textures 1024->512 + compresses (not refused)',
+    rigPlan.steps.filter((s) => s.id.startsWith('resize-') && s.applies).length === 3 &&
+    rigPlan.steps.filter((s) => s.id.startsWith('compress-')).length === 3 && !('blocked' in rigPlan));
 }
 
 {

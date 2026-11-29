@@ -1,6 +1,8 @@
 // test-retopology.js — Node harness for js/retopology.js (Auto Retopology Alpha).
 // Tests the pure module with synthetic meshes AND the REAL nv2 files in
 // ~/workspace/nhanvat23 (READ-ONLY: no GLB/FBX is copied into the repo).
+// Rigged files are ACCEPTED with the real-site warning (js/skinned.js):
+// status "Ready to optimize.", Optimize stays enabled.
 // The GLB reader below is a minimal inline copy of the pattern in
 // test/test-nv2.js (parseGLB + readAccessor + node world transforms).
 // Writes test/test-retopology.json with the measured nv2 numbers.
@@ -10,6 +12,7 @@ import path from 'node:path';
 import crypto from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 import { retopologize, measureDeviation, countSharpEdges, targetTrisFromQuads } from '../js/retopology.js';
+import { detectRiggedGLTF, detectRiggedModel, retopologyRiggedState, RETOPOLOGY_RIGGED_WARNING, RETOPOLOGY_READY_STATUS } from '../js/skinned.js';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const NV2 = path.resolve(process.env.HOME, 'workspace/nhanvat23');
@@ -242,11 +245,45 @@ check('deviation of a mesh vs itself is 0', devSame.mean === 0 && devSame.max ==
 check('retopology.js has no three import (pure module)',
   !fs.readFileSync(path.join(ROOT, 'js', 'retopology.js'), 'utf8').includes("from 'three'"));
 
+// ---------- rigged-file warning (real site behaviour, user-confirmed) ----------
+// Retopology ACCEPTS rigged files: status "Ready to optimize." + the
+// exact warning below; the Optimize button stays enabled. This MATCHES
+// the real site (unlike LOD/Texture, where the clone deliberately goes
+// beyond the real site's refusal — see js/skinned.js).
+check('RETOPOLOGY_RIGGED_WARNING: exact real-site wording',
+  RETOPOLOGY_RIGGED_WARNING === 'Phát hiện mô hình có bộ xương hoặc hoạt ảnh. Bản Alpha này chỉ xử lý hình học. Trọng số skin, liên kết bộ xương, morph target và khả năng tương thích hoạt ảnh không được giữ lại.');
+check('RETOPOLOGY_READY_STATUS: "Ready to optimize."', RETOPOLOGY_READY_STATUS === 'Ready to optimize.');
+{
+  const s0 = detectRiggedModel({});
+  check('detectRiggedModel: static file -> not rigged, no warning/status',
+    s0.isRigged === false && s0.warning === null && s0.status === null);
+  const s1 = detectRiggedModel({ skinCount: 1 });
+  check('detectRiggedModel: skin -> rigged, exact warning + Ready status',
+    s1.isRigged === true && s1.hasSkin === true && s1.warning === RETOPOLOGY_RIGGED_WARNING && s1.status === RETOPOLOGY_READY_STATUS);
+  const s2 = detectRiggedModel({ jointCount: 21 });
+  check('detectRiggedModel: joints -> rigged (hasSkeleton)',
+    s2.isRigged === true && s2.hasSkeleton === true && s2.warning === RETOPOLOGY_RIGGED_WARNING);
+  const s3 = detectRiggedModel({ animationCount: 2 });
+  check('detectRiggedModel: animations -> rigged (hasAnimation)',
+    s3.isRigged === true && s3.hasAnimation === true);
+  const g0 = detectRiggedGLTF({});
+  check('detectRiggedGLTF: {} -> not rigged', g0.isRigged === false && g0.warning === null);
+  const g1 = detectRiggedGLTF({ skins: [{ joints: [0, 1] }], animations: [{ name: 'walk' }] });
+  check('detectRiggedGLTF: skins + animations -> rigged, counts kept',
+    g1.isRigged === true && g1.skinCount === 1 && g1.jointCount === 2 && g1.animationCount === 1);
+  const st = retopologyRiggedState({ skinCount: 1 });
+  check('retopologyRiggedState: rigged -> Optimize stays ENABLED + warning',
+    st.optimizeEnabled === true && st.warning === RETOPOLOGY_RIGGED_WARNING && st.status === RETOPOLOGY_READY_STATUS);
+  const st0 = retopologyRiggedState({});
+  check('retopologyRiggedState: static -> Optimize enabled, no warning',
+    st0.optimizeEnabled === true && st0.warning === null && st0.status === null);
+}
+
 // ---------- REAL nv2 files (read-only) ----------
 const NV2_FILES = {
-  nv2_1: { path: 'nhanvat2_1.glb', size: 2438360, md5: null, targetQuads: 1000, real: { tris: 50000, bones: 0 } },
-  nv2_Rigged: { path: 'nhanvat2_Rigged.glb', size: 3198116, md5: '367b160e', targetQuads: 2000, real: { bones: 21 } },
-  nv2_NeckFix: { path: 'nhanvat2_NeckFix.glb', size: 2519632, md5: '21e451bd', targetQuads: 2000, real: { bones: 0 } },
+  nv2_1: { path: 'nhanvat2_1.glb', size: 2438360, md5: null, targetQuads: 1000, real: { tris: 50000, bones: 0, rigged: false } },
+  nv2_Rigged: { path: 'nhanvat2_Rigged.glb', size: 3198116, md5: '367b160e', targetQuads: 2000, real: { bones: 21, rigged: true } },
+  nv2_NeckFix: { path: 'nhanvat2_NeckFix.glb', size: 2519632, md5: '21e451bd', targetQuads: 2000, real: { bones: 0, rigged: false } },
 };
 const results = {};
 for (const [key, spec] of Object.entries(NV2_FILES)) {
@@ -259,6 +296,16 @@ for (const [key, spec] of Object.entries(NV2_FILES)) {
   const t0 = Date.now();
   const mesh = loadGLBStatic(full);
   const loadMs = Date.now() - t0;
+  const gltf = parseGLB(full);
+  const rig = detectRiggedGLTF(gltf.json);
+  check(`${key}: rigged detection matches expectation (rigged=${spec.real.rigged})`,
+    rig.isRigged === spec.real.rigged, `skins=${rig.skinCount} joints=${rig.jointCount} anims=${rig.animationCount}`);
+  if (spec.real.rigged) {
+    check(`${key}: rigged warning is the exact real-site text`, rig.warning === RETOPOLOGY_RIGGED_WARNING);
+    check(`${key}: rigged status is "Ready to optimize."`, rig.status === RETOPOLOGY_READY_STATUS);
+  } else {
+    check(`${key}: static file has no rigged warning`, rig.warning === null && rig.status === null);
+  }
   const inTris = mesh.indices.length / 3;
   console.log(`  static geometry: ${mesh.meshes} meshes, ${mesh.prims} prims, ${inTris} tris, ${mesh.positions.length / 3} verts (load ${loadMs} ms)`);
   if (spec.real.tris) check(`${key}: ~50k input tris`, Math.abs(inTris - spec.real.tris) < 2000, `tris=${inTris}`);
@@ -270,6 +317,10 @@ for (const [key, spec] of Object.entries(NV2_FILES)) {
     `verts ${mesh.positions.length / 3} -> ${out.verts}, collapses ${out.collapses}, ` +
     `dev mean ${(dev.mean * 1000).toFixed(2)} mm / p95 ${(dev.p95 * 1000).toFixed(2)} mm / max ${(dev.max * 1000).toFixed(2)} mm, ${ms} ms`);
   check(`${key}: reaches target quads (tris <= ${spec.targetQuads * 2})`, out.tris <= spec.targetQuads * 2 && out.reachedTarget, `tris=${out.tris}`);
+  if (spec.real.rigged) {
+    check(`${key}: rigged file ACCEPTED — retopology ran to target, no refusal`,
+      out.reachedTarget, `${out.tris} tris, warning shown, Optimize stays enabled`);
+  }
   check(`${key}: reduction >= 90%`, out.tris <= inTris * 0.1, `${inTris} -> ${out.tris}`);
   check(`${key}: deviation mean < 5 mm`, dev.mean < 0.005, `mean=${(dev.mean * 1000).toFixed(2)} mm`);
   check(`${key}: deviation max < 100 mm`, dev.max < 0.1, `max=${(dev.max * 1000).toFixed(2)} mm`);
@@ -308,7 +359,10 @@ fs.writeFileSync(OUT, JSON.stringify({
     'decimated triangle mesh with tris ≈ 2x target quads. Deviation is a sampled point-to-triangle ' +
     'Hausdorff-ish measure in mm (forward = new verts to original surface; reverse = original verts ' +
     'to new surface — reverse is larger because removed detail no longer has a surface to sit on). ' +
-    'Skin weights / bones are dropped (static geometry only).',
+    'Skin weights / bones are dropped (static geometry only). Rigged ' +
+    'files (nhanvat2_Rigged.glb: 1 skin / 21 joints) are ACCEPTED with ' +
+    'the real site warning verbatim ("Phát hiện mô hình có bộ xương...") ' +
+    'and status "Ready to optimize." — the Optimize button stays enabled.',
   cube: { inputTris: 768, organicTris: cubeOrg.tris, hardTris: cubeHard.tris,
     sharpSurviving60deg: { input: cubeSharp0.sharp, organic: sharpOrg.sharp, hard: sharpHard.sharp },
     deviationMm: { organicMean: +(devCube.mean * 1000).toFixed(3), hardMean: +(devCubeHard.mean * 1000).toFixed(3) } },

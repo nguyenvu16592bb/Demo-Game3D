@@ -68,8 +68,41 @@ const KIND_TRACKS = {
     { bone: 'armR', axis: 'x', amp: 25, cycles: 1, phase: 0, ease: true },
     { bone: 'head', axis: 'y', amp: 12, cycles: 1, phase: 0 },
   ],
+  // Kinds from the re-verified Motifect list (2026-11-29 ~07:01). Simple
+  // sine/ease tracks so each kind moves plausibly; still PROCEDURAL.
+  daily: [
+    { bone: 'armR', axis: 'x', amp: 30, cycles: 1, phase: 0, ease: true },
+    { bone: 'armL', axis: 'x', amp: 15, cycles: 1, phase: 0.5, ease: true },
+    { bone: 'spine', axis: 'x', amp: 8, cycles: 1, phase: 0 },
+    { bone: 'head', axis: 'x', amp: 8, cycles: 1, phase: 0 },
+  ],
+  carry: [
+    { bone: 'armL', axis: 'x', amp: 45, cycles: 0.5, phase: 0, ease: true },
+    { bone: 'armR', axis: 'x', amp: 45, cycles: 0.5, phase: 0, ease: true },
+    { bone: 'spine', axis: 'x', amp: 10, cycles: 1, phase: 0 },
+    { bone: 'legL', axis: 'x', amp: 20, cycles: 1, phase: 0 },
+    { bone: 'legR', axis: 'x', amp: 20, cycles: 1, phase: 0.5 },
+  ],
+  locomotion: [
+    { bone: 'legL', axis: 'x', amp: 35, cycles: 1, phase: 0 },
+    { bone: 'legR', axis: 'x', amp: 35, cycles: 1, phase: 0.5 },
+    { bone: 'armL', axis: 'x', amp: 18, cycles: 1, phase: 0.5 },
+    { bone: 'armR', axis: 'x', amp: 18, cycles: 1, phase: 0 },
+    { bone: 'hips', axis: 'y', amp: 0.04, cycles: 2, phase: 0, unit: 'm' },
+  ],
+  getup: [
+    { bone: 'hips', axis: 'y', amp: 0.3, cycles: 0.5, phase: 0, unit: 'm', ease: true },
+    { bone: 'legL', axis: 'x', amp: 60, cycles: 0.5, phase: 0, ease: true },
+    { bone: 'legR', axis: 'x', amp: 60, cycles: 0.5, phase: 0, ease: true },
+    { bone: 'spine', axis: 'x', amp: 15, cycles: 0.5, phase: 0, ease: true },
+  ],
+  greeting: [
+    { bone: 'armR', axis: 'z', amp: 60, cycles: 1, phase: 0, ease: true },
+    { bone: 'spine', axis: 'x', amp: 12, cycles: 1, phase: 0, ease: true },
+    { bone: 'head', axis: 'x', amp: 8, cycles: 1, phase: 0 },
+  ],
   dance: [
-    { bone: 'hips', axis: 'y', amp: 20, cycles: 2, phase: 0 },
+    { bone: 'hips', axis: 'y', amp: 0.05, cycles: 2, phase: 0, unit: 'm' },
     { bone: 'armL', axis: 'z', amp: 40, cycles: 2, phase: 0 },
     { bone: 'armR', axis: 'z', amp: 40, cycles: 2, phase: 0.5 },
     { bone: 'legL', axis: 'x', amp: 20, cycles: 2, phase: 0 },

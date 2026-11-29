@@ -23,13 +23,15 @@ Text files only, 0 file binary trong repo. Chưa thử trên điện thoại th�
 - KHÔNG có nút Export/Download — đúng UI quan sát được.
 - nv2 (test/test-analyzer.js 48 PASS):
   - `nhanvat2_1.glb`: 50,000 tris, 37,613 verts, 1 mesh, 1 mat,
-    3 textures 1024² (932,531 B), 0 xương — Web 97 / Game 80 / DCC 70;
+    3 textures 1024² (932,531 B), 0 xương — Web 92 / Game 75 / DCC 73
+    (hiệu chuẩn lại vòng 3 khi có dữ liệu topology; số vòng 2 là 97/80/70);
     issues: `[Critical] NECK_NO_GEOMETRY` (0 verts trong 0.05 m — đúng lỗi
     thật của 3DLabTools) + `[High] NO_RIG`.
   - `nhanvat2_Rigged.glb`: 50,000 tris, 21 xương, 1 skin — 0 issues,
-    Web 100 / Game 100 / DCC 95.
-  - `nhanvat2_NeckFix.glb`: 52,016 tris — Web 97 / Game 80 / DCC 70
-    (lỗi cổ đã hết, vẫn mesh-only).
+    Web 100 / Game 100 / DCC 95 (khi chưa truyền dữ liệu topology; vòng 3
+    đo có topology: 2 issues Medium, Web 95 / Game 95 / DCC 93).
+  - `nhanvat2_NeckFix.glb`: 52,016 tris — Web 90 / Game 73 / DCC 72
+    (hiệu chuẩn lại vòng 3; lỗi cổ đã hết, vẫn mesh-only).
 - Hạn chế: readiness budgets là định nghĩa của clone (tool thật chỉ quan sát
   ở trạng thái trống, không có điểm thật để đối chiếu); DCC topology không
   kiểm chứng được manifold từ số đếm — UI nói rõ thay vì fake pass; browser

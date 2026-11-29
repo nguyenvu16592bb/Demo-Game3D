@@ -13,6 +13,7 @@ import { Viewer } from '../js/viewer.js';
 import { loadCharacterFile } from '../js/import.js';
 import { GLTFExporter } from 'three/addons/exporters/GLTFExporter.js';
 import { retopologize, measureDeviation } from '../js/retopology.js';
+import { detectRiggedModel, RETOPOLOGY_RIGGED_WARNING, RETOPOLOGY_READY_STATUS } from '../js/skinned.js';
 
 const $ = (id) => document.getElementById(id);
 let viewer = null, model = null, stats = null;
@@ -139,11 +140,29 @@ async function doImport(file) {
     $('sel-surface').disabled = false;
     $('btn-export').disabled = true;
     $('btn-export').style.display = 'none';
-    $('optimize-hint').textContent = 'Đặt số quad mục tiêu rồi bấm “Tối ưu lưới”.';
+    // Rigged files are ACCEPTED (real site, /vi/tools/auto-retopology):
+    // status "Ready to optimize." + the warning below, Optimize stays
+    // enabled. Static files keep the previous hint/status. See
+    // js/skinned.js — no refusal anywhere in this tool.
+    const rig = detectRiggedModel({
+      skinCount: stats.skinnedMeshes,
+      jointCount: stats.jointCount,
+      skinnedMeshCount: stats.skinnedMeshes,
+      animationCount: stats.animations.length,
+    });
+    if (rig.isRigged) {
+      $('optimize-hint').textContent = RETOPOLOGY_RIGGED_WARNING;
+    } else {
+      $('optimize-hint').textContent = 'Đặt số quad mục tiêu rồi bấm “Tối ưu lưới”.';
+    }
     renderSource();
     renderResults();
     setSteps(1);
-    setStatus(`${stats.name} — ${stats.tris.toLocaleString('vi-VN')} tris`, true);
+    if (rig.isRigged) {
+      setStatus(RETOPOLOGY_READY_STATUS, true);
+    } else {
+      setStatus(`${stats.name} — ${stats.tris.toLocaleString('vi-VN')} tris`, true);
+    }
     applyView();
   } catch (err) {
     setStatus('Không nhập được file', false);

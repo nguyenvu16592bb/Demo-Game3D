@@ -1,6 +1,7 @@
 // lod-app.js — LOD Generator tool (browser only), per the observed
 // 3dlabtools.com/vi/tools/lod-generator (2026-11-29, no login, no upload).
-// Static GLB only (accept .glb). Flow: 1. Import a GLB · 2. Choose reduction
+// Accepts .glb, static or rigged (rigged files: geometry only, skin /
+// binding not kept in the export). Flow: 1. Import a GLB · 2. Choose reduction
 // levels · 3. Generate LODs · 4. Export. Decimation itself lives in the
 // pure module ../js/lod.js (own edge-collapse, no 'three' import there);
 // this file only bridges three.js geometry <-> that module, previews the
@@ -19,6 +20,8 @@ import { clone as cloneSkinned } from 'three/addons/utils/SkeletonUtils.js';
 import { Viewer } from '../js/viewer.js';
 import { loadCharacterFile } from '../js/import.js';
 import { generateLODs, suggestLevels, formatBytes, estimateGLBSize } from '../js/lod.js';
+import { isSkinnedStats, LOD_RIGGED_WARNING } from '../js/skinned.js';
+import { stripSkinToStatic } from '../js/static-export.js';
 import { downloadBlob } from '../js/export.js';
 
 const $ = (id) => document.getElementById(id);
@@ -30,6 +33,7 @@ let original = null; // { object, stats }
 let lodGroups = {}; // name -> { group, levels, totals }
 let currentView = 'original';
 let generating = false;
+let isSkinnedFile = false; // true when the imported GLB has a skin/skeleton
 
 function toast(msg) {
   const el = $('toast');
@@ -96,8 +100,9 @@ function buildDecimatedGeometry(input, keep) {
 // ---------- import ----------
 async function onFile(file) {
   if (!file) return;
+  isSkinnedFile = false;
   if (!/\.glb$/i.test(file.name)) {
-    toast('Chỉ nhận GLB tĩnh (.glb) — Static GLB only.');
+    toast('Chỉ nhận file .glb.');
     return;
   }
   if (file.size > MAX_BYTES) {
@@ -110,11 +115,18 @@ async function onFile(file) {
     original = res;
     lodGroups = {};
     currentView = 'original';
+    // Rigged files are ACCEPTED (user decision 2026-11-29): LODs are
+    // generated from the mesh geometry exactly like a static file, but
+    // skin weights + skeleton binding are NOT kept in the export —
+    // the export button says so, and exportCurrent strips skin/bones
+    // via stripSkinToStatic. Warn clearly; keep every button enabled.
+    isSkinnedFile = isSkinnedStats(res.stats);
+    $('crumb').textContent = `LOD Generator / ${res.stats.name}`;
+    renderAsset(res.stats);
+    $('btn-export').textContent = isSkinnedFile ? 'Xuất GLB tĩnh' : 'Xuất GLB';
     viewer.setObject(res.object);
     $('empty-state').style.display = 'none';
     setStatus(`Đã tải: ${res.stats.name}`, true);
-    $('crumb').textContent = `LOD Generator / ${res.stats.name}`;
-    renderAsset(res.stats);
     // Enable the flow: sliders + generate.
     LEVEL_NAMES.forEach((_, i) => { $(`lod-keep-${i + 1}`).disabled = false; });
     $('btn-generate').disabled = false;
@@ -123,7 +135,13 @@ async function onFile(file) {
     $('results-table').hidden = true;
     $('results-stale').hidden = true;
     $('results-hint').hidden = false;
-    $('results-hint').textContent = 'Chưa tạo mức LOD nào — chỉnh mức giảm rồi bấm “Tạo các mức LOD”.';
+    if (isSkinnedFile) {
+      $('results-hint').className = 'warn';
+      $('results-hint').textContent = LOD_RIGGED_WARNING;
+    } else {
+      $('results-hint').className = 'muted';
+      $('results-hint').textContent = 'Chưa tạo mức LOD nào — chỉnh mức giảm rồi bấm “Tạo các mức LOD”.';
+    }
     // Suggested levels for this model size.
     const suggested = suggestLevels({ triangles: res.stats.tris, sizeBytes: res.stats.size });
     $('suggestion').hidden = false;
@@ -149,7 +167,8 @@ function renderAsset(stats) {
     `Tam giác: ${stats.tris.toLocaleString('vi-VN')} · Đỉnh: ${stats.verts.toLocaleString('vi-VN')}<br>` +
     `Lưới: ${stats.meshes}${stats.skinnedMeshes ? ` (skinned ${stats.skinnedMeshes})` : ''} · ` +
     `Cao: ${stats.height.toFixed(2)} m` +
-    (stats.jointCount ? `<br>Xương: ${stats.jointCount}` : '');
+    (stats.jointCount ? `<br>Xương: ${stats.jointCount}` : '') +
+    (isSkinnedFile ? `<br><span class="warn">${LOD_RIGGED_WARNING}</span>` : '');
 }
 
 // ---------- generate ----------
@@ -181,7 +200,9 @@ async function generateAll() {
       groups[lv.name] = clone;
       totals[lv.name] = { keep: lv.keep, tris, verts, meshes, skipped,
         // Size estimate from the pure module (positions+normals+uvs+indices).
-        estBytes: estimateGLBSize({ triangles: tris, vertices: verts, hasNormals: true, hasUVs: true, hasSkin: original.stats.skinnedMeshes > 0 }) };
+        // Rigged files export as STATIC GLB (skin stripped), so their
+        // estimate carries no skin bytes.
+        estBytes: estimateGLBSize({ triangles: tris, vertices: verts, hasNormals: true, hasUVs: true, hasSkin: !isSkinnedFile && original.stats.skinnedMeshes > 0 }) };
     }
     lodGroups = {};
     for (const lv of levels) lodGroups[lv.name] = { group: groups[lv.name], totals: totals[lv.name] };
@@ -225,7 +246,8 @@ function renderResults() {
     `<th style="text-align:left">Đỉnh</th><th style="text-align:left">Giảm</th><th style="text-align:left">Ước tính</th></tr>` +
     rows.join('') + `</table>` +
     `<p class="muted">Kích thước là ước tính (vị trí + pháp tuyến + UV + chỉ số); file xuất thực tế đo sau khi xuất. ` +
-    `LOD được tính theo phần trăm so với lưới gốc.</p>`;
+    `LOD được tính theo phần trăm so với lưới gốc.</p>` +
+    (isSkinnedFile ? `<p class="warn">${LOD_RIGGED_WARNING}</p>` : '');
 }
 
 // ---------- preview toggle / export ----------
@@ -247,13 +269,17 @@ async function exportCurrent() {
   if (!original) return;
   const level = currentView;
   const group = level === 'original' ? original.object : lodGroups[level].group;
+  // Rigged files export as STATIC GLB: skin + skeleton are stripped
+  // from a copy (the preview groups are never mutated).
+  const exportGroup = isSkinnedFile ? stripSkinToStatic(group) : group;
   const base = original.stats.name.replace(/\.glb$/i, '');
-  const filename = level === 'original' ? `${base}-original.glb` : `${base}-${level}.glb`;
+  const suffix = isSkinnedFile ? '-static' : '';
+  const filename = level === 'original' ? `${base}-original${suffix}.glb` : `${base}-${level}${suffix}.glb`;
   try {
     $('btn-export').disabled = true;
     toast('Đang xuất GLB…');
     const exporter = new GLTFExporter();
-    const result = await exporter.parseAsync(group, { binary: true });
+    const result = await exporter.parseAsync(exportGroup, { binary: true });
     const blob = new Blob([result], { type: 'model/gltf-binary' });
     downloadBlob(blob, filename);
     toast(`Đã xuất ${filename} (${formatBytes(blob.size)}).`);

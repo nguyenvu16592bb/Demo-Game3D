@@ -6,11 +6,14 @@
 // LBS edge-stretch estimate (p95 + max) from a Head-pitch / arm-raise pose.
 // Calibration: the real Blender rig (nv2_Rigged.glb) scores ~75-85 PASS under
 // the extreme-pose test. KNOWN DIVERGENCE: nv2_NeckFix.glb with the clone's
-// generated Standard 64 rig scores ~92 PASS here, while the real tool gave
+// generated Standard 64 rig scores ~85 PASS here, while the real tool gave
 // FAIL 68/100 — the real failure was driven by 3DLabTools' OWN auto-skinning
 // (max stretch 110x), not by the skeleton. The clone's nearest-bone
-// 2-bone skinning is smoother (instability max 6.13x, p95 1.04), so the
+// 2-bone skinning is smoother (instability max 9.80x, p95 1.27), so the
 // clone reports its own honest measurement instead of forcing 68.
+// (Was ~92 / max 6.13x / p95 1.04 before the H3 rig fix in round 3, which
+// separated stacked joints; the old score was inflated by zero-length
+// segments. See test/test-nv2.js + docs/PHASES.md Phase 6.)
 // See test/test-nv2.js + docs/PHASES.md Phase 6.
 export const TEST_RIG_PASS = 70;
 

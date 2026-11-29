@@ -1,0 +1,101 @@
+{
+  "files": {
+    "file1": {
+      "tris": 50000,
+      "verts": 37613,
+      "skins": 0
+    },
+    "file2": {
+      "tris": 50000,
+      "verts": 37637,
+      "skins": 1,
+      "joints": 21
+    },
+    "file3": {
+      "tris": 52016,
+      "verts": 39753,
+      "skins": 0
+    }
+  },
+  "packs": {
+    "total": 45,
+    "motifectFirst": "bow_greeting",
+    "motifectLast": "yawn_and_stretch",
+    "idleSearch": 2,
+    "walkSearch": 0
+  },
+  "analyzer": {
+    "file1": {
+      "web": 92,
+      "game": 75,
+      "dcc": 73,
+      "components": 1231,
+      "collapsedUv": 13,
+      "tiny": 552,
+      "openEdges": 23072,
+      "issues": 4
+    },
+    "file2": {
+      "web": 95,
+      "game": 95,
+      "dcc": 93,
+      "components": 1231,
+      "collapsedUv": 13,
+      "issues": 2
+    },
+    "file3": {
+      "web": 90,
+      "game": 73,
+      "dcc": 72
+    },
+    "verdicts": "Cần xem lại (any issue -> review; only 0 issues -> Sẵn sàng)"
+  },
+  "cleaner": {
+    "file1": {
+      "dups": 12647,
+      "boundary": 0,
+      "safeFixes": 0,
+      "afterVerts": 37613
+    },
+    "file2": {
+      "dups": 12671,
+      "boundary": 0,
+      "safeFixes": 0,
+      "afterVerts": 37637
+    }
+  },
+  "lodRigged": [
+    24969,
+    12454,
+    4974
+  ],
+  "textureRigged": {
+    "images": 3,
+    "bytes": 932531,
+    "texelDensity": 515.4
+  },
+  "retopoRigged": {
+    "tris": 1999,
+    "deviationMeanMm": 0.34
+  },
+  "retarget": {
+    "file2": "FAIL",
+    "file2HighIssues": 3,
+    "file3Blocked": "BLOCKED",
+    "file3Review": "REVIEW",
+    "file3Applied": [
+      "wave_hello"
+    ]
+  },
+  "testRig": {
+    "file2": 75,
+    "file3clone": 85,
+    "file3real": "FAIL 68/100",
+    "divergenceDocumented": true
+  },
+  "profiles": {
+    "basic35": 35,
+    "standard64": 64,
+    "advanced133": 133
+  }
+}

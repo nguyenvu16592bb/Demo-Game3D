@@ -28,12 +28,12 @@
   <div id="what-box">
     <h3>LOD Generator làm gì — 4 bước</h3>
     <ol>
-      <li><b>Nhập một GLB</b> — GLB tĩnh, tối đa 100 MB, khoảng 2M tam giác. File chỉ ở trên máy của bạn, không tải lên đâu cả.</li>
+      <li><b>Nhập một GLB</b> — GLB (tĩnh hoặc đã rig — file rigged chỉ xử lý hình học/UV, không giữ skin/binding), tối đa 100 MB, khoảng 2M tam giác. File chỉ ở trên máy của bạn, không tải lên đâu cả.</li>
       <li><b>Chọn mức giảm</b> — LOD1, LOD2, LOD3, đề xuất theo kích thước mô hình. % là phần được giữ so với lưới gốc.</li>
       <li><b>Tạo các mức LOD</b> — mỗi mức là một lưới thật đã giảm tam giác (edge-collapse), xem trước bằng nút Bản gốc / LOD1 / LOD2 / LOD3.</li>
       <li><b>Xuất</b> — xuất GLB của mức đang chọn (tên file có kèm mức, ví dụ <i>nhanvat2_1-LOD1.glb</i>).</li>
     </ol>
-    <p class="muted">Giảm lưới là thuật toán edge-collapse tự viết (js/lod.js): gộp cạnh ngắn nhất trước. Không dùng quadric metric nên chi tiết mỏng có thể mềm đi — hãy so sánh trong viewport trước khi xuất. Morph target không được giữ; lưới skinned giữ nguyên skin weights.</p>
+    <p class="muted">Giảm lưới là thuật toán edge-collapse tự viết (js/lod.js): gộp cạnh ngắn nhất trước. Không dùng quadric metric nên chi tiết mỏng có thể mềm đi — hãy so sánh trong viewport trước khi xuất. Morph target không được giữ; file đã rig chỉ xử lý hình học — trọng số skin và liên kết bộ xương không được giữ lại ở file xuất (file xuất là GLB tĩnh).</p>
   </div>
 </header>
 <div class="layout viewer-layout">
@@ -50,7 +50,7 @@
     </nav>
     <aside id="scene-panel">
       <h2>TÀI SẢN / ASSET</h2>
-      <p class="muted">Up to 100 MB and about 2M triangles. Static GLB.</p>
+      <p class="muted">Up to 100 MB and about 2M triangles. GLB (tĩnh hoặc đã rig — file rigged chỉ xử lý hình học/UV, không giữ skin/binding).</p>
       <p id="asset-empty" class="muted">Hãy nhập một GLB để bắt đầu.</p>
       <div id="asset-info" hidden></div>
       <h2 style="margin-top:14px">TẠO LOD</h2>
@@ -86,9 +86,9 @@
       </div>
       <div id="empty-state">
         <h2>Chưa tải mô hình</h2>
-        <p>Nhập một GLB tĩnh để tạo các mức LOD nhẹ hơn.</p>
+        <p>Nhập một GLB (tĩnh hoặc đã rig) để tạo các mức LOD nhẹ hơn.</p>
         <button id="btn-import2" class="primary">Nhập GLB</button>
-        <p class="muted">GLB tĩnh · Tối đa 100 MB · File chỉ ở trong trình duyệt của bạn.</p>
+        <p class="muted">GLB (tĩnh hoặc đã rig) · Tối đa 100 MB · File chỉ ở trong trình duyệt của bạn.</p>
       </div>
       <div class="toolbar bottom">
         <span class="muted" style="align-self:center">Quay quanh: kéo · Di chuyển: kéo chuột phải · Thu phóng: cuộn · LOD được tính theo phần trăm so với lưới gốc.</span>

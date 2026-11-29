@@ -1,28 +1,40 @@
 // cleaner-app.js — Mesh Cleaner (browser only).
-// Kept approach from v1: mergeVertices (duplicate weld) + removeDegenerate +
-// GLTFExporter for the cleaned GLB. Extended with: pure-geometry measurement
-// (js/mesh-geometry.js — no three import, same code the Node harness tests),
-// isolated-vertex compaction, optional small-component removal, normals
-// recompute, in-memory Undo, Original/Cleaned toggle, issue overlays
-// (open / non-manifold / problem faces, capped at 2,000 per category),
-// per-shell component review, and the retopology engine selector.
+// Kept approach from v1: removeDegenerate + GLTFExporter for the cleaned
+// GLB. Extended with: pure-geometry measurement (js/mesh-geometry.js — no
+// three import, same code the Node harness tests), isolated-vertex
+// compaction, optional small-component removal, normals recompute, in-memory
+// Undo, Original/Cleaned toggle, issue overlays (boundary / non-manifold /
+// problem faces, capped at 2,000 per category), per-shell component review,
+// and the retopology engine selector.
+//
+// ROUND 3 — matches the real 3DLabTools Mesh Cleaner (observed 2026-11-29):
+// * NO WELD: duplicate positions are INFO (UV/normal seams, valid) and are
+//   never merged. The old mergeVertices step is gone.
+// * Boundary edges (edge used by exactly 1 triangle on WELDED topology)
+//   replace the old raw-index "open edges". Analyzer counts open edges by
+//   raw vertex index, so the two numbers differ (nv2: 23,072 vs 0) — normal.
+// * A file with ANY skin is ANALYZE-ONLY: 0 safe fixes, Apply + export
+//   disabled, "No cleanup needed" / "Analyze only (UNSUPPORTED)".
+// * Apply is disabled whenever safe fixes = 0, even for a static file
+//   (the original nv2 file has 0 safe fixes).
+// Safe fixes = degenerate + zero-area faces + isolated verts (+ small
+// component tris only when "Xóa mảnh nhỏ" is on). See countSafeFixes().
 //
 // Rules: GLB only, max 100 MB. Skinned meshes are MEASURED but never
 // modified (cleaning must not break skin/animations). Multi-group
-// (multi-material) meshes are measured only — mergeVertices would break
-// their material groups. Materials, textures and animations are preserved:
+// (multi-material) meshes are measured only — their material groups are
+// left untouched. Materials, textures and animations are preserved:
 // cleaning touches geometry only; export re-exports the whole scene.
 // The original file is never overwritten; Undo keeps original geometries
 // in memory. Retopology (QuadriFlow / OpenVDB) does NOT run in the browser:
 // the engine selector only records a choice in the clean plan.
 import * as THREE from 'three';
-import { mergeVertices } from 'three/addons/utils/BufferGeometryUtils.js';
 import { GLTFExporter } from 'three/addons/exporters/GLTFExporter.js';
 import { loadCharacterFile } from './import.js';
 import { Viewer } from './viewer.js';
 import {
-  analyzeGeometry, buildCleanPlan, componentOfFace, findProblemEdges,
-  MAX_OVERLAY_PRIMITIVES,
+  analyzeGeometry, buildCleanPlan, componentOfFace, countSafeFixes,
+  findProblemEdges, MAX_OVERLAY_PRIMITIVES,
 } from './mesh-geometry.js';
 
 const $ = (id) => document.getElementById(id);
@@ -143,7 +155,7 @@ function countStats(obj) {
 
 function aggregate(recs, key) {
   const sum = { verts: 0, tris: 0, duplicateVerts: 0, degenerateFaces: 0, zeroAreaFaces: 0,
-    nonManifoldEdges: 0, openEdges: 0, isolatedVerts: 0, isolatedFaces: 0,
+    nonManifoldEdges: 0, openEdges: 0, boundaryEdges: 0, isolatedVerts: 0, isolatedFaces: 0,
     components: 0, smallComponents: 0, smallComponentTris: 0, uvSeams: 0, uvSeamVerts: 0 };
   let uvKnown = false;
   for (const r of recs) {
@@ -154,6 +166,28 @@ function aggregate(recs, key) {
   }
   if (!uvKnown) sum.uvSeams = null;
   return sum;
+}
+
+// Round 3 gates (same rules as the real tool):
+// * analyze-only: the file contains ANY skinned mesh -> measure only, never
+//   clean. 0 safe fixes, Apply + export disabled.
+// * otherwise Apply is enabled only when safe fixes > 0 (degenerate /
+//   zero-area faces + isolated verts, + small-component tris when the
+//   "Xóa mảnh nhỏ" checkbox is on). Duplicate positions are INFO and never
+//   count; boundary edges are never auto-fixed.
+function isAnalyzeOnly() {
+  return records.some((r) => r.skinned);
+}
+function currentSafeFixes(before) {
+  if (isAnalyzeOnly()) return 0;
+  return countSafeFixes(before, { removeSmallComponents: $('opt-small').checked });
+}
+function refreshCleanGate() {
+  const before = aggregate(records, 'before');
+  const safe = currentSafeFixes(before);
+  $('btn-clean').disabled = !model || safe === 0;
+  if (!cleanedApplied) $('btn-export-cleaned').disabled = true;
+  return safe;
 }
 
 // --- rendering ---------------------------------------------------------------
@@ -174,33 +208,43 @@ function issueRows(a) {
     return `<tr><td>${label}</td><td>${fmt(before)}</td><td class="${cls}">${fmt(after)}</td></tr>`;
   };
   return `<table class="clean-table"><tr><th>Vấn đề</th><th>Trước</th><th>Sau</th></tr>` +
-    row('Đỉnh trùng', a.before.duplicateVerts, a.after.duplicateVerts) +
+    row('Đỉnh trùng vị trí (INFO — UV/normal seams, hợp lệ)', a.before.duplicateVerts, a.after.duplicateVerts) +
     row('Tam giác suy biến', a.before.degenerateFaces, a.after.degenerateFaces) +
     row('Mặt diện tích 0', a.before.zeroAreaFaces, a.after.zeroAreaFaces) +
-    row('Cạnh hở', a.before.openEdges, a.after.openEdges) +
+    row('Boundary edges', a.before.boundaryEdges, a.after.boundaryEdges) +
     row('Cạnh non-manifold', a.before.nonManifoldEdges, a.after.nonManifoldEdges) +
     row('Đỉnh cô lập', a.before.isolatedVerts, a.after.isolatedVerts) +
     row('Mảnh nhỏ (< 4 tris)', a.before.smallComponents, a.after.smallComponents) +
     (a.before.uvSeams === null ? '' : row('Đường nối UV', a.before.uvSeams, a.after.uvSeams)) +
     `<tr><td>Thành phần (components)</td><td>${fmt(a.before.components)}</td><td>${fmt(a.after.components)}</td></tr>` +
     `<tr><td>Đỉnh / Tam giác</td><td>${fmt(a.before.verts)} / ${fmt(a.before.tris)}</td><td>${fmt(a.after.verts)} / ${fmt(a.after.tris)}</td></tr>` +
-    `</table>`;
+    `</table>` +
+    `<p class="muted">Boundary edges đếm theo topology (đã gộp đỉnh trùng vị trí). Analyzer đếm "open edges" theo chỉ số đỉnh nên số đó khác số này là bình thường — ví dụ nv2: Analyzer 23,072 vs Cleaner boundary 0. Đỉnh trùng vị trí là thông tin (seam), không phải lỗi cần sửa.</p>`;
 }
 
 function renderResults() {
   const before = aggregate(records, 'before');
   const after = cleanedApplied ? aggregate(records, 'after') : null;
+  const analyzeOnly = isAnalyzeOnly();
+  const safe = currentSafeFixes(before);
   if (!after) {
-    $('clean-results').innerHTML =
-      `<p class="muted">Hãy nhập một GLB để xem những gì có thể sửa an toàn.</p>` +
-      issueRows({ before, after: before }).replaceAll('Sau', 'Sau (chưa làm sạch)');
+    const status = analyzeOnly
+      ? `<p class="warn">Analyze only (UNSUPPORTED) — file có skin: chỉ đo, không sửa. No cleanup needed.</p>`
+      : safe === 0
+        ? `<p class="muted">No cleanup needed — 0 sửa an toàn (đỉnh trùng vị trí là thông tin, boundary edges không tự sửa).</p>`
+        : `<p class="muted">Hãy nhập một GLB để xem những gì có thể sửa an toàn.</p>`;
+    $('clean-results').innerHTML = status +
+      issueRows({ before, after: before }).replaceAll('Sau', 'Sau (chưa làm sạch)') +
+      `<p class="muted">Sửa an toàn: <b>${fmt(safe)}</b> (mặt suy biến/diện tích 0 + đỉnh cô lập` +
+      ($('opt-small').checked ? ' + mảnh nhỏ' : '') + `).</p>`;
     return;
   }
   const skipped = records.filter((r) => r.skippedReason).map((r) => r.name).join(', ');
   $('clean-results').innerHTML = issueRows({ before, after }) +
-    `<p class="muted">Đã gỡ ${fmt(before.duplicateVerts - after.duplicateVerts)} đỉnh trùng, ` +
+    `<p class="muted">Đã gỡ ` +
     `${fmt(before.degenerateFaces + before.zeroAreaFaces - after.degenerateFaces - after.zeroAreaFaces)} mặt suy biến/diện tích 0, ` +
-    `${fmt(before.openEdges - after.openEdges)} cạnh hở (nhờ hàn đỉnh).</p>` +
+    `${fmt(before.isolatedVerts - after.isolatedVerts)} đỉnh cô lập. ` +
+    `Đỉnh trùng vị trí được giữ nguyên (thông tin seam, không hàn).</p>` +
     (skipped ? `<p class="warn">Không đụng tới: ${skipped} — ${records.find((r) => r.skippedReason)?.skippedReason || ''}</p>` : '') +
     `<p class="muted">Vật liệu, texture và hoạt ảnh được giữ nguyên. Có thể Undo.</p>`;
 }
@@ -209,7 +253,13 @@ function renderPlan() {
   const before = aggregate(records, 'before');
   const rows = buildCleanPlan(before);
   const engine = $('sel-engine').selectedOptions[0]?.textContent || '';
-  $('clean-plan').innerHTML = rows.map((r) =>
+  const analyzeOnly = isAnalyzeOnly();
+  const safe = currentSafeFixes(before);
+  $('clean-plan').innerHTML =
+    (analyzeOnly
+      ? `<p class="warn">Analyze only (UNSUPPORTED) — file có skin: chỉ đo, không sửa. Sửa an toàn: 0.</p>`
+      : `<p class="muted">Sửa an toàn: <b>${fmt(safe)}</b> — đỉnh trùng vị trí là thông tin (không tính), boundary edges không tự sửa.</p>`) +
+    rows.map((r) =>
     `<div class="plan-row"><span>${r.label}${r.count === null ? '' : ` — <b>${fmt(r.count)}</b>`}</span>` +
     `<span class="${r.fixable ? '' : 'fix-no'}">${r.fixable ? 'Tự sửa' : 'Xem tay'}</span></div>` +
     `<div class="plan-row" style="border:0;padding-top:0"><span class="muted">${r.action}</span></div>`).join('') +
@@ -252,7 +302,7 @@ function rebuildMarkers() {
     if (!geo?.attributes?.position) continue;
     const pos = geo.attributes.position.array;
     const idx = geo.index ? geo.index.array : null;
-    const { openEdges, nonManifoldEdges, problemFaces } = findProblemEdges(pos, idx);
+    const { boundaryEdges, nonManifoldEdges, problemFaces } = findProblemEdges(pos, idx);
     const markers = {};
     const take = (list, budgetKey) => {
       const room = MAX_OVERLAY_PRIMITIVES - overlayBudget[budgetKey];
@@ -260,7 +310,7 @@ function rebuildMarkers() {
       overlayBudget[budgetKey] += slice.length;
       return slice;
     };
-    const open = take(openEdges, 'open');
+    const open = take(boundaryEdges, 'open');
     if (open.length) markers.open = lineSegments(open, pos, 0xf08c00);
     const nonman = take(nonManifoldEdges, 'nonman');
     if (nonman.length) markers.nonman = lineSegments(nonman, pos, 0xe03131);
@@ -322,7 +372,7 @@ async function onImport(file) {
         mesh: o, name: o.name || '(mesh)', skinned, multiGroup,
         originalGeo: o.geometry.clone(), cleanedGeo: null, before, after: null,
         skippedReason: skinned ? 'skinned mesh — chỉ đo, không sửa để giữ skin/hoạt ảnh'
-          : multiGroup ? 'đa vật liệu (nhiều group) — hàn đỉnh sẽ phá group vật liệu' : null,
+          : multiGroup ? 'đa vật liệu (nhiều group) — chỉ đo, giữ nguyên group vật liệu' : null,
       });
     });
     cleanedApplied = false;
@@ -338,15 +388,20 @@ async function onImport(file) {
     applyGeomView();
     $('btn-review').disabled = false;
     $('sel-engine').disabled = false;
-    $('btn-clean').disabled = false;
-    $('btn-export-cleaned').disabled = false;
-    $('btn-export-retopo').disabled = false;
+    $('btn-export-retopo').disabled = isAnalyzeOnly();
     $('tb-cleaned').disabled = true;
     $('btn-undo').disabled = true;
+    // Round 3 gate: Apply (+ cleaned export) stay disabled in analyze-only
+    // mode and whenever safe fixes = 0 — even for a static file with 0
+    // errors. Export is only enabled after a successful Apply.
+    $('btn-export-cleaned').disabled = true;
+    refreshCleanGate();
     $('tb-original').classList.add('on');
     $('tb-cleaned').classList.remove('on');
     setStep(1, 'done'); setStep(2, 'active'); setStep(3, ''); setStep(4, '');
-    toast(`Đã nhập ${file.name} — ${fmt(stats.tris)} tris, ${records.length} mesh. Xem kết quả đo ở cột phải.`);
+    toast(isAnalyzeOnly()
+      ? `Đã nhập ${file.name} — file có skin: Analyze only (UNSUPPORTED), chỉ đo, không sửa. No cleanup needed.`
+      : `Đã nhập ${file.name} — ${fmt(stats.tris)} tris, ${records.length} mesh. Xem kết quả đo ở cột phải.`);
   } catch (err) {
     toast(`Không mở được file: ${err.message}`);
   }
@@ -354,17 +409,23 @@ async function onImport(file) {
 
 function applyClean() {
   if (!model) return;
-  const tol = parseFloat($('sel-tolerance').value);
+  // Round 3 gates (defense in depth — the button is already disabled):
+  // analyze-only files are never cleaned, and there is nothing to apply
+  // when safe fixes = 0.
+  if (isAnalyzeOnly()) { toast('Analyze only (UNSUPPORTED) — file có skin, chỉ đo, không sửa.'); return; }
+  const safe = currentSafeFixes(aggregate(records, 'before'));
+  if (safe === 0) { toast('No cleanup needed — 0 sửa an toàn, không có gì để áp dụng.'); return; }
   const doNormals = $('opt-normals').checked;
   const doIsolated = $('opt-isolated').checked;
   const doSmall = $('opt-small').checked;
-  let merged = 0, degen = 0, isoRemoved = 0, smallFaces = 0, smallComps = 0, skipped = 0;
+  let degen = 0, isoRemoved = 0, smallFaces = 0, smallComps = 0, skipped = 0;
   for (const r of records) {
     if (r.skippedReason) { skipped++; r.after = r.before; continue; }
-    let geo = r.originalGeo.clone();
-    const beforeVerts = geo.attributes.position.count;
-    geo = mergeVertices(geo, tol);
-    merged += beforeVerts - geo.attributes.position.count;
+    // NO WELD (Round 3): duplicate positions are INFO (UV/normal seams)
+    // and are preserved — the old mergeVertices step is gone. Only
+    // degenerate/zero-area faces, isolated verts and (optionally) small
+    // components are removed.
+    const geo = r.originalGeo.clone();
     degen += removeDegenerate(geo);
     if (doSmall) {
       const s = removeSmallComponents(geo, 4);
@@ -380,6 +441,7 @@ function applyClean() {
   view = 'cleaned';
   $('tb-cleaned').disabled = false;
   $('btn-undo').disabled = false;
+  $('btn-export-cleaned').disabled = false;
   $('tb-cleaned').classList.add('on');
   $('tb-original').classList.remove('on');
   renderResults();
@@ -387,9 +449,10 @@ function applyClean() {
   rebuildMarkers();
   applyGeomView();
   setStep(2, 'done'); setStep(3, 'done'); setStep(4, 'active');
-  toast(`Đã làm sạch: gỡ ${fmt(merged)} đỉnh trùng, ${fmt(degen)} mặt suy biến, ${fmt(isoRemoved)} đỉnh cô lập` +
+  toast(`Đã làm sạch: gỡ ${fmt(degen)} mặt suy biến, ${fmt(isoRemoved)} đỉnh cô lập` +
     (doSmall ? `, ${fmt(smallFaces)} mặt thuộc ${fmt(smallComps)} mảnh nhỏ` : '') +
-    (skipped ? ` — ${skipped} mesh skinned/đa vật liệu không đụng tới.` : '.'));
+    `. Đỉnh trùng vị trí được giữ nguyên (thông tin seam).` +
+    (skipped ? ` — ${skipped} mesh skinned/đa vật liệu không đụng tới.` : ''));
 }
 
 function undoClean() {
@@ -404,6 +467,7 @@ function undoClean() {
   $('tb-cleaned').classList.remove('on');
   $('tb-cleaned').disabled = true;
   $('btn-undo').disabled = true;
+  $('btn-export-cleaned').disabled = true; // nothing cleaned to export anymore
   renderResults();
   renderPlan();
   rebuildMarkers();
@@ -481,6 +545,9 @@ function init() {
       `Xuất GLB retopology cần chạy engine thật (QuadriFlow / OpenVDB) ngoài trình duyệt.`);
   };
   $('sel-engine').addEventListener('change', renderPlan);
+  // "Xóa mảnh nhỏ" changes the safe-fix count, so the Apply gate and the
+  // plan must refresh when it is toggled.
+  $('opt-small').addEventListener('change', () => { refreshCleanGate(); renderResults(); renderPlan(); });
   $('tb-original').onclick = () => setView('original');
   $('tb-cleaned').onclick = () => setView('cleaned');
   $('tb-fit').onclick = () => viewer.fitModel();

@@ -9,7 +9,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
 import { fileURLToPath } from 'node:url';
-import { analyzeModel, scoreReadiness, PROFILES, formatBytes } from '../js/analyzer.js';
+import { analyzeModel, scoreReadiness, measureTopology, PROFILES, formatBytes } from '../js/analyzer.js';
 
 const NV2 = path.resolve(process.env.HOME, 'workspace/nhanvat23');
 const OUT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), 'test-analyzer.json');
@@ -111,6 +111,8 @@ function measureGLB(filePath) {
   const meshes = gltf.json.meshes || [];
   let tris = 0, verts = 0;
   const positions = [];
+  const indices = [];
+  const uvs = [];
   let skinVerts = 0, skinUnweighted = 0, skinMaxDev = 0;
   let meshNodes = 0;
   for (let ni = 0; ni < gltf.json.nodes.length; ni++) {
@@ -121,9 +123,11 @@ function measureGLB(filePath) {
     for (const prim of mesh.primitives) {
       const pos = readAccessor(gltf, prim.attributes.POSITION);
       const idx = prim.indices !== undefined ? readAccessor(gltf, prim.indices) : null;
+      const tex = prim.attributes.TEXCOORD_0 !== undefined ? readAccessor(gltf, prim.attributes.TEXCOORD_0) : null;
       verts += pos.count;
       tris += Math.round((idx ? idx.count : pos.count) / 3);
       const w = worlds[ni];
+      const base = positions.length;
       for (let i = 0; i < pos.count; i++) {
         const x = pos.data[i * 3], y = pos.data[i * 3 + 1], z = pos.data[i * 3 + 2];
         positions.push([
@@ -131,7 +135,11 @@ function measureGLB(filePath) {
           w[1] * x + w[5] * y + w[9] * z + w[13],
           w[2] * x + w[6] * y + w[10] * z + w[14],
         ]);
+        if (tex) uvs.push(tex.data[i * 2], tex.data[i * 2 + 1]);
+        else uvs.push(NaN, NaN);
       }
+      const n = idx ? idx.count : pos.count;
+      for (let i = 0; i < n; i++) indices.push(base + (idx ? idx.data[i] : i));
       if (prim.attributes.JOINTS_0 !== undefined && prim.attributes.WEIGHTS_0 !== undefined) {
         const wt = readAccessor(gltf, prim.attributes.WEIGHTS_0);
         for (let i = 0; i < wt.count; i++) {
@@ -164,7 +172,7 @@ function measureGLB(filePath) {
     height: maxY - minY, feetMinY: minY,
     bones: jointCount,
     animations: (gltf.json.animations || []).length,
-    positions,
+    positions, indices, uvs,
     skin: skinVerts ? { verts: skinVerts, unweighted: skinUnweighted, maxDev: skinMaxDev, checked: skinVerts } : null,
   };
 }
@@ -189,6 +197,9 @@ check('good rigged model: no issues', goodRigged.issues.length === 0, JSON.strin
 check('good rigged model: web 100', goodRigged.readiness.web.score === 100, `web=${goodRigged.readiness.web.score}`);
 check('good rigged model: game 100', goodRigged.readiness.game.score === 100, `game=${goodRigged.readiness.game.score}`);
 check('good rigged model: dcc 95 (topology not verifiable from counts)', goodRigged.readiness.dcc.score === 95, `dcc=${goodRigged.readiness.dcc.score}`);
+check('good rigged model: web verdict Sẵn sàng (mọi check pass, 0 issue)', goodRigged.readiness.web.verdict === 'Sẵn sàng', `web=${goodRigged.readiness.web.verdict}`);
+check('good rigged model: game verdict Sẵn sàng (mọi check pass, 0 issue)', goodRigged.readiness.game.verdict === 'Sẵn sàng', `game=${goodRigged.readiness.game.verdict}`);
+check('good rigged model: dcc verdict Cần xem lại (Topology DCC warn — không kiểm chứng được từ counts — dù điểm 95)', goodRigged.readiness.dcc.verdict === 'Cần xem lại', `dcc=${goodRigged.readiness.dcc.verdict} score=${goodRigged.readiness.dcc.score}`);
 
 const heavy = analyzeModel({
   name: 'heavy.glb', sizeBytes: 60 * 1024 * 1024, tris: 300000, verts: 200000, meshes: 60,
@@ -199,6 +210,8 @@ const heavy = analyzeModel({
 check('heavy mesh-only: web score < 60 (tris + file + texture fail)', heavy.readiness.web.score < 60, `web=${heavy.readiness.web.score}`);
 check('heavy mesh-only: game score < web? game looser budgets', heavy.readiness.game.score >= heavy.readiness.web.score, `game=${heavy.readiness.game.score} web=${heavy.readiness.web.score}`);
 check('heavy mesh-only: NO_RIG + FEET_FLOATING issues', heavy.issues.some((i) => i.code === 'NO_RIG') && heavy.issues.some((i) => i.code === 'FEET_FLOATING'));
+check('heavy mesh-only: verdict Cần xem lại ở cả 3 profile (có issue — luật H1: ≥1 issue → Cần xem lại, bất kể điểm < 60)', heavy.readiness.web.verdict === 'Cần xem lại' && heavy.readiness.game.verdict === 'Cần xem lại' && heavy.readiness.dcc.verdict === 'Cần xem lại',
+  `web=${heavy.readiness.web.verdict} game=${heavy.readiness.game.verdict} dcc=${heavy.readiness.dcc.verdict}`);
 
 const badSkin = analyzeModel({
   name: 'badskin.glb', sizeBytes: 1000000, tris: 10000, verts: 8000, meshes: 1,
@@ -210,6 +223,22 @@ check('bad skin: SKIN_UNWEIGHTED + SKIN_DEV High issues', badSkin.issues.some((i
 check('flat positions accepted (normalises to triples)', analyzeModel({ tris: 100, verts: 50, meshes: 1, height: 1, positions: [0, 0.8, 0, 0, 0.9, 0] }).metrics.positionsCount === 2);
 check('scoreReadiness direct: unknown profile falls back to web', scoreReadiness(goodRigged.metrics, 'nope').profile === 'web');
 check('no-texture model: NO_TEXTURE Low issue', analyzeModel({ tris: 100, verts: 50, meshes: 1, height: 1, positions: [[0, 0.5, 0]], textures: [] }).issues.some((i) => i.code === 'NO_TEXTURE' && i.severity === 'Low'));
+
+// measureTopology unit tests (synthetic, locks the definitions in js/analyzer.js).
+check('measureTopology: null without an index buffer (never guessed from sequential vertices)', measureTopology([0, 0, 0, 1, 0, 0, 0, 1, 0], null) === null);
+{
+  // f0 ABC + f1 BDE share vertex B (index 1) but no edge -> 1 component;
+  // f2 FGH is disjoint -> 2 components total. f0 has collapsed UVs.
+  const pos = [0, 0, 0, 1, 0, 0, 0, 1, 0, 2, 0, 0, 1, 1, 0, 5, 5, 5, 6, 5, 5, 5, 6, 5];
+  const idx = [0, 1, 2, 1, 3, 4, 5, 6, 7];
+  // 8 verts: f0 ABC all UV (0,0) -> collapsed; f1 BDE and f2 FGH normal UVs.
+  const uv = [0, 0, 0, 0, 0, 0, 1, 0, 0, 1, 0, 0, 1, 0, 0, 1];
+  const topo = measureTopology(pos, idx, uv);
+  check('measureTopology: shared-vertex union-find gives 2 components', topo && topo.components === 2, `got ${topo?.components}`);
+  check('measureTopology: collapsed UV face counted (f0, all UVs equal)', topo && topo.collapsedUvFaces === 1, `got ${topo?.collapsedUvFaces}`);
+  check('measureTopology: 9 open edges (no shared edges at all)', topo && topo.openEdges === 9, `got ${topo?.openEdges}`);
+  check('measureTopology: 0 non-manifold, 0 tiny faces (equal areas)', topo && topo.nonManifoldEdges === 0 && topo.tinyFaces === 0, JSON.stringify(topo));
+}
 
 // ---------- real nv2 files ----------
 console.log('--- real nv2 ---');
@@ -230,8 +259,13 @@ for (const [key, spec] of Object.entries(FILES)) {
   const res = analyzeModel(input, 'web');
   const m = res.metrics;
   console.log(`  tris=${m.tris} verts=${m.verts} meshes=${m.meshes} materials=${m.materials} textures=${m.textureCount} (${m.textureMaxDim}px, ${formatBytes(m.textureBytes)}) bones=${m.bones} skins=${m.skinnedMeshes} height=${m.height.toFixed(3)} feet=${m.feetMinY.toFixed(4)}`);
+  const tp = m.topology;
+  console.log(`  topology: components=${tp ? tp.components : 'n/a'} collapsedUV=${tp ? tp.collapsedUvFaces : 'n/a'} tiny=${tp ? tp.tinyFaces : 'n/a'} openEdges=${tp ? tp.openEdges : 'n/a'} nonManifold=${tp ? tp.nonManifoldEdges : 'n/a'}`);
   console.log(`  readiness: web ${res.readiness.web.score} (${res.readiness.web.verdict}) · game ${res.readiness.game.score} (${res.readiness.game.verdict}) · dcc ${res.readiness.dcc.score} (${res.readiness.dcc.verdict})`);
   console.log(`  issues (${res.issues.length}): ${res.issues.map((i) => `[${i.severity}] ${i.code}`).join(', ') || 'none'}`);
+  check(`${key}: verdict Cần xem lại ở cả 3 profile (có issue — luật H1 vòng 3, bất kể điểm)`,
+    res.readiness.web.verdict === 'Cần xem lại' && res.readiness.game.verdict === 'Cần xem lại' && res.readiness.dcc.verdict === 'Cần xem lại',
+    `web=${res.readiness.web.score}/${res.readiness.web.verdict} game=${res.readiness.game.score}/${res.readiness.game.verdict} dcc=${res.readiness.dcc.score}/${res.readiness.dcc.verdict}`);
   const e = spec.expect;
   check(`${key}: tris=${e.tris}`, m.tris === e.tris, `got ${m.tris}`);
   check(`${key}: verts=${e.verts}`, m.verts === e.verts, `got ${m.verts}`);
@@ -239,8 +273,12 @@ for (const [key, spec] of Object.entries(FILES)) {
   check(`${key}: textures ${e.texDim}px, ${e.texBytes} B total`, m.textureMaxDim === e.texDim && m.textureBytes === e.texBytes, `got ${m.textureMaxDim}px / ${m.textureBytes} B`);
   check(`${key}: bones=${e.bones} skins=${e.skins}`, m.bones === e.bones && m.skinnedMeshes === e.skins);
   check(`${key}: height 1.0m, feet at 0`, Math.abs(m.height - e.height) < 0.001 && Math.abs(m.feetMinY - e.feet) < 0.001, `h=${m.height.toFixed(3)} feet=${m.feetMinY}`);
+  check(`${key}: topology measured (index buffer + UVs passed)`, !!tp, tp ? '' : 'topology is null');
   results[key] = { file: spec.path, size: buf.length, md5, metrics: { tris: m.tris, verts: m.verts, meshes: m.meshes, materials: m.materials, textures: m.textureCount, textureMaxDim: m.textureMaxDim, textureBytes: m.textureBytes, bones: m.bones, skinnedMeshes: m.skinnedMeshes, height: +m.height.toFixed(4), feetMinY: +m.feetMinY.toFixed(4) },
+    topology: tp,
     readiness: { web: res.readiness.web.score, game: res.readiness.game.score, dcc: res.readiness.dcc.score },
+    verdicts: { web: res.readiness.web.verdict, game: res.readiness.game.verdict, dcc: res.readiness.dcc.verdict },
+    issueCount: res.issues.length,
     issues: res.issues };
 }
 
@@ -248,21 +286,43 @@ const r1 = analyzeModel(measureGLB(path.join(NV2, FILES.nv2_1.path)), 'web');
 check('nv2_1: MUST report exactly 50,000 tris', r1.metrics.tris === 50000, `got ${r1.metrics.tris}`);
 check('nv2_1: NECK_NO_GEOMETRY Critical (real 3DLabTools error reproduced)', r1.issues.some((i) => i.code === 'NECK_NO_GEOMETRY' && i.severity === 'Critical'));
 check('nv2_1: NO_RIG High (mesh-only, 0 bones)', r1.issues.some((i) => i.code === 'NO_RIG' && i.severity === 'High'));
-check('nv2_1: readiness web 97 / game 80 / dcc 70', r1.readiness.web.score === 97 && r1.readiness.game.score === 80 && r1.readiness.dcc.score === 70,
+check('nv2_1: topology components 1,231 / collapsed UV 13 / tiny 552 / open edges 23,072 / non-manifold 0',
+  r1.metrics.topology && r1.metrics.topology.components === 1231 && r1.metrics.topology.collapsedUvFaces === 13
+  && r1.metrics.topology.tinyFaces === 552 && r1.metrics.topology.openEdges === 23072 && r1.metrics.topology.nonManifoldEdges === 0,
+  JSON.stringify(r1.metrics.topology));
+check('nv2_1: readiness web 92 / game 75 / dcc 73 (topology warnings now deduct; DCC topology is warn, not fail, because 0 non-manifold were measured)', r1.readiness.web.score === 92 && r1.readiness.game.score === 75 && r1.readiness.dcc.score === 73,
   `web=${r1.readiness.web.score} game=${r1.readiness.game.score} dcc=${r1.readiness.dcc.score}`);
 const r2 = analyzeModel(measureGLB(path.join(NV2, FILES.nv2_rigged.path)), 'web');
 check('nv2_Rigged: no NO_RIG / no neck issue (rig already exists)', !r2.issues.some((i) => i.code === 'NO_RIG' || i.code === 'NECK_NO_GEOMETRY'));
-check('nv2_Rigged: readiness web 100 / game 100 / dcc 95', r2.readiness.web.score === 100 && r2.readiness.game.score === 100 && r2.readiness.dcc.score === 95,
+check('nv2_Rigged: exactly 2 issues, both Medium (MANY_COMPONENTS + COLLAPSED_UV — the real tool\'s 2 warnings)',
+  r2.issues.length === 2 && r2.issues.every((i) => i.severity === 'Medium')
+  && r2.issues.some((i) => i.code === 'MANY_COMPONENTS') && r2.issues.some((i) => i.code === 'COLLAPSED_UV'),
+  r2.issues.map((i) => `[${i.severity}] ${i.code}`).join(', '));
+check('nv2_Rigged: components 1,231 ~ real 1,249 ±5% (shared-vertex union-find; shared-edge would give exactly 1,249)',
+  r2.metrics.topology && Math.abs(r2.metrics.topology.components - 1249) / 1249 <= 0.05, `got ${r2.metrics.topology?.components}`);
+check('nv2_Rigged: collapsed UV faces 13 ±2 (real 13)', r2.metrics.topology && Math.abs(r2.metrics.topology.collapsedUvFaces - 13) <= 2, `got ${r2.metrics.topology?.collapsedUvFaces}`);
+check('nv2_Rigged: tiny faces 552 exact (real 552; clone definition: area < 7% of mean face area)',
+  r2.metrics.topology && r2.metrics.topology.tinyFaces === 552, `got ${r2.metrics.topology?.tinyFaces}`);
+check('nv2_Rigged: open edges 23,072 exact (real) / non-manifold 0',
+  r2.metrics.topology && r2.metrics.topology.openEdges === 23072 && r2.metrics.topology.nonManifoldEdges === 0,
+  `open=${r2.metrics.topology?.openEdges} nonManifold=${r2.metrics.topology?.nonManifoldEdges}`);
+check('nv2_Rigged: readiness web 95 / game 95 / dcc 93 — in the real bands (real: Web 95 / Game 94 / DCC 96; targets Web 90–97, Game 90–96, DCC 93–98)', r2.readiness.web.score === 95 && r2.readiness.game.score === 95 && r2.readiness.dcc.score === 93,
   `web=${r2.readiness.web.score} game=${r2.readiness.game.score} dcc=${r2.readiness.dcc.score}`);
+check('nv2_Rigged (H1): verdict Cần xem lại ở cả 3 profile dù điểm 95/95/93 (2 issue Medium — khớp thật: Web 95 / Game 94 / DCC 96 đều Needs Review)',
+  r2.readiness.web.verdict === 'Cần xem lại' && r2.readiness.game.verdict === 'Cần xem lại' && r2.readiness.dcc.verdict === 'Cần xem lại',
+  `web=${r2.readiness.web.score}/${r2.readiness.web.verdict} game=${r2.readiness.game.score}/${r2.readiness.game.verdict} dcc=${r2.readiness.dcc.score}/${r2.readiness.dcc.verdict}`);
 check('nv2_Rigged: skin weights clean (0 unweighted, maxDev < 0.001 — float32 rounding)', r2.metrics.skin && r2.metrics.skin.unweighted === 0 && r2.metrics.skin.maxDev < 0.001,
   JSON.stringify(r2.metrics.skin));
 const r3 = analyzeModel(measureGLB(path.join(NV2, FILES.nv2_neckfix.path)), 'web');
 check('nv2_NeckFix: 52,016 tris (neck cylinder adds 2,016)', r3.metrics.tris === 52016, `got ${r3.metrics.tris}`);
 check('nv2_NeckFix: neck issue GONE (neck geometry present)', !r3.issues.some((i) => i.code === 'NECK_NO_GEOMETRY'));
-check('nv2_NeckFix: readiness web 97 / game 80 / dcc 70 (still mesh-only)', r3.readiness.web.score === 97 && r3.readiness.game.score === 80 && r3.readiness.dcc.score === 70,
+check('nv2_NeckFix: topology components 1,283 / collapsed UV 2,029 (neck cylinder UVs are degenerate) / tiny 616 / open edges 25,184',
+  r3.metrics.topology && r3.metrics.topology.components === 1283 && r3.metrics.topology.collapsedUvFaces === 2029 && r3.metrics.topology.tinyFaces === 616 && r3.metrics.topology.openEdges === 25184,
+  JSON.stringify(r3.metrics.topology));
+check('nv2_NeckFix: readiness web 90 / game 73 / dcc 72 (still mesh-only; collapsed-UV fail tier deducts more here)', r3.readiness.web.score === 90 && r3.readiness.game.score === 73 && r3.readiness.dcc.score === 72,
   `web=${r3.readiness.web.score} game=${r3.readiness.game.score} dcc=${r3.readiness.dcc.score}`);
 
-fs.writeFileSync(OUT, JSON.stringify({ generatedAt: new Date().toISOString(), note: 'Read-only test on real nv2 GLBs in ~/workspace/nhanvat23 (no files copied into the repo). Readiness scores are the clone\'s own budgets (Web 100k tris / Game 200k / DCC 500k), not the real tool\'s scores — the real tool was only observed in empty state, so no post-import scores exist to compare against.', results }, null, 2));
+fs.writeFileSync(OUT, JSON.stringify({ generatedAt: new Date().toISOString(), note: 'Read-only test on real nv2 GLBs in ~/workspace/nhanvat23 (no files copied into the repo). Readiness scores use the clone\'s OWN self-defined formula (see the formula comment in js/analyzer.js) — NOT the real tool\'s formula, which 3DLabTools does not publish. Calibrated 2026-11-29 against the real Analyzer measurement on nhanvat2_Rigged.glb (real: Web 95 / Game 94 / DCC 96, 2 warnings: components 1,249, collapsed UV 13, open edges 23,072, tiny faces 552, non-manifold 0); clone now reports Web 95 / Game 95 / DCC 93 with exactly those 2 warnings. Verdict (H1, vòng 3): 0 issue → \'Sẵn sàng\', ≥1 issue → \'Cần xem lại\' — cả 3 file nv2 đều có issue nên đều \'Cần xem lại\' ở cả 3 profile, khớp thật (rigged thật Web 95 / Game 94 / DCC 96 đều Needs Review). Topology definitions (shared-vertex components, collapsed UV eps 1e-8, tiny = area < 7% of mean face area) are the clone\'s own, documented in js/analyzer.js.', results }, null, 2));
 console.log(`\nWrote ${OUT}`);
 console.log(`==== ${pass} PASS / ${fail} FAIL ====`);
 if (fail) process.exit(1);

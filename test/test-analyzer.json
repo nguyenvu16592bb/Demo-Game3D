@@ -1,6 +1,6 @@
 {
-  "generatedAt": "2026-11-28T23:51:52.157Z",
-  "note": "Read-only test on real nv2 GLBs in ~/workspace/nhanvat23 (no files copied into the repo). Readiness scores are the clone's own budgets (Web 100k tris / Game 200k / DCC 500k), not the real tool's scores — the real tool was only observed in empty state, so no post-import scores exist to compare against.",
+  "generatedAt": "2026-11-29T00:20:06.887Z",
+  "note": "Read-only test on real nv2 GLBs in ~/workspace/nhanvat23 (no files copied into the repo). Readiness scores use the clone's OWN self-defined formula (see the formula comment in js/analyzer.js) — NOT the real tool's formula, which 3DLabTools does not publish. Calibrated 2026-11-29 against the real Analyzer measurement on nhanvat2_Rigged.glb (real: Web 95 / Game 94 / DCC 96, 2 warnings: components 1,249, collapsed UV 13, open edges 23,072, tiny faces 552, non-manifold 0); clone now reports Web 95 / Game 95 / DCC 93 with exactly those 2 warnings. Verdict (H1, vòng 3): 0 issue → 'Sẵn sàng', ≥1 issue → 'Cần xem lại' — cả 3 file nv2 đều có issue nên đều 'Cần xem lại' ở cả 3 profile, khớp thật (rigged thật Web 95 / Game 94 / DCC 96 đều Needs Review). Topology definitions (shared-vertex components, collapsed UV eps 1e-8, tiny = area < 7% of mean face area) are the clone's own, documented in js/analyzer.js.",
   "results": {
     "nv2_1": {
       "file": "nhanvat2_1.glb",
@@ -19,16 +19,46 @@
         "height": 1,
         "feetMinY": 0
       },
-      "readiness": {
-        "web": 97,
-        "game": 80,
-        "dcc": 70
+      "topology": {
+        "trisMeasured": 50000,
+        "components": 1231,
+        "collapsedUvFaces": 13,
+        "uvFaces": 50000,
+        "uvCoverage": 1,
+        "tinyFaces": 552,
+        "medianFaceArea": 0.00002943104809856068,
+        "meanFaceArea": 0.00004018393155890675,
+        "openEdges": 23072,
+        "nonManifoldEdges": 0,
+        "degenerateFaces": 0,
+        "zeroAreaFaces": 0
       },
+      "readiness": {
+        "web": 92,
+        "game": 75,
+        "dcc": 73
+      },
+      "verdicts": {
+        "web": "Cần xem lại",
+        "game": "Cần xem lại",
+        "dcc": "Cần xem lại"
+      },
+      "issueCount": 4,
       "issues": [
         {
           "severity": "High",
           "code": "NO_RIG",
           "text": "Không có skinned mesh và không có xương — nhân vật chưa rig, cần tạo skeleton trước (xem Animation Tool → Tạo bộ xương & Skin)."
+        },
+        {
+          "severity": "Medium",
+          "code": "MANY_COMPONENTS",
+          "text": "1,231 connected components — khuyến nghị 0–200. File có nhiều mảnh rời (quần áo / phụ kiện tách riêng); hợp nhất các mesh sẽ giảm số này."
+        },
+        {
+          "severity": "Medium",
+          "code": "COLLAPSED_UV",
+          "text": "13 collapsed UV faces (diện tích UV ≈ 0, khuyến nghị 0) — các mặt này gộp về cùng 1 điểm UV nên texture tại đó bị kéo/vỡ."
         },
         {
           "severity": "Critical",
@@ -54,12 +84,43 @@
         "height": 1,
         "feetMinY": 0
       },
-      "readiness": {
-        "web": 100,
-        "game": 100,
-        "dcc": 95
+      "topology": {
+        "trisMeasured": 50000,
+        "components": 1231,
+        "collapsedUvFaces": 13,
+        "uvFaces": 50000,
+        "uvCoverage": 1,
+        "tinyFaces": 552,
+        "medianFaceArea": 0.00002943104809856068,
+        "meanFaceArea": 0.00004018393155890675,
+        "openEdges": 23072,
+        "nonManifoldEdges": 0,
+        "degenerateFaces": 0,
+        "zeroAreaFaces": 0
       },
-      "issues": []
+      "readiness": {
+        "web": 95,
+        "game": 95,
+        "dcc": 93
+      },
+      "verdicts": {
+        "web": "Cần xem lại",
+        "game": "Cần xem lại",
+        "dcc": "Cần xem lại"
+      },
+      "issueCount": 2,
+      "issues": [
+        {
+          "severity": "Medium",
+          "code": "MANY_COMPONENTS",
+          "text": "1,231 connected components — khuyến nghị 0–200. File có nhiều mảnh rời (quần áo / phụ kiện tách riêng); hợp nhất các mesh sẽ giảm số này."
+        },
+        {
+          "severity": "Medium",
+          "code": "COLLAPSED_UV",
+          "text": "13 collapsed UV faces (diện tích UV ≈ 0, khuyến nghị 0) — các mặt này gộp về cùng 1 điểm UV nên texture tại đó bị kéo/vỡ."
+        }
+      ]
     },
     "nv2_neckfix": {
       "file": "nhanvat2_NeckFix.glb",
@@ -78,16 +139,46 @@
         "height": 1,
         "feetMinY": 0
       },
-      "readiness": {
-        "web": 97,
-        "game": 80,
-        "dcc": 70
+      "topology": {
+        "trisMeasured": 52016,
+        "components": 1283,
+        "collapsedUvFaces": 2029,
+        "uvFaces": 52016,
+        "uvCoverage": 1,
+        "tinyFaces": 616,
+        "medianFaceArea": 0.000030880083904418084,
+        "meanFaceArea": 0.000041782055786614715,
+        "openEdges": 25184,
+        "nonManifoldEdges": 0,
+        "degenerateFaces": 0,
+        "zeroAreaFaces": 0
       },
+      "readiness": {
+        "web": 90,
+        "game": 73,
+        "dcc": 72
+      },
+      "verdicts": {
+        "web": "Cần xem lại",
+        "game": "Cần xem lại",
+        "dcc": "Cần xem lại"
+      },
+      "issueCount": 3,
       "issues": [
         {
           "severity": "High",
           "code": "NO_RIG",
           "text": "Không có skinned mesh và không có xương — nhân vật chưa rig, cần tạo skeleton trước (xem Animation Tool → Tạo bộ xương & Skin)."
+        },
+        {
+          "severity": "Medium",
+          "code": "MANY_COMPONENTS",
+          "text": "1,283 connected components — khuyến nghị 0–200. File có nhiều mảnh rời (quần áo / phụ kiện tách riêng); hợp nhất các mesh sẽ giảm số này."
+        },
+        {
+          "severity": "Medium",
+          "code": "COLLAPSED_UV",
+          "text": "2,029 collapsed UV faces (diện tích UV ≈ 0, khuyến nghị 0) — các mặt này gộp về cùng 1 điểm UV nên texture tại đó bị kéo/vỡ."
         }
       ]
     }

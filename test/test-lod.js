@@ -5,11 +5,14 @@
 //    the repo): decimate every primitive of each GLB to 50/25/10% and assert
 //    total triangles land within +/-5 percentage points of the target
 //    fraction of the file's total triangles (nv2_1: 50,000 tris).
+//    Rigged files (nhanvat2_Rigged.glb) are ACCEPTED like static files —
+//    LOD levels from geometry, with the clone rigged warning asserted.
 // Writes test/test-lod.json. Run: node test/test-lod.js
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { decimate, generateLODs, suggestLevels, estimateGLBSize, formatBytes, DEFAULT_LEVELS } from '../js/lod.js';
+import { detectSkinnedGLTF, isSkinnedStats, hasSkinAttributes, LOD_RIGGED_WARNING } from '../js/skinned.js';
 
 const NV2 = path.resolve(process.env.HOME, 'workspace/nhanvat23');
 const OUT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), 'test-lod.json');
@@ -166,6 +169,46 @@ console.log('=== synthetic unit tests ===');
     small[0].keep === 0.7 && small[2].keep === 0.3, small.map((l) => l.keep).join(','));
 }
 
+// Rigged files are ACCEPTED (user decision 2026-11-29): LOD levels are
+// generated from the mesh geometry exactly like a static file, with a
+// clone warning that skin weights + skeleton binding are NOT kept in
+// the exported (static) GLB. This deliberately goes beyond the real
+// 3DLabTools LOD Generator, which REFUSES skinned meshes.
+console.log('=== skinned-file detection + rigged warning ===');
+{
+  check('detectSkinnedGLTF: {} -> not skinned', detectSkinnedGLTF({}).isSkinned === false);
+  const s1 = detectSkinnedGLTF({ skins: [{ joints: [0, 1, 2] }] });
+  check('detectSkinnedGLTF: skins array -> skinned, 1 skin / 3 joints',
+    s1.isSkinned === true && s1.skinCount === 1 && s1.jointCount === 3, s1.reasons.join(', '));
+  const s2 = detectSkinnedGLTF({ nodes: [{ name: 'a', skin: 0 }] });
+  check('detectSkinnedGLTF: node with skin -> skinned', s2.isSkinned === true && s2.skinnedNodeCount === 1);
+  const s3 = detectSkinnedGLTF({ meshes: [{ primitives: [{ attributes: { POSITION: 0, JOINTS_0: 1, WEIGHTS_0: 2 } }] }] });
+  check('detectSkinnedGLTF: prim with JOINTS_0 -> skinned', s3.isSkinned === true && s3.skinnedPrimitiveCount === 1);
+  check('detectSkinnedGLTF: animations alone do NOT make a file skinned',
+    detectSkinnedGLTF({ animations: [{ name: 'walk' }] }).isSkinned === false);
+  check('isSkinnedStats: skinnedMeshes/jointCount',
+    isSkinnedStats({ skinnedMeshes: 1, jointCount: 21 }) === true &&
+    isSkinnedStats({ skinnedMeshes: 0, jointCount: 0 }) === false);
+  check('hasSkinAttributes: skinIndex/skinWeight',
+    hasSkinAttributes({ skinIndex: {}, skinWeight: {} }) === true &&
+    hasSkinAttributes({ normal: {} }) === false);
+  check('LOD_RIGGED_WARNING: exact clone wording (geometry only, skin NOT kept, static GLB export)',
+    LOD_RIGGED_WARNING === 'Mô hình đã rig (skinned): LOD Generator chỉ xử lý hình học. Trọng số skin và liên kết bộ xương KHÔNG được giữ lại ở file xuất — file xuất là GLB tĩnh.');
+  // generateLODs accepts skinned input: a grid WITH skin attributes
+  // still decimates (the refusal that existed briefly in round 3 is gone).
+  const g = makeGrid(20);
+  const skinLevels = generateLODs(g.positions, g.indices, [{ name: 'LOD1', keep: 0.5 }], {
+    attributes: {
+      normal: { array: g.normal, itemSize: 3 },
+      uv: { array: g.uv, itemSize: 2 },
+      skinIndex: { array: new Uint16Array(g.positions.length / 3 * 4), itemSize: 4 },
+      skinWeight: { array: new Float32Array(g.positions.length / 3 * 4).fill(1), itemSize: 4 },
+    },
+  });
+  check('generateLODs: skinned input ACCEPTED (no throw, 800 -> ~400 tris)',
+    skinLevels[0].triangles >= 350 && skinLevels[0].triangles <= 450, `${skinLevels[0].triangles} tris`);
+}
+
 // ---------- minimal GLB reader (pattern from test-nv2.js, inline) ----------
 function parseGLB(filePath) {
   const buf = fs.readFileSync(filePath);
@@ -262,6 +305,14 @@ for (const [key, spec] of Object.entries(FILES)) {
   }
   check(`${key} ${spec.path}: total tris matches expected`, totalTris === spec.totalTris,
     `${totalTris} tris, ${totalVerts} verts, ${prims.length} prim(s)`);
+  const skin = detectSkinnedGLTF(gltf.json);
+  if (skin.isSkinned) {
+    check(`${key} ${spec.path}: rigged file detected (skins=${skin.skinCount}, joints=${skin.jointCount})`,
+      skin.skinCount === 1 && skin.jointCount === 21, skin.reasons.join(', '));
+  } else {
+    check(`${key} ${spec.path}: static file (no skins/joints)`,
+      skin.skinCount === 0 && skin.jointCount === 0);
+  }
   const entry = { file: spec.path, totalTris, totalVerts, prims: prims.length, levels: {} };
   const t0 = Date.now();
   const perLevel = DEFAULT_LEVELS.map((lv) => ({ ...lv, tris: 0, verts: 0, bytes: 0 }));
@@ -288,13 +339,22 @@ for (const [key, spec] of Object.entries(FILES)) {
     entry.levels[lv.name] = { keep: lv.keep, tris: lv.tris, pct: +pct.toFixed(2), verts: lv.verts, estBytes: lv.bytes };
   }
   entry.ms = ms;
+  if (skin.isSkinned) {
+    // Rigged file ACCEPTED (user decision 2026-11-29): the level checks
+    // above already ran on its skinned prims — no refusal anywhere.
+    const [l1, l2, l3] = perLevel;
+    check(`${key} ${spec.path}: rigged file ACCEPTED — LOD totals ~25,000 / 12,500 / 5,000 tris`,
+      Math.abs(l1.tris - 25000) <= 2500 && Math.abs(l2.tris - 12500) <= 2500 && Math.abs(l3.tris - 5000) <= 2500,
+      `got ${l1.tris} / ${l2.tris} / ${l3.tris}`);
+    entry.rigged = { accepted: true, skins: skin.skinCount, joints: skin.jointCount, warning: LOD_RIGGED_WARNING };
+  }
   console.log(`  ${key}: LOD generation took ${ms} ms for ${prims.length} prim(s)`);
   results[key] = entry;
 }
 
 fs.writeFileSync(OUT, JSON.stringify({
   generatedAt: new Date().toISOString(),
-  note: 'Read-only test on real nv2 GLBs in ~/workspace/nhanvat23 (no files copied into the repo). LOD levels are decimated from the original per primitive; totals are summed across primitives. Tolerance: +/-5 percentage points of the file total triangles.',
+  note: 'Read-only test on real nv2 GLBs in ~/workspace/nhanvat23 (no files copied into the repo). LOD levels are decimated from the original per primitive; totals are summed across primitives. Tolerance: +/-5 percentage points of the file total triangles. Rigged files (nhanvat2_Rigged.glb: 1 skin / 21 joints) are ACCEPTED: LOD levels are generated from geometry like a static file, with the clone warning that skin weights + skeleton binding are NOT kept in the exported (static) GLB. This deliberately goes beyond the real 3DLabTools LOD Generator, which refuses skinned meshes.',
   results,
 }, null, 2));
 console.log(`\nWrote ${OUT}`);

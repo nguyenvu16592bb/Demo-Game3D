@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { PACKS, TOTAL_CLIPS, getClip, generateProceduralClip, clipSeamError } from '../js/packs.js';
-import { PROFILES, generateRig, skinWeights, countVertsNear, checkNeckHeadGeometry } from '../js/rig.js';
+import { PROFILES, generateRig, skinWeights, countVertsNear, checkNeckHeadGeometry, parentOf } from '../js/rig.js';
 import { ROLES, autoMap, applyManualFix } from '../js/mapping.js';
 import { generateRetarget, applySelected, exportableClips } from '../js/retarget.js';
 import { scoreTestRig, TEST_RIG_PASS } from '../js/testrig.js';
@@ -31,10 +31,10 @@ check('melee: durations 1.37/1.37/1.27/1.37/1.27',
 check('melee: source skeleton 161 joints', melee.sourceSkeletonJoints === 161);
 check('motifect: 40 clips', motif.clips.length === 40);
 check('motifect: source skeleton 76 joints', motif.sourceSkeletonJoints === 76);
-check('motifect: first clip idle_relaxed 2.60', motif.clips[0].id === 'idle_relaxed' && motif.clips[0].duration === 2.6);
-check('motifect: last clip sneeze 1.30', motif.clips[39].id === 'sneeze' && motif.clips[39].duration === 1.3);
-check('motifect: walk_casual 1.40', getClip('motifect-daily', 'walk_casual').duration === 1.4);
-check('motifect: dance_happy 3.20', getClip('motifect-daily', 'dance_happy').duration === 3.2);
+check('motifect: first clip bow_greeting 4.97', motif.clips[0].id === 'bow_greeting' && motif.clips[0].duration === 4.97);
+check('motifect: last clip yawn_and_stretch 5.97', motif.clips[39].id === 'yawn_and_stretch' && motif.clips[39].duration === 5.97);
+check('motifect: nod_yes 3.97', getClip('motifect-daily', 'nod_yes').duration === 3.97);
+check('motifect: wave_hello 5.97', getClip('motifect-daily', 'wave_hello').duration === 5.97);
 
 // ---- Procedural clips: seamless loops ----
 let seamFails = 0;
@@ -56,6 +56,58 @@ check('rig: generateRig standard64 = 64 joints', rig64.jointCount === 64);
 check('rig: generated joints have parents (except Root)',
   rig64.joints.filter((j) => j.parent === null).length === 1 && rig64.joints.find((j) => j.name === 'Head').position[1] > 0.8);
 check('rig: Hips at 0.52H', Math.abs(rig64.joints.find((j) => j.name === 'Pelvis').position[1] - 0.52) < 0.01);
+// ---- H3: generated rigs must be geometrically valid ----
+// (a) Head's parent follows the profile: Neck02 on standard64/advanced133
+// (which have no plain Neck), Neck on basic35.
+for (const [pid, want] of [['basic35', 'Neck'], ['standard64', 'Neck02'], ['advanced133', 'Neck02']]) {
+  const r = generateRig(pid, 1.0);
+  check(`rig H3: Head parent is ${want} on ${pid}`,
+    r.joints.find((j) => j.name === 'Head').parent === want);
+}
+// (b) ToeTip parents to Toe, not to the nonexistent Toe03 (regex order bug).
+check('rig H3: ToeTip parent is Toe (not Toe03)',
+  parentOf('ToeTip_L', 'advanced133') === 'Toe_L' && parentOf('ToeTip_R', 'advanced133') === 'Toe_R'
+  && parentOf('ThumbTip_L', 'advanced133') === 'Thumb03_L');
+// (c) For every profile: all parents exist, no two joints of different roles
+// share a position (Root/Pelvis is the one allowed coincidence), and no bone
+// segment has zero length (except Root->Pelvis).
+for (const pid of ['basic35', 'standard64', 'advanced133']) {
+  const r = generateRig(pid, 1.0);
+  const names = new Set(r.joints.map((j) => j.name));
+  const dangling = r.joints.filter((j) => j.parent !== null && !names.has(j.parent));
+  check(`rig H3 ${pid}: all parents exist`, dangling.length === 0,
+    dangling.map((j) => `${j.name}->${j.parent}`).join(', '));
+  const seen = new Map();
+  const dups = [];
+  for (const j of r.joints) {
+    const k = JSON.stringify(j.position);
+    if (seen.has(k)) {
+      const other = seen.get(k);
+      const allowed = (other === 'Root' && j.name === 'Pelvis') || (other === 'Pelvis' && j.name === 'Root');
+      if (!allowed) dups.push(`${other}=${j.name}@${k}`);
+    } else seen.set(k, j.name);
+  }
+  check(`rig H3 ${pid}: no coincident joints (except Root/Pelvis)`, dups.length === 0, dups.join('; '));
+  const posByName = {};
+  r.joints.forEach((j) => { posByName[j.name] = j.position; });
+  const zero = r.joints.filter((j) => j.parent && posByName[j.parent]
+    && JSON.stringify(posByName[j.parent]) === JSON.stringify(j.position) && j.name !== 'Pelvis');
+  check(`rig H3 ${pid}: no zero-length segments (except Root->Pelvis)`, zero.length === 0,
+    zero.map((j) => `${j.parent}->${j.name}`).join(', '));
+}
+// (d) Spot checks that the split joints actually moved apart.
+const pos64 = {};
+rig64.joints.forEach((j) => { pos64[j.name] = j.position; });
+check('rig H3: Chest 0.72H / UpperChest 0.76H / Neck01 0.80H / Neck02 0.84H',
+  Math.abs(pos64.Chest[1] - 0.72) < 1e-9 && Math.abs(pos64.UpperChest[1] - 0.76) < 1e-9
+  && Math.abs(pos64.Neck01[1] - 0.80) < 1e-9 && Math.abs(pos64.Neck02[1] - 0.84) < 1e-9);
+check('rig H3: foot chain splits along the foot (Talus 0.055H -> Ball 0.02H, z 0.01 -> 0.06)',
+  pos64.Talus_L[1] > pos64.Calcaneus_L[1] && pos64.Calcaneus_L[1] > pos64.MidFoot_L[1]
+  && pos64.MidFoot_L[1] > pos64.Ball_L[1] && pos64.Ball_L[2] > pos64.MidFoot_L[2]
+  && pos64.MidFoot_L[2] > pos64.Talus_L[2]);
+check('rig H3: twists sit along their limbs (25% of the segment)',
+  Math.abs(pos64.UpperArmTwist_L[1] - 0.7275) < 1e-9 && Math.abs(pos64.CalfTwist_L[1] - 0.225) < 1e-9
+  && Math.abs(pos64.ThighTwist_L[1] - 0.445) < 1e-9);
 const skin = skinWeights([[0, 0.5, 0], [0.1, 0.9, 0], [0, 0.06, 0]], [{ a: [0, 0.52, 0], b: [0, 0.9, 0] }, { a: [0, 0.52, 0], b: [0, 0.06, 0] }]);
 check('skin: weights sum 1.0, unweighted 0', skin.unweighted === 0 && skin.maxDev < 1e-9, `maxDev=${skin.maxDev}`);
 check('neck check: hollow shell (no verts near neck) is NOT usable',
@@ -84,23 +136,23 @@ check('mapping: manual fix Chest->Spine1 gives 21/23',
   applyManualFix(m21fixed, 'chest', 'Spine1').mapped === 21);
 
 // ---- Retarget ----
-const idle = getClip('motifect-daily', 'idle_relaxed');
+const hello = getClip('motifect-daily', 'wave_hello');
 const attack = getClip('attack-melee', 'Primary_Melee_A_Slow');
-const r1 = generateRetarget([idle, attack], { coverage: 0.97, rigUsable: true });
-check('retarget: idle Ready at 97%', r1.find((r) => r.clipId === 'idle_relaxed').status === 'Ready');
+const r1 = generateRetarget([hello, attack], { coverage: 0.97, rigUsable: true });
+check('retarget: wave_hello Ready at 97%', r1.find((r) => r.clipId === 'wave_hello').status === 'Ready');
 check('retarget: attack REVIEW (strong spine)', r1.find((r) => r.clipId === 'Primary_Melee_A_Slow').status === 'REVIEW');
-const r2 = generateRetarget([idle], { coverage: 0.7, rigUsable: true });
+const r2 = generateRetarget([hello], { coverage: 0.7, rigUsable: true });
 check('retarget: coverage <80% -> FAIL', r2[0].status === 'FAIL');
-const r3 = generateRetarget([idle], { coverage: 0.97, rigUsable: false });
+const r3 = generateRetarget([hello], { coverage: 0.97, rigUsable: false });
 check('retarget: no rig -> FAIL', r3[0].status === 'FAIL');
 const a1 = applySelected(r1, { confirmedReview: false });
 check('retarget: REVIEW blocked without confirm', a1.applied.length === 1 && a1.blocked.length === 1);
 const a2 = applySelected(r1, { confirmedReview: true });
 check('retarget: REVIEW applies after confirm', a2.applied.length === 2 && a2.accepted.length === 2);
 const a3 = applySelected([...r1, ...r2], { confirmedReview: true });
-check('retarget: FAIL never applies', !a3.applied.includes('idle_relaxed') || a3.applied.length === 2);
+check('retarget: FAIL never applies', !a3.applied.includes('wave_hello') || a3.applied.length === 2);
 check('retarget: exportable excludes FAIL',
-  eq(exportableClips([...r1, ...r2], new Set(a2.accepted)), ['idle_relaxed', 'Primary_Melee_A_Slow']));
+  eq(exportableClips([...r1, ...r2], new Set(a2.accepted)), ['wave_hello', 'Primary_Melee_A_Slow']));
 
 // ---- Test Rig scoring ----
 const perfect = { weightMaxDev: 0, unweightedFrac: 0, jointsInsideFrac: 1, feetMinY: 0, symmetryDiff: 0.01, neckVertsNear: 300, headVertsNear: 300, stretchP95: 1.1, stretchMax: 1.5 };
@@ -120,9 +172,12 @@ check('state: first step is Character/active', s.stepStates.character === 'activ
 s.character = { name: 'x.glb' };
 computeSteps(s);
 check('state: after import, Rig is next', nextStepLabel(s) === 'rig' && s.stepStates.character === 'done');
-s.rigUsable = true; s.selectedClipIds.add('idle_relaxed');
-s.retargetResults = [{ clipId: 'idle_relaxed', status: 'Ready' }];
-s.acceptedClipIds.add('idle_relaxed');
+s.rigUsable = true; s.selectedClipIds.add('wave_hello');
+s.retargetResults = [{ clipId: 'wave_hello', status: 'Ready' }];
+computeSteps(s);
+check('state: retarget NOT done after Generate alone (Apply required)', s.stepStates.retarget === 'active' && nextStepLabel(s) === 'retarget');
+s.appliedClipIds.add('wave_hello');
+s.acceptedClipIds.add('wave_hello');
 computeSteps(s);
 check('state: all steps done after accept', Object.values(s.stepStates).every((v) => v === 'done'));
 resetForNewCharacter(s);

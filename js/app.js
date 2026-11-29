@@ -28,12 +28,8 @@ function lang() { return state.lang; }
 // ---------- render ----------
 function renderSteps() {
   computeSteps(state);
-  // Retarget is done only after Apply, not after Generate: state.js gates the
-  // retarget step on retargetGenerated, so correct the displayed state here
-  // (state.js itself is out of scope for this round).
-  if (state.retargetResults.length > 0 && state.appliedClipIds.size === 0) {
-    state.stepStates.retarget = 'active';
-  }
+  // state.js gates the retarget step on retargetDone (Apply), so Generate
+  // alone leaves it 'active' — no display-level correction needed here.
   const wrap = $('steps');
   wrap.innerHTML = '';
   for (const s of STEPS) {
@@ -186,6 +182,9 @@ function renderInspector() {
     v.innerHTML = `<h3>Rig Quality — ${tr.score}/100 — ${tr.passed ? 'PASS' : 'FAIL'}</h3>
       <p>${tr.issueCount} issues — ${tr.severity.Critical} Critical · ${tr.severity.High} High · ${tr.severity.Medium} Medium · ${tr.severity.Low} Low</p>
       <ul>${tr.tests.map((x) => `<li>${x.passed ? '✓' : '✗'} ${x.label}: ${x.points}/${x.max}${x.passed ? '' : ` — ${x.fix}`}</li>`).join('')}</ul>
+      ${state.rigAccepted
+        ? `<p>Đã chấp nhận bộ xương dù Test Rig ${tr.score}/100 &lt; 70 ("Vẫn chấp nhận") — Generate Retarget sẽ ra REVIEW, cần xem lại trước khi Apply.</p>`
+        : (!tr.passed ? `<p>Cần bấm "Vẫn chấp nhận bộ xương" (tab Rig) trước khi Generate Retarget.</p>` : '')}
       <p class="muted">Test Rig scoring is self-defined (see docs/PHASES.md), not the official 3DLabTools score.</p>`;
   }
 }
@@ -315,6 +314,26 @@ function onTestRig() {
     stretchP95: 1 + farFrac * 2, stretchMax: 1 + farFrac * 40,
   };
   state.testRig = scoreTestRig(m);
+  // A fresh Test Rig measurement supersedes any earlier accept.
+  state.rigAccepted = false;
+  renderAll();
+}
+
+// "Vẫn chấp nhận bộ xương" — explicit accept, shown ONLY after a failing
+// Test Rig (< 70) and only until it is pressed. A fresh Test Rig or a new
+// character resets rigAccepted, so the button comes back if it still fails.
+function syncAcceptRigButton() {
+  const btn = $('btn-accept-rig');
+  if (!btn) return;
+  const show = !!(state.testRig && !state.testRig.passed && !state.rigAccepted);
+  btn.hidden = !show;
+  btn.disabled = !show;
+}
+
+function onAcceptRig() {
+  if (!state.testRig || state.testRig.passed || state.rigAccepted) return;
+  state.rigAccepted = true;
+  toast(`Đã chấp nhận bộ xương dù Test Rig ${state.testRig.score}/100 < 70 ("Vẫn chấp nhận") — Generate Retarget sẽ ra REVIEW, cần xem lại trước khi Apply.`);
   renderAll();
 }
 
@@ -322,7 +341,21 @@ function onTestRig() {
 function onGenerateRetarget() {
   const clips = [...state.selectedClipIds].map((id) => getClip(state.selectedPackId, id)).filter(Boolean);
   const coverage = state.mapping ? state.mapping.coverage : 0;
-  state.retargetResults = generateRetarget(clips, { coverage, rigUsable: state.rigUsable });
+  // H6: NO auto-accept. After a failing Test Rig (< 70) the user must press
+  // "Vẫn chấp nhận bộ xương" first; Generate is blocked until then.
+  if (state.testRig && !state.testRig.passed && !state.rigAccepted) {
+    toast(`Test Rig ${state.testRig.score}/100 < 70 — bấm "Vẫn chấp nhận bộ xương" trước khi Generate Retarget.`);
+    return;
+  }
+  state.retargetResults = generateRetarget(clips, {
+    coverage,
+    rigUsable: state.rigUsable,
+    mapping: state.mapping, // unresolved REQUIRED roles (High) -> FAIL
+    testRigScore: state.testRig ? state.testRig.score : null,
+    rigAccepted: state.rigAccepted,
+  });
+  const failed = state.retargetResults.filter((r) => r.status === 'FAIL').length;
+  if (failed) toast(`${failed} animation${failed > 1 ? 's' : ''} failed validation and cannot be applied`);
   reviewConfirmed = false;
   renderRetarget(); renderSteps(); renderClips();
 }
@@ -356,7 +389,7 @@ function onExportManifest() {
   downloadJson(state.exportManifest, 'export-manifest.json');
 }
 
-function renderAll() { renderStatus(); renderSteps(); renderPacks(); renderClips(); renderInspector(); renderRetarget(); }
+function renderAll() { renderStatus(); renderSteps(); renderPacks(); renderClips(); renderInspector(); renderRetarget(); syncAcceptRigButton(); }
 
 // ---------- init ----------
 function init() {
@@ -407,6 +440,7 @@ function init() {
   $('btn-deselect').onclick = () => { state.selectedClipIds.clear(); renderSteps(); renderClips(); };
   $('btn-gen-rig').onclick = onGenerateRig;
   $('btn-test-rig').onclick = onTestRig;
+  $('btn-accept-rig').onclick = onAcceptRig;
   $('bone-search').oninput = renderInspector;
   $('btn-gen-retarget').onclick = onGenerateRetarget;
   $('btn-apply-selected').onclick = onApplySelected;

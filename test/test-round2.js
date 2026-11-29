@@ -207,8 +207,11 @@ check('cleaner file1: duplicate verts 12,647', g1.duplicateVerts === 12647, `${g
 check('cleaner file1: open edges 23,072', g1.openEdges === 23072, `${g1.openEdges}`);
 check('cleaner file1: 0 degenerate / 0 non-manifold', g1.degenerateFaces === 0 && g1.nonManifoldEdges === 0);
 const c1 = cleanGeometry(data.file1.positions, data.file1.indices);
-check('cleaner file1: after clean 0 dups, 0 open edges', c1.after.duplicateVerts === 0 && c1.after.openEdges === 0);
-check('cleaner file1: zero triangle loss', c1.after.tris === 50000 && c1.positions.length / 3 === 24966, `tris=${c1.after.tris} verts=${c1.positions.length / 3}`);
+check('cleaner file1: after clean dups kept (INFO, not welded), boundary 0',
+  c1.after.duplicateVerts === 12647 && c1.after.boundaryEdges === 0,
+  `dups=${c1.after.duplicateVerts} boundary=${c1.after.boundaryEdges}`);
+check('cleaner file1: zero triangle loss (no welding, verts kept)',
+  c1.after.tris === 50000 && c1.positions.length / 3 === 37613, `tris=${c1.after.tris} verts=${c1.positions.length / 3}`);
 check('cleaner: UV seams measured only (10,229, never welded away)', g1.uvSeams === 10229, `${g1.uvSeams} seams`);
 
 // ---------- 3) Auto Retopology ----------
@@ -263,9 +266,9 @@ check('animation: 45 clips in 2 packs', clipCount === 45, `${clipCount} clips`);
 const s = freshState();
 computeSteps(s);
 check('animation state: fresh -> Character active', s.stepStates.character === 'active' && nextStepLabel(s) === 'character');
-s.character = { name: 'nv2' }; s.rigUsable = true; s.selectedClipIds.add('idle_relaxed');
-s.retargetResults = [{ clipId: 'idle_relaxed', status: 'Ready' }];
-s.appliedClipIds.add('idle_relaxed'); s.acceptedClipIds.add('idle_relaxed');
+s.character = { name: 'nv2' }; s.rigUsable = true; s.selectedClipIds.add('wave_hello');
+s.retargetResults = [{ clipId: 'wave_hello', status: 'Ready' }];
+s.appliedClipIds.add('wave_hello'); s.acceptedClipIds.add('wave_hello');
 computeSteps(s);
 check('animation state: all steps done after accept', Object.values(s.stepStates).every((v) => v === 'done'));
 

@@ -130,18 +130,24 @@ Sửa tay bằng dropdown từng role.
 - Attack Melee Animation Pack — 5 clips, skeleton nguồn 161 joints:
   Primary_Melee_A_Slow 1.37s, B_Slow 1.37s, C_Slow 1.27s, D_Slow 1.37s,
   E_Slow 1.27s.
-- Motifect Daily Life Motion Pack — 40 clips, skeleton nguồn 76 joints:
-  idle_relaxed 2.60, idle_look_around 4.20, idle_shift_weight 4.90,
-  idle_hands_behind 2.10, walk_casual 1.40, walk_confident 1.40, walk_hurry
-  1.00, walk_tired 1.70, walk_looking_around 1.60, walk_with_phone 1.40,
-  run_steady 0.90, run_sprint 0.70, jog_light 0.80, sit_down_chair 2.10,
-  sit_idle_chair 3.00, stand_up_chair 2.00, sit_floor_crosslegged 2.50,
-  stand_up_floor 2.20, bow_greeting 2.10, wave_hello 1.80, nod_yes 1.30,
-  shake_head_no 1.40, shrug 1.30, point_forward 1.60, clap_hands 1.50,
-  cheer_both_arms 1.70, stretch_arms_up 2.20, yawn_tired 2.60, check_watch
-  1.90, answer_phone 2.00, drink_water 2.40, eat_snack 2.30, read_book 3.00,
-  type_keyboard 2.50, take_photo 1.80, dance_happy 3.20, jump_excited 1.20,
-  fall_down 1.50, get_up_ground 2.00, sneeze 1.30 (giây).
+- Motifect Daily Life Motion Pack — 40 clips, skeleton nguồn 76 joints
+  (danh sách đối chiếu lại 2026-11-29 ~07:01 bằng cách mở từng pack + ô tìm
+  kiếm; danh sách vòng 1 ghi nhầm idle_relaxed/walk_casual/... đã thay):
+  bow_greeting 4.97, brush_teeth 9.97, carry_box_two_hands 9.97,
+  carry_grocery_bags 9.97, check_phone_standing 9.97, climb_stairs_down 6.97,
+  climb_stairs_up 6.97, comb_hair 9.97, drink_from_cup 5.97, eat_with_fork
+  9.97, get_up_from_bed 9.97, get_up_from_floor 6.97, hug_greeting 6.97,
+  knock_on_door 5.97, lie_down_on_bed 9.97, nod_yes 3.97, open_refrigerator
+  9.97, pick_up_object_floor 5.97, pick_up_object_table 4.97,
+  present_to_audience 9.97, pull_open_drawer 4.97, push_open_door 5.97,
+  push_shopping_cart 9.97, put_down_object_table 4.97, put_on_jacket 9.97,
+  shake_hands 5.97, shake_head_no 3.97, sit_down_chair 5.97,
+  sit_idle_slouched 9.97, sit_idle_upright 9.97, stand_up_from_chair 4.97,
+  stretch_morning 9.97, sweep_floor 9.97, take_photo_with_phone 5.97,
+  tie_shoelaces 9.97, type_on_keyboard 9.97, wash_hands 9.97, wave_hello
+  5.97, write_on_whiteboard 9.97, yawn_and_stretch 5.97 (giây). Tìm "idle"
+  chỉ ra sit_idle_slouched + sit_idle_upright; tìm "walk" ra 0 kết quả —
+  không có clip idle_* độc lập hay walk_* nào.
 Mỗi thẻ: checkbox Select tách riêng với nút Play preview; Select all /
 Deselect; tìm trong gói; xem trước skeleton nguồn (dropdown xương, checkbox
 tên xương). **Clip là PROCEDURAL** (sinh bằng sine, loop seam = 0) — file FBX
@@ -188,15 +194,17 @@ copy file nào vào repo, không commit binary).
 | nv2_Rigged.glb — P6 | **75/100 PASS** (instability p95 1.80, max 28.30, edge max 66.75) | Không đo live trên file này (Test Rig chạy trên NeckFix) | Tham khảo |
 | nv2_NeckFix.glb (2,519,632 B, md5 21e451bd) — P2 | Neck: 306 verts trong 0.05 m (thật: 288 — cùng bậc, điểm ứng viên hơi khác) → tạo được rig | Standard 64 SUCCEEDED | **Khớp** |
 | nv2_NeckFix.glb — P2/P3 | Generated Standard 64 = **64 joints**, mapping **23/23** | 64 joints, mapping 23/23 | **Khớp** |
-| nv2_NeckFix.glb — P6 | **92/100 PASS** (instability p95 1.04, max 6.13; edge max 15.23) | **FAIL 68/100** (max stretch 110×, p95 ~1.45) | **LỆCH — đã đo, xem dưới** |
+| nv2_NeckFix.glb — P6 | **85/100 PASS** (instability p95 1.27, max 9.80; edge max 22.85) | **FAIL 68/100** (max stretch 110×, p95 ~1.45) | **LỆCH — đã đo, xem dưới** |
 
 ### Vì sao Phase 6 lệch ở file3 (đã đo, không bịa)
 Điểm 68/100 của tool thật do **skin của chính tool đó** trên trụ cổ/core
 thêm vào (max stretch 110×), không phải do skeleton (64 joints + 23/23 đều
 khớp). Skin nearest-bone 2-bone của bản clone mượt hơn hẳn skin tự động của
-tool thật trên con orc chibi này (instability max 6.13× so với 110×, p95
-1.04 so với ~1.45) — đo bằng cùng pose mạnh (Head yaw 90° + pitch 20°,
-tay nâng 120°) và cùng phép đo neighbor-instability. Ép điểm clone về 68
+tool thật trên con orc chibi này (instability max 9.80× so với 110×, p95
+1.27 so với ~1.45) — đo bằng cùng pose mạnh (Head yaw 90° + pitch 20°,
+tay nâng 120°) và cùng phép đo neighbor-instability. (Trước khi sửa rig
+vòng 3 — H3 tách các khớp chồng điểm — số clone là 92/100, max 6.13×,
+p95 1.04; số cũ được "tâng" bởi segment độ dài 0.) Ép điểm clone về 68
 tức là phạt một rig mượt hơn, nên bản clone báo đúng số đo của nó và ghi rõ
 độ lệch ở đây. Muốn khớp 68 thì phải làm skin cứng hơn như tool thật —
 không nên.
@@ -211,12 +219,13 @@ không nên.
   GitHub Pages sau khi đẩy.
 - Viewer: nút Đo lường, Chia sẻ/Embed chưa quan sát được → không làm.
   "Mô hình của tôi" báo "Please log in again", không làm login.
-- Các tool placeholder (Retopology, LOD, Texture, Pipeline, Physics 12 labs,
+- Các tool placeholder (Pipeline, Physics 12 labs,
   Landscape, 4 tool Sắp ra mắt + 16 tên Danh mục) làm ở vòng sau.
+  Retopology, LOD, Texture đã làm đầy đủ ở vòng 2–3.
 
 ## Kiểm chứng
 - `node --check` mọi file `js/*.js`.
-- `node test/test-phases.js` — 53 assert (packs 5+40, durations, mapping
+- `node test/test-phases.js` — 54 assert (packs 5+40, durations, mapping
   19/23 và 23/23, profiles 35/64/133, procedural seam = 0, retarget
   Ready/REVIEW/FAIL, testrig thresholds, state machine, đủ 29 trang tool,
   Viewer chỉ nhận GLB/glTF/FBX). Chạy 2 lần, số PASS phải giống nhau.

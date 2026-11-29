@@ -10,7 +10,7 @@ export class Viewer {
     container.appendChild(this.renderer.domElement);
     this.scene = new THREE.Scene();
     this.scene.background = new THREE.Color(0x1a1d24);
-    this.camera = new THREE.PerspectiveCamera(45, 1, 0.01, 100);
+    this.camera = new THREE.PerspectiveCamera(45, 1, 0.01, 1000);
     this.camera.position.set(0, 1.2, 2.5);
     this.controls = new OrbitControls(this.camera, this.renderer.domElement);
     this.controls.enableDamping = true;

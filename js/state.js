@@ -6,7 +6,7 @@ export const STEPS = [
   { id: 'character', n: 1, vi: 'Nhân vật', en: 'Character', gate: 'characterLoaded' },
   { id: 'rig', n: 2, vi: 'Bộ xương', en: 'Rig', gate: 'rigUsable' },
   { id: 'animation', n: 3, vi: 'Hoạt ảnh', en: 'Animation', gate: 'clipSelected' },
-  { id: 'retarget', n: 4, vi: 'Retarget', en: 'Retarget', gate: 'retargetGenerated' },
+  { id: 'retarget', n: 4, vi: 'Retarget', en: 'Retarget', gate: 'retargetDone' },
   { id: 'export', n: 5, vi: 'Xuất', en: 'Export', gate: 'hasAcceptedClip' },
 ];
 
@@ -28,6 +28,7 @@ export function freshState() {
     appliedClipIds: new Set(),
     acceptedClipIds: new Set(),
     testRig: null, // {score, passed, tests[], issues}
+    rigAccepted: false, // skeleton accepted despite Test Rig < 70 ("Vẫn chấp nhận")
     exportManifest: null,
     stepStates: { character: 'pending', rig: 'pending', animation: 'pending', retarget: 'pending', export: 'pending' },
   };
@@ -39,6 +40,10 @@ export function gates(state) {
     rigUsable: state.rigUsable === true,
     clipSelected: state.selectedClipIds.size > 0,
     retargetGenerated: state.retargetResults.length > 0,
+    // Retarget is done ONLY after Apply — generating alone never completes
+    // the step (round 3: fixes the round-2 debt where the gate followed
+    // retargetGenerated and app.js had to correct the display).
+    retargetDone: state.appliedClipIds.size > 0,
     hasAcceptedClip: state.acceptedClipIds.size > 0,
   };
 }
@@ -65,7 +70,7 @@ export function nextStepLabel(state) {
   if (!g.characterLoaded) return 'character';
   if (!g.rigUsable) return 'rig';
   if (!g.clipSelected) return 'animation';
-  if (!g.retargetGenerated) return 'retarget';
+  if (!g.retargetDone) return 'retarget';
   if (!g.hasAcceptedClip) return 'retarget';
   return 'export';
 }
@@ -84,6 +89,7 @@ export function resetForNewCharacter(state) {
   state.appliedClipIds = new Set();
   state.acceptedClipIds = new Set();
   state.testRig = null;
+  state.rigAccepted = false;
   state.exportManifest = null;
   computeSteps(state);
   return state;

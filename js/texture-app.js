@@ -2,7 +2,8 @@
 // Canvas-based: resize/compress textures, generate missing UVs (box projection),
 // bake AO + Normal APPROXIMATIONS (labelled as such — curvature / face-normal
 // based, not ray-traced), export optimized GLB. Everything runs locally;
-// nothing is uploaded. Static GLB only (.glb).
+// nothing is uploaded. Accepts .glb, static or rigged (rigged files:
+// UV/texture only, skin/binding not kept in the export).
 import * as THREE from 'three';
 import { GLTFExporter } from 'three/addons/exporters/GLTFExporter.js';
 import { Viewer } from './viewer.js';
@@ -14,6 +15,8 @@ import {
   validateLimits, generateBoxUVs, wrapUVsToTile, approximateVertexAO,
   buildOptimizationPlan,
 } from './texture-ops.js';
+import { isSkinnedStats, detectSkinnedGLTF, TEXTURE_RIGGED_WARNING } from './skinned.js';
+import { stripSkinToStatic } from './static-export.js';
 
 const $ = (id) => document.getElementById(id);
 const toast = (msg) => { const t = $('toast'); t.textContent = msg; t.classList.add('show'); setTimeout(() => t.classList.remove('show'), 4000); };
@@ -27,6 +30,7 @@ let fileBuf = null;       // ArrayBuffer of the imported GLB
 let fileName = '';
 let measurement = null;   // {textures:[...], uvReports:[...], tris, ...}
 let applied = false;
+let isSkinnedFile = false; // true when the imported GLB has a skin/skeleton
 
 function setStep(n) {
   document.querySelectorAll('#steps .step').forEach((el, i) => {
@@ -34,7 +38,7 @@ function setStep(n) {
     el.classList.toggle('active', i === n);
   });
   $('next-label').textContent = [
-    'Tiếp theo: nhập một GLB tĩnh.',
+    'Tiếp theo: nhập một GLB (tĩnh hoặc đã rig).',
     'Tiếp theo: xem UV và texture, rồi bấm “Áp dụng tối ưu”.',
     'Tiếp theo: xem kết quả kiểm chứng, rồi xuất GLB đã tối ưu.',
     'Xong — GLB đã tối ưu sẵn sàng để tải xuống.',
@@ -115,6 +119,7 @@ function renderResults() {
   }
   if (!recs.length) recs.push('<li>Không có vấn đề lớn — chỉ nén lại theo định dạng đã chọn.</li>');
   el.innerHTML = `
+    ${isSkinnedFile ? `<p class="warn"><b>${TEXTURE_RIGGED_WARNING}</b></p>` : ''}
     <h3>Số liệu đã đo</h3>
     <p>${fileName} · ${fmtBytes(m.fileBytes)} · ${m.tris.toLocaleString()} tam giác · ${m.uvReports.length} mesh · ${m.limits.ok ? 'trong giới hạn 100 MB / 500.000 tam giác' : '<span class="warn">' + m.limits.problems.join(' ') + '</span>'}</p>
     <h3>Texture (${m.summary.count} · tổng ${fmtBytes(m.summary.totalBytes)})</h3>
@@ -190,7 +195,8 @@ function bakeMapCanvas(mesh, kind) {
 // ---------- import ----------
 async function onImport(file) {
   if (!file) return;
-  if (!/\.glb$/i.test(file.name)) { toast('Texture Optimizer chỉ nhận GLB tĩnh (.glb).'); return; }
+  isSkinnedFile = false;
+  if (!/\.glb$/i.test(file.name)) { toast('Texture Optimizer chỉ nhận file .glb.'); return; }
   if (file.size > LIMITS.maxFileBytes) { toast(`File vượt giới hạn 100 MB (${fmtBytes(file.size)}).`); return; }
   try {
     fileBuf = await file.arrayBuffer();
@@ -201,6 +207,14 @@ async function onImport(file) {
     $('btn-orig').classList.add('on'); $('btn-opt').classList.remove('on'); $('btn-opt').disabled = true;
     $('btn-export').disabled = true;
     $('btn-apply').disabled = false;
+    // Rigged files are ACCEPTED (user decision 2026-11-29): UV/texture
+    // are measured and optimized exactly like a static file, but skin
+    // weights + skeleton binding are NOT kept in the export — the
+    // export button says so, and onExport strips skin/bones via
+    // stripSkinToStatic. Warn clearly; keep every button enabled.
+    const { json } = parseGLBJson(fileBuf);
+    isSkinnedFile = isSkinnedStats(stats) || detectSkinnedGLTF(json).isSkinned;
+    $('btn-export').textContent = isSkinnedFile ? 'Xuất GLB tĩnh đã tối ưu' : 'Xuất GLB đã tối ưu';
     viewer.setObject(original);
     viewer.setDisplayMode($('opt-wire').checked ? 'wireframe' : 'material');
     $('char-status').textContent = `${file.name} · ${stats.tris.toLocaleString()} tris`;
@@ -326,12 +340,15 @@ async function onApply() {
 // ---------- export ----------
 function onExport() {
   if (!optimized || !applied) return;
+  // Rigged files export as STATIC GLB: skin + skeleton are stripped
+  // from a copy (the optimized preview object is never mutated).
+  const toExport = isSkinnedFile ? stripSkinToStatic(optimized) : optimized;
   const exporter = new GLTFExporter();
-  exporter.parse(optimized, (result) => {
+  exporter.parse(toExport, (result) => {
     const blob = result instanceof ArrayBuffer ? new Blob([result], { type: 'model/gltf-binary' }) : new Blob([JSON.stringify(result)], { type: 'model/gltf+json' });
     const a = document.createElement('a');
     a.href = URL.createObjectURL(blob);
-    a.download = fileName.replace(/\.glb$/i, '') + '-optimized.glb';
+    a.download = fileName.replace(/\.glb$/i, '') + (isSkinnedFile ? '-optimized-static.glb' : '-optimized.glb');
     a.click();
     setTimeout(() => URL.revokeObjectURL(a.href), 5000);
     setStep(3);

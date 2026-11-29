@@ -91,11 +91,6 @@
       </section>
       <section>
         <h3>LÀM SẠCH</h3>
-        <label>Dung sai hàn đỉnh <select id="sel-tolerance">
-          <option value="0.00001">1e-5 m (chặt)</option>
-          <option value="0.0001" selected>1e-4 m (mặc định)</option>
-          <option value="0.001">1e-3 m (lỏng)</option>
-        </select></label>
         <label><input type="checkbox" id="opt-normals" checked> Tính lại pháp tuyến sau khi làm sạch</label>
         <label><input type="checkbox" id="opt-isolated" checked> Xóa đỉnh cô lập</label>
         <label><input type="checkbox" id="opt-small"> Xóa mảnh nhỏ (&lt; 4 tam giác)</label>
@@ -140,7 +135,7 @@
     </div>
     <div class="mark-group">
       <b>HIỂN THỊ — ĐÁNH DẤU</b>
-      <label><input type="checkbox" id="mk-open" checked> <span class="dot orange"></span>Cạnh hở (cam)</label>
+      <label><input type="checkbox" id="mk-open" checked> <span class="dot orange"></span>Boundary edges (cam)</label>
       <label><input type="checkbox" id="mk-nonman" checked> <span class="dot red"></span>Cạnh non-manifold (đỏ)</label>
       <label><input type="checkbox" id="mk-prob" checked> <span class="dot red"></span>Mặt có vấn đề (đỏ)</label>
     </div>
