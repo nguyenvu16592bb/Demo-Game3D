@@ -12,7 +12,7 @@
 } }
 </script>
 </head>
-<body class="anim-page">
+<body class="anim-page" data-mtab="view">
 <header class="top">
   <div class="logo">Demo<span>-Game3D</span></div>
   <h1 data-i18n="animHeading">Hoạt ảnh</h1>
@@ -194,6 +194,12 @@
     <p class="muted" style="margin-top:12px" data-i18n="animRetargetNote">Retarget tab: available once the character has a usable rig.</p>
   </aside>
 </div>
+<nav class="mobile-tabbar" aria-label="Chuyển vùng">
+  <button data-mtab="view" class="active" aria-selected="true" data-i18n="mtabView">Xem</button>
+  <button data-mtab="packs" aria-selected="false" data-i18n="mtabPacks">Gói hoạt ảnh</button>
+  <button data-mtab="state" aria-selected="false" data-i18n="mtabState">Trạng thái</button>
+  <button data-mtab="nav" aria-selected="false" data-i18n="mtabNav">Menu</button>
+</nav>
 <dialog id="workflow-dialog">
   <h3 data-i18n="animWfTitle">Đang xử lý — Nhân vật → Bộ xương → Hoạt ảnh → Retarget → Xuất</h3>
   <ol id="wf-flow">
@@ -243,5 +249,6 @@
 </dialog>
 <div id="toast"></div>
 <script type="module" src="../js/app.js"></script>
+<script src="../js/anim-mobile-tabs.js"></script>
 </body>
 </html>

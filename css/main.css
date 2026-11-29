@@ -130,17 +130,64 @@ body.anim-page .layout.anim-layout > aside.state { min-height: 0; min-width: 0; 
 body.anim-page .layout.anim-layout #viewport { height: auto; flex: 1 1 320px; min-height: 320px; }
 body.anim-page .layout.anim-layout .workflow-sticky { position: sticky; bottom: 0; z-index: 5; background: var(--panel); border: 1px solid var(--border); border-radius: 10px; padding: 10px; margin-top: auto; }
 
-@media (max-width: 900px) {
-  /* Single column, page scrolls normally: nav -> workspace -> state -> packs.
-     TRANG THAI HIEN TAI is no longer buried behind the whole packs column.
-     Workflow stays pinned to the bottom of the screen while scrolling the
-     workspace section (sticky against the viewport). */
-  body.anim-page { display: block; height: auto; min-height: 100vh; min-height: 100dvh; overflow-x: hidden; overflow-y: visible; }
-  body.anim-page .layout.anim-layout { display: flex; flex-direction: column; }
-  body.anim-page .layout.anim-layout > nav.side { order: 1; overflow-x: auto; overflow-y: hidden; }
-  body.anim-page .layout.anim-layout > main.workspace { order: 2; overflow: visible; }
-  body.anim-page .layout.anim-layout > aside.state { order: 3; overflow: visible; }
-  body.anim-page .layout.anim-layout > aside.packs { order: 4; overflow: visible; }
+/* Mobile tab bar — hidden on desktop, shown by the media queries below. */
+body.anim-page .mobile-tabbar { display: none; }
+
+@media (max-width: 900px), (max-height: 500px) and (orientation: landscape) {
+  /* v2 — mobile app shell: NO page scroll in either orientation. The header
+     compacts to one horizontally scrollable row; the layout shows ONE panel
+     at a time, switched by the bottom tab bar (Xem / Gói / Trạng thái /
+     Menu); the shown panel scrolls internally. Desktop (wide AND tall)
+     keeps the 4-column shell above untouched. The tab switching itself is
+     js/anim-mobile-tabs.js (body[data-mtab]); the CSS below also shows the
+     Xem tab when JS has not run yet (body starts with data-mtab="view"). */
+  body.anim-page { display: flex; flex-direction: column; height: 100vh; height: 100dvh; overflow: hidden; }
+  body.anim-page header.top { flex: none; flex-wrap: nowrap; overflow-x: auto; overflow-y: hidden; padding: 8px 10px; gap: 8px; }
+  body.anim-page header.top .logo { font-size: 17px; flex: none; }
+  body.anim-page header.top h1 { font-size: 16px; flex: none; margin: 0; }
+  body.anim-page header.top button, body.anim-page header.top .status { flex: none; }
+  body.anim-page header.top button { min-height: 40px; padding: 8px 10px; }
+  body.anim-page #what-box.open { position: fixed; top: 56px; left: 8px; right: 8px; width: auto; z-index: 40; }
+  body.anim-page .layout.anim-layout { flex: 1 1 auto; min-height: 0; display: block; }
+  body.anim-page .layout.anim-layout > nav.side,
+  body.anim-page .layout.anim-layout > aside.packs,
+  body.anim-page .layout.anim-layout > main.workspace,
+  body.anim-page .layout.anim-layout > aside.state { display: none; height: 100%; min-height: 0; min-width: 0; overflow-y: auto; overflow-x: hidden; border: 0; }
+  body.anim-page .layout.anim-layout > nav.side { flex-direction: column; }
+  body.anim-page[data-mtab="view"] .layout.anim-layout > main.workspace { display: flex; }
+  body.anim-page[data-mtab="packs"] .layout.anim-layout > aside.packs { display: block; }
+  body.anim-page[data-mtab="state"] .layout.anim-layout > aside.state { display: block; }
+  body.anim-page[data-mtab="nav"] .layout.anim-layout > nav.side { display: flex; }
   body.anim-page .layout.anim-layout #viewport { flex: none; height: 320px; min-height: 0; }
-  body.anim-page .layout.anim-layout .workflow-sticky { margin-top: 0; }
+  body.anim-page .layout.anim-layout .workflow-sticky { position: sticky; bottom: 0; z-index: 5; margin-top: 0; }
+  body.anim-page .mobile-tabbar { flex: none; display: flex; gap: 4px; padding: 6px 8px calc(6px + env(safe-area-inset-bottom, 0px)); background: var(--panel); border-top: 1px solid var(--border); }
+  body.anim-page .mobile-tabbar button { flex: 1; min-width: 0; min-height: 44px; padding: 6px 4px; font-size: 14px; }
+  body.anim-page .mobile-tabbar button.active { background: var(--accent); color: #fff; border-color: var(--accent); }
+  body.anim-page #toast { bottom: 72px; }
+}
+
+@media (max-height: 500px) and (orientation: landscape) {
+  /* Landscape phones (844x390, 932x430, ...): same tab system, but the
+     content is 2 columns — the selected side panel + the workspace — so
+     packs/state sit NEXT TO the viewport instead of replacing it. A literal
+     4-column grid was measured out: workspace would be ~350px wide, packs
+     ~200px, state ~230px, and the 9 nav links as vertical pills would need
+     ~310px of the 346px content height. The task allows tab + 2 columns
+     when 4 do not fit; this block is that fallback. */
+  body.anim-page .layout.anim-layout { display: grid; grid-template-columns: 280px minmax(0, 1fr); }
+  body.anim-page .layout.anim-layout > main.workspace { grid-column: 1 / -1; grid-row: 1; }
+  /* The side tabs show TWO panels: the side panel in column 1 AND the
+     workspace in column 2. (display:flex is required here, not just
+     grid-column: the base mobile block hides all four panels and only the
+     selected one is re-shown — without this the workspace stays hidden.) */
+  body.anim-page[data-mtab="packs"] .layout.anim-layout > main.workspace,
+  body.anim-page[data-mtab="state"] .layout.anim-layout > main.workspace,
+  body.anim-page[data-mtab="nav"] .layout.anim-layout > main.workspace { display: flex; grid-column: 2; }
+  body.anim-page[data-mtab="packs"] .layout.anim-layout > aside.packs { grid-column: 1; grid-row: 1; }
+  body.anim-page[data-mtab="state"] .layout.anim-layout > aside.state { grid-column: 1; grid-row: 1; }
+  body.anim-page[data-mtab="nav"] .layout.anim-layout > nav.side { grid-column: 1; grid-row: 1; }
+  body.anim-page .layout.anim-layout #viewport { height: 200px; }
+  body.anim-page header.top { padding: 4px 10px; }
+  body.anim-page header.top button { min-height: 36px; padding: 6px 10px; }
+  body.anim-page .mobile-tabbar button { min-height: 40px; }
 }

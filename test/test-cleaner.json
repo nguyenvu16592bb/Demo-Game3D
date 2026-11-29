@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-11-29T09:56:20.439Z",
+  "generatedAt": "2026-11-29T10:08:41.584Z",
   "note": "Read-only test on real nv2 GLBs in ~/workspace/nhanvat23 (no files copied into the repo). Per-primitive LOCAL geometry, weld tolerance 1e-4 m. ROUND 3: boundaryEdges = welded-topology edges used by 1 face (Cleaner definition); openEdges = raw-index count (Analyzer definition, comparison only). Duplicate positions are INFO (UV/normal seams) and are NEVER welded. Cleaning = drop degenerate/zero-area faces + drop isolated verts; small components kept by default. Safe fixes = 0 on all 3 nv2 files; the rigged file (hasSkin) is analyze-only in the browser app.",
   "results": {
     "nhanvat2_1.glb": {
