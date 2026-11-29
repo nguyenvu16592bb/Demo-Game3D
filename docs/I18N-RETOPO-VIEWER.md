@@ -77,6 +77,6 @@ cả 2 ngôn ngữ) trước và sau khi sửa — xem `test/test-i18n-retopo-vi
 ## Trang khác cũng lẫn (chỉ liệt kê, không sửa — ngoài phạm vi task)
 
 - Chưa quét hết các trang còn lại bằng render; `test/test-i18n.js` (vòng 4)
-  đã khẳng định từ điển đủ key (847 key VI/EN, 0 thiếu) và EN không còn nhãn
+  đã khẳng định từ điển đủ key (877 key VI/EN, 0 thiếu) và EN không còn nhãn
   Việt cứng ở các thành phần chính — các trang khác dùng chung từ điển nên
   ít khả năng lẫn ở mức này. Nếu user báo thêm trang nào, quét render tương tự.

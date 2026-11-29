@@ -34,7 +34,7 @@
 //   - Detailed progress: frame x/y, real rate, ETA, model + delegate.
 
 import { TASKS_VISION_CDN, POSE_MODEL_URLS, POSE_MODEL_URL, mediapipeToCharacterSpace } from './mediapipe-map.js';
-import { DEFAULT_VIDEO_FPS, MAX_MODEL_RETRIES, MODEL_CACHE_NAME, MODEL_PROBE_MS_THRESHOLD, SEEK_TIMEOUT_MS, SEEK_RETRIES, chooseModelByProbeMs, frameDifference, shouldSkipFrame, estimateEta, promiseWithTimeout } from './videomocap-utils.js';
+import { DEFAULT_VIDEO_FPS, MAX_MODEL_RETRIES, MODEL_CACHE_NAME, MODEL_PROBE_MS_THRESHOLD, SEEK_TIMEOUT_MS, SEEK_RETRIES, chooseModelByProbeMs, frameDifference, shouldSkipFrame, estimateEta, promiseWithTimeout, nextDetectTimestamp } from './videomocap-utils.js';
 
 const CAPTURE_FPS = 15;
 
@@ -220,7 +220,6 @@ export async function startCameraCapture(videoEl, onFrame, { fps = CAPTURE_FPS }
   const startTime = performance.now();
   let stopped = false;
   let lastTs = 0;
-  let ts = 0; // detectForVideo needs a strictly increasing timestamp
   const interval = 1000 / fps;
   let rafId = 0;
   const loop = () => {
@@ -230,7 +229,9 @@ export async function startCameraCapture(videoEl, onFrame, { fps = CAPTURE_FPS }
     if (now - lastTs < interval) return;
     lastTs = now;
     if (videoEl.readyState < 2) return;
-    const res = landmarker.detectForVideo(videoEl, ++ts);
+    // Shared monotonic counter (js/videomocap-utils.js): the landmarker is
+    // cached, so timestamps must keep increasing across runs, not restart.
+    const res = landmarker.detectForVideo(videoEl, nextDetectTimestamp());
     if (res.worldLandmarks && res.worldLandmarks.length && res.landmarks && res.landmarks.length) {
       // World landmarks are converted to character space (y-up, facing +Z);
       // image landmarks stay in image space (used as-is by the M6 check).
@@ -326,14 +327,13 @@ export async function extractFromVideoFile(file, onProgress, {
 
     // ---- model ----
     let landmarker;
-    let ts = 0; // detectForVideo needs a strictly increasing timestamp
     let probeRes = null; // probe detection is reused as the first frame
     const modelProgress = (frac) => progress(0, { stage: 'model', model: model === 'auto' ? 'lite' : model, modelFrac: frac });
     if (model === 'auto') {
       const lite = await loadPoseLandmarker({ model: 'lite', onModelProgress: (f) => modelProgress(f) });
       if (signal && signal.aborted) throwCancelled();
       const p0 = performance.now();
-      probeRes = lite.detectForVideo(video, ++ts);
+      probeRes = lite.detectForVideo(video, nextDetectTimestamp());
       const probeMs = performance.now() - p0;
       report.probeMs = probeMs;
       if (chooseModelByProbeMs(probeMs) === 'full') {
@@ -393,7 +393,7 @@ export async function extractFromVideoFile(file, onProgress, {
           probeRes = null;
         } else {
           const d0 = performance.now();
-          res = landmarker.detectForVideo(video, ++ts);
+          res = landmarker.detectForVideo(video, nextDetectTimestamp());
           detectMsTotal += performance.now() - d0;
           detectCount++;
         }

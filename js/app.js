@@ -635,6 +635,18 @@ function buildMocapEditor(c) {
     ed.appendChild(rmLab);
   }
 
+  // Foot Lock (same toggle as the M6 panel): suppress the hips vertical
+  // bob at playback so the feet stay planted. The M6 panel only shows it
+  // after a similarity check; the editor shows it always, so the option
+  // is reachable on any clip.
+  const flLab = document.createElement('label');
+  const flCb = document.createElement('input');
+  flCb.type = 'checkbox';
+  flCb.checked = !!c.footLock;
+  flCb.onchange = () => { c.footLock = flCb.checked; renderMocapLibrary(); };
+  flLab.append(flCb, document.createTextNode(` ${t(L, 'm6.footLock')}`));
+  ed.appendChild(flLab);
+
   // Blend with another clip (crossfade in seconds).
   const others = state.mocapClips.filter((x) => x.id !== c.id && x.mappable);
   if (others.length) {

@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-11-29T09:44:15.974Z",
+  "generatedAt": "2026-11-29T09:58:02.776Z",
   "note": "Phase 5C harness: 6 tool converter/optimizer. HTML checks + pure unit tests + read-only sanity on real nv2 GLBs in ~/workspace/nhanvat23 (no files copied into the repo). FBX as a TARGET is unsupported in all 3 model converters (no FBX writer in the browser) — asserted. Decimation is approximate edge-collapse, not QuadriFlow — asserted in UI text.",
   "pass": 273,
   "fail": 0,

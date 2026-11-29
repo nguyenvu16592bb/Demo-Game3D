@@ -42,6 +42,22 @@ export function chooseModelByProbeMs(ms) {
   return ms < MODEL_PROBE_MS_THRESHOLD ? 'full' : 'lite';
 }
 
+// ---- detectForVideo timestamps ----
+// MediaPipe detectForVideo requires STRICTLY increasing timestamps for
+// the LIFETIME of a landmarker instance. The landmarker is cached per
+// model, so a counter that restarts at 0 on every extraction makes the
+// SECOND extraction in the same page fail with "Packet timestamp mismatch
+// on a calculator receiving from stream "norm_rect". Current minimum
+// expected timestamp is 37001 but received 1000" (the runtime scales ms
+// to µs internally — 37 calls became 37001). Found by the real-browser
+// repro 2026-11-29: phase 1 extracted fine, phase 2 died on its first
+// probe frame. One module-level counter, shared by video extraction and
+// camera capture, never reset.
+let detectTs = 0;
+export function nextDetectTimestamp() {
+  return ++detectTs;
+}
+
 // ---- error classification ----
 // Errors thrown by the capture pipeline carry a machine-readable `code`
 // (see below); anything else is classified from its name/message so the
@@ -52,6 +68,9 @@ export function chooseModelByProbeMs(ms) {
 //   SEEK_TIMEOUT — a seek never fired 'seeked' (stuck decoder); the frame
 //     is skipped and the run continues — this code only escapes when the
 //     FIRST probe seek fails, i.e. the video cannot be read at all.
+//   TIMESTAMP — the landmarker got a non-increasing detectForVideo
+//     timestamp (a reused landmarker with a restarted counter — fixed by
+//     nextDetectTimestamp, this code is the safety net).
 //   MODEL_LOAD — the pose model (.task) could not be downloaded (network /
 //     CDN down) after retries.
 //   WASM_LOAD — the tasks-vision runtime (vision_bundle.mjs / wasm) failed.
@@ -69,10 +88,15 @@ export function classifyVideoError(err) {
   const hay = `${code} ${name} ${msg}`;
   if (code === 'CANCELLED' || /abort|cancel/i.test(hay)) return { code: 'CANCELLED', detail: msg };
   if (/SEEK_TIMEOUT|seek timed out/i.test(hay)) return { code: 'SEEK_TIMEOUT', detail: msg };
+  // Timestamp mismatch (landmarker reused across runs with a restarted
+  // counter) — checked BEFORE the WASM pattern: MediaPipe's own stack
+  // trace contains "pursuit/wasm/graph_utils.cc", which a bare /wasm/i
+  // would misclassify as a runtime-load failure.
+  if (/timestamp mismatch|Packet timestamp/i.test(hay)) return { code: 'TIMESTAMP', detail: msg };
   if (/VIDEO_DECODE|cannot load video|cannot decode|NotSupportedError|MEDIA_ERR|video.*(decod|play)/i.test(hay)) return { code: 'VIDEO_DECODE', detail: msg };
   if (/WEBGL|webgl|GPU delegate|delegate.*fail|Failed to create.*[Gg]l|createFromOptions/i.test(hay)) return { code: 'WEBGL_UNAVAILABLE', detail: msg };
   if (/MODEL_LOAD|model.*(load|download|fetch)|\.task/i.test(hay)) return { code: 'MODEL_LOAD', detail: msg };
-  if (/WASM|vision_bundle|FilesetResolver|forVisionTasks/i.test(hay)) return { code: 'WASM_LOAD', detail: msg };
+  if (/vision_bundle|FilesetResolver|forVisionTasks|vision_wasm/i.test(hay)) return { code: 'WASM_LOAD', detail: msg };
   if (/NO_POSE|no pose|no frame.*pose/i.test(hay)) return { code: 'NO_POSE', detail: msg };
   if (/Failed to fetch|NetworkError|Network request failed|ERR_|ECONN|ENOTFOUND|ETIMEDOUT/i.test(hay)) return { code: 'NETWORK', detail: msg };
   return { code: 'UNKNOWN', detail: msg };

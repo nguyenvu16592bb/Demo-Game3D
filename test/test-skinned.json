@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-11-29T09:44:16.531Z",
+  "generatedAt": "2026-11-29T09:58:03.573Z",
   "note": "Read-only test on real nv2 GLBs in ~/workspace/nhanvat23 (no files copied into the repo). js/skinned.js is detector + warnings ONLY: it exposes no refusal API (no throw/block for rigged files). Rigged files are ACCEPTED in all three tools with a warning that skin weights + skeleton binding are NOT kept in the exported (static) GLB — a deliberate user-requested feature (2026-11-29) that goes beyond the real 3DLabTools site, which REFUSES rigged files in LOD (\"Skinned (rigged) meshes are not supported yet, because simplifying them would break the skeleton binding.\") and Texture (\"Skinned (rigged) meshes are not supported: re-baking them would break the skeleton binding.\") and only accepts them in Retopology (with the warning quoted verbatim).",
   "warnings": {
     "LOD_RIGGED_WARNING": "Mô hình đã rig (skinned): LOD Generator chỉ xử lý hình học. Trọng số skin và liên kết bộ xương KHÔNG được giữ lại ở file xuất — file xuất là GLB tĩnh.",

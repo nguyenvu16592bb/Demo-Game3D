@@ -1,8 +1,11 @@
 // test-videomocap-expanded.js — M6 video-mocap expansion (pure part).
 // Tests the new pure helpers (js/videomocap-utils.js), the One Euro
 // filter + outlier rejection + new landmarksToClip options
-// (js/mediapipe-map.js). The browser-only half (delegate fallback, model
-// cache, seek timeout, cancel, static skip) is verified by the headless
+// (js/mediapipe-map.js), the shared detectForVideo timestamp counter +
+// timestamp-error classification (regression for the second-extraction
+// failure found by the real-browser repro 2026-11-29). The browser-only
+// half (delegate fallback, model cache, seek timeout, cancel, static skip,
+// second extraction, Foot Lock in the editor) is verified by the headless
 // Chromium repro /tmp/repro-videomocap2.js against the local mirror — see
 // docs/TOOLS-ROUND6-VIDEOMOCAP-EXPANDED.md for the measured numbers.
 // Real data: the staff landmarks (~/workspace/.test-mocap/out/
@@ -16,7 +19,7 @@ import {
   FPS_OPTIONS, DEFAULT_VIDEO_FPS, MODEL_OPTIONS, MODEL_PROBE_MS_THRESHOLD,
   SEEK_TIMEOUT_MS, MAX_MODEL_RETRIES,
   chooseModelByProbeMs, classifyVideoError, frameDifference, shouldSkipFrame,
-  estimateEta, promiseWithTimeout,
+  estimateEta, promiseWithTimeout, nextDetectTimestamp,
 } from '../js/videomocap-utils.js';
 import {
   landmarksToClip, landmarksToRoleRotations, mediapipeToCharacterSpace,
@@ -204,7 +207,33 @@ function synthFrames(n, mutate = null) {
   check('clip: smooth:false still means no smoothing', raw.smoothMode === 'none' && raw.smooth === false);
 }
 
-// ---------- 9. real staff landmarks: smoothing + outliers ----------
+// ---------- 9. detectForVideo timestamps: monotonic across runs ----------
+// Regression test for the real-browser bug found 2026-11-29: the cached
+// landmarker is reused across extractions, so a per-extraction counter
+// restarting at 0 made the SECOND extraction fail with "Packet timestamp
+// mismatch ... minimum expected timestamp is 37001 but received 1000".
+// The shared counter must keep increasing no matter how many runs use it.
+{
+  const first = [nextDetectTimestamp(), nextDetectTimestamp(), nextDetectTimestamp()];
+  const second = [nextDetectTimestamp(), nextDetectTimestamp()];
+  const all = [...first, ...second];
+  check('timestamps: strictly increasing across two simulated runs',
+    all.every((v, i) => i === 0 || v > all[i - 1]) && all.every((v) => Number.isInteger(v) && v >= 1),
+    `run1=${first.join(',')} run2=${second.join(',')}`);
+}
+// The same timestamp-mismatch message must classify as TIMESTAMP, NOT
+// WASM_LOAD — the MediaPipe stack trace contains "pursuit/wasm/…", which
+// a bare /wasm/i used to misread as a runtime-load failure.
+{
+  const tsErr = new Error('INVALID_ARGUMENT: CalculatorGraph::Run() failed: Packet timestamp mismatch on a calculator receiving from stream "norm_rect". Current minimum expected timestamp is 37001 but received 1000. === Source Location Trace: === research/drishti/app/pursuit/wasm/graph_utils.cc:196');
+  check('classify: timestamp mismatch (+wasm in the stack trace) -> TIMESTAMP, not WASM_LOAD',
+    classifyVideoError(tsErr).code === 'TIMESTAMP');
+  const wasmErr = new Error('Failed to fetch vision_wasm_internal.wasm');
+  check('classify: genuine wasm fetch failure still -> WASM_LOAD',
+    classifyVideoError(wasmErr).code === 'WASM_LOAD');
+}
+
+// ---------- 10. real staff landmarks: smoothing + outliers ----------
 let realJson = { skipped: true, reason: 'staff_landmarks.json not found' };
 if (fs.existsSync(STAFF)) {
   const staff = JSON.parse(fs.readFileSync(STAFF, 'utf8'));
