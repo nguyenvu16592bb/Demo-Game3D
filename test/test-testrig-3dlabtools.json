@@ -1,0 +1,927 @@
+{
+  "generatedAt": "2026-11-29T08:15:22.371Z",
+  "note": "Standalone 3DLabTools-style Test Rig button (NEW files only — no old file edited). Real formula (Structure /20 + Skin /25 + Deformation /30 + Topology /10 + Confidence /15) and the real 14 poses, measured on the clone's own skinning. file2 (Rigged, 21 bones): 78/100 PASS, poses 7/14; file3 (NeckFix + Standard 64): 82/100 PASS, poses 12/14 vs real FAIL 68/100, 2/14 — divergence is honest (clone nearest-bone skin ~9.80x max stretch vs real auto-skin 110.47x), NOT forced. file1 (mesh-only): exact Neck error, 0 joints, score null. Read-only test on real nv2 GLBs in ~/workspace/nhanvat23 (no files copied into the repo).",
+  "results": {
+    "file1": {
+      "file": "nhanvat2_1.glb",
+      "size": 2438360,
+      "md5": "63881adb",
+      "joints": 0,
+      "skins": 0,
+      "height": 1,
+      "neckMax": 0,
+      "headMax": 117,
+      "neckUsable": false,
+      "real": {
+        "rig": "Skeleton not usable: head (Neck has no surrounding geometry). Skin weights were not generated.",
+        "joints": 0
+      },
+      "clone": {
+        "testRig3DLabTools": {
+          "skeletonUsable": false,
+          "skeletonError": "Skeleton not usable: head (Neck has no surrounding geometry). Skin weights were not generated.",
+          "score": null,
+          "passed": false,
+          "status": "NOT_USABLE",
+          "categories": null,
+          "poses": {
+            "passed": 0,
+            "review": 14,
+            "fail": 0,
+            "total": 14,
+            "results": [
+              {
+                "id": "rest",
+                "label": "Rest",
+                "status": "review",
+                "p95": null,
+                "max": null,
+                "reason": "no skeleton"
+              },
+              {
+                "id": "raise-arms",
+                "label": "Raise Arms",
+                "status": "review",
+                "p95": null,
+                "max": null,
+                "reason": "no skeleton"
+              },
+              {
+                "id": "arms-forward",
+                "label": "Arms Forward",
+                "status": "review",
+                "p95": null,
+                "max": null,
+                "reason": "no skeleton"
+              },
+              {
+                "id": "bend-elbows",
+                "label": "Bend Elbows",
+                "status": "review",
+                "p95": null,
+                "max": null,
+                "reason": "no skeleton"
+              },
+              {
+                "id": "wrist-flex",
+                "label": "Wrist Flex",
+                "status": "review",
+                "p95": null,
+                "max": null,
+                "reason": "no skeleton"
+              },
+              {
+                "id": "finger-curl",
+                "label": "Finger Curl",
+                "status": "review",
+                "p95": null,
+                "max": null,
+                "reason": "no skeleton"
+              },
+              {
+                "id": "finger-spread",
+                "label": "Finger Spread",
+                "status": "review",
+                "p95": null,
+                "max": null,
+                "reason": "no skeleton"
+              },
+              {
+                "id": "hip-flex",
+                "label": "Hip Flex",
+                "status": "review",
+                "p95": null,
+                "max": null,
+                "reason": "no skeleton"
+              },
+              {
+                "id": "knee-bend",
+                "label": "Knee Bend",
+                "status": "review",
+                "p95": null,
+                "max": null,
+                "reason": "no skeleton"
+              },
+              {
+                "id": "ankle-flex",
+                "label": "Ankle Flex",
+                "status": "review",
+                "p95": null,
+                "max": null,
+                "reason": "no skeleton"
+              },
+              {
+                "id": "ball-toe-bend",
+                "label": "Ball / Toe Bend",
+                "status": "review",
+                "p95": null,
+                "max": null,
+                "reason": "no skeleton"
+              },
+              {
+                "id": "legs-apart",
+                "label": "Legs Apart",
+                "status": "review",
+                "p95": null,
+                "max": null,
+                "reason": "no skeleton"
+              },
+              {
+                "id": "combined-crouch",
+                "label": "Combined Crouch",
+                "status": "review",
+                "p95": null,
+                "max": null,
+                "reason": "no skeleton"
+              },
+              {
+                "id": "combined-reach",
+                "label": "Combined Reach",
+                "status": "review",
+                "p95": null,
+                "max": null,
+                "reason": "no skeleton"
+              }
+            ]
+          },
+          "confidence": null,
+          "diagnostics": null,
+          "mapping": null,
+          "jointCount": 0,
+          "skinSource": null,
+          "unmeasured": [
+            "skin weights (no skin attributes and no rig segments)",
+            "joints-inside (no joints)",
+            "symmetry (no left/right bone pair found)",
+            "stretch (no skin weights)"
+          ],
+          "accepted": false
+        }
+      }
+    },
+    "file2": {
+      "file": "nhanvat2_Rigged.glb",
+      "size": 3198116,
+      "md5": "367b160e",
+      "joints": 21,
+      "skins": 1,
+      "height": 1,
+      "neckMax": 0,
+      "headMax": 117,
+      "neckUsable": false,
+      "real": {
+        "bones": 21,
+        "skins": 1,
+        "status": "RIGGED_NEEDS_MAPPING",
+        "mapping": "19/23"
+      },
+      "clone": {
+        "testRig3DLabTools": {
+          "skeletonUsable": true,
+          "skeletonError": null,
+          "score": 78,
+          "passed": true,
+          "status": "PASS",
+          "categories": [
+            {
+              "id": "structure",
+              "label": "Structure",
+              "max": 20,
+              "points": 15,
+              "detail": {
+                "jointsInside": 1,
+                "symmetry": 0,
+                "neckVertsNear": 0,
+                "headVertsNear": 117
+              },
+              "unmeasured": false
+            },
+            {
+              "id": "skin",
+              "label": "Skin weights",
+              "max": 25,
+              "points": 25,
+              "detail": {
+                "weightMaxDev": 2.9802322387695312e-8,
+                "unweightedFrac": 0
+              },
+              "unmeasured": false
+            },
+            {
+              "id": "deformation",
+              "label": "Deformation",
+              "max": 30,
+              "points": 14.7,
+              "detail": {
+                "stretchP95": 1.800623086311979,
+                "stretchMax": 28.302512642352124,
+                "stretchSamples": 12546
+              },
+              "unmeasured": false
+            },
+            {
+              "id": "topology",
+              "label": "Topology",
+              "max": 10,
+              "points": 10,
+              "detail": {
+                "degenerateFrac": 0,
+                "degenerate": 0,
+                "sampledTris": 25000
+              },
+              "unmeasured": false
+            },
+            {
+              "id": "confidence",
+              "label": "Confidence",
+              "max": 15,
+              "points": 13,
+              "detail": {
+                "meanConfidence": 0.867
+              },
+              "unmeasured": false
+            }
+          ],
+          "poses": {
+            "passed": 7,
+            "review": 2,
+            "fail": 5,
+            "total": 14,
+            "results": [
+              {
+                "id": "rest",
+                "label": "Rest",
+                "status": "pass",
+                "p95": 1.0000009020858416,
+                "max": 1.0000025669356458,
+                "reason": null
+              },
+              {
+                "id": "raise-arms",
+                "label": "Raise Arms",
+                "status": "fail",
+                "p95": 2.293634175130875,
+                "max": 10.61808662803368,
+                "reason": null
+              },
+              {
+                "id": "arms-forward",
+                "label": "Arms Forward",
+                "status": "fail",
+                "p95": 2.3782873174002224,
+                "max": 9.417696117673493,
+                "reason": null
+              },
+              {
+                "id": "bend-elbows",
+                "label": "Bend Elbows",
+                "status": "pass",
+                "p95": 1.730701134308561,
+                "max": 6.715230045158566,
+                "reason": null
+              },
+              {
+                "id": "wrist-flex",
+                "label": "Wrist Flex",
+                "status": "pass",
+                "p95": 1.2436030638065578,
+                "max": 2.437781163227765,
+                "reason": null
+              },
+              {
+                "id": "finger-curl",
+                "label": "Finger Curl",
+                "status": "review",
+                "p95": null,
+                "max": null,
+                "reason": "no movement — no bone found for this pose"
+              },
+              {
+                "id": "finger-spread",
+                "label": "Finger Spread",
+                "status": "review",
+                "p95": null,
+                "max": null,
+                "reason": "no movement — no bone found for this pose"
+              },
+              {
+                "id": "hip-flex",
+                "label": "Hip Flex",
+                "status": "fail",
+                "p95": 2.1565786869499455,
+                "max": 15.989230063245216,
+                "reason": null
+              },
+              {
+                "id": "knee-bend",
+                "label": "Knee Bend",
+                "status": "pass",
+                "p95": 1.9347137472291036,
+                "max": 10.334755564368454,
+                "reason": null
+              },
+              {
+                "id": "ankle-flex",
+                "label": "Ankle Flex",
+                "status": "pass",
+                "p95": 1.2120811154120266,
+                "max": 4.236080517893104,
+                "reason": null
+              },
+              {
+                "id": "ball-toe-bend",
+                "label": "Ball / Toe Bend",
+                "status": "pass",
+                "p95": 1.0000025333046079,
+                "max": 3.0247746299971374,
+                "reason": null
+              },
+              {
+                "id": "legs-apart",
+                "label": "Legs Apart",
+                "status": "pass",
+                "p95": 1.6929823126589731,
+                "max": 7.961493580397698,
+                "reason": null
+              },
+              {
+                "id": "combined-crouch",
+                "label": "Combined Crouch",
+                "status": "fail",
+                "p95": 2.2981455370326556,
+                "max": 17.96122943039954,
+                "reason": null
+              },
+              {
+                "id": "combined-reach",
+                "label": "Combined Reach",
+                "status": "fail",
+                "p95": 2.4645768582222076,
+                "max": 9.417696117673493,
+                "reason": null
+              }
+            ]
+          },
+          "confidence": {
+            "regions": {
+              "Torso": {
+                "confidence": 1,
+                "found": true,
+                "vertices": 11110
+              },
+              "Spine": {
+                "confidence": 1,
+                "found": true,
+                "vertices": 8352
+              },
+              "Shoulders": {
+                "confidence": 0.99,
+                "found": true,
+                "vertices": 4928
+              },
+              "Arms": {
+                "confidence": 0.99,
+                "found": true,
+                "vertices": 16427
+              },
+              "Elbows": {
+                "confidence": 0.99,
+                "found": true,
+                "vertices": 4570
+              },
+              "Wrists": {
+                "confidence": 1,
+                "found": true,
+                "vertices": 5791
+              },
+              "Hands": {
+                "confidence": 1,
+                "found": true,
+                "vertices": 5791
+              },
+              "Pelvis": {
+                "confidence": 1,
+                "found": true,
+                "vertices": 5218
+              },
+              "Legs": {
+                "confidence": 0.97,
+                "found": true,
+                "vertices": 20846
+              },
+              "Knees": {
+                "confidence": 0.91,
+                "found": true,
+                "vertices": 5965
+              },
+              "Ankles": {
+                "confidence": 0.99,
+                "found": true,
+                "vertices": 2790
+              },
+              "Feet": {
+                "confidence": 1,
+                "found": true,
+                "vertices": 3654
+              },
+              "Fingers": {
+                "confidence": 0.15,
+                "found": false,
+                "vertices": 0
+              },
+              "Toes": {
+                "confidence": 0.15,
+                "found": false,
+                "vertices": 0
+              }
+            },
+            "mean": 0.867
+          },
+          "diagnostics": {
+            "maxDisplacement": {
+              "meters": 0.36123018795211786,
+              "heightUnits": 0.36123018795211786
+            },
+            "extremeTriangles": {
+              "count": 53,
+              "threshold": 5,
+              "worst": [
+                {
+                  "tri": 10160,
+                  "ratio": 66.75
+                },
+                {
+                  "tri": 10592,
+                  "ratio": 64.82
+                },
+                {
+                  "tri": 27264,
+                  "ratio": 54.81
+                },
+                {
+                  "tri": 12960,
+                  "ratio": 44.45
+                },
+                {
+                  "tri": 17440,
+                  "ratio": 43.44
+                },
+                {
+                  "tri": 37584,
+                  "ratio": 40.36
+                },
+                {
+                  "tri": 37952,
+                  "ratio": 37.72
+                },
+                {
+                  "tri": 17392,
+                  "ratio": 36.64
+                },
+                {
+                  "tri": 10208,
+                  "ratio": 34.97
+                },
+                {
+                  "tri": 23152,
+                  "ratio": 27.79
+                }
+              ],
+              "sampledTris": 3125,
+              "unmeasured": false
+            },
+            "transferCounts": null,
+            "transferCountsReason": "Only 3DLabTools proxy-transfer skinning produces region/neighbor/global/repaired transfer counts; the clone uses nearest-bone skin (or the imported real skin), which has no transfer step.",
+            "restBindError": {
+              "avg": 3.77531304916532e-9,
+              "p95": 1.8517560423083897e-8,
+              "max": 2.340643615453229e-8,
+              "unmeasured": false
+            },
+            "unresolved": {
+              "count": 0,
+              "total": 4182,
+              "frac": 0,
+              "unmeasured": false
+            },
+            "lowConfidenceVerts": {
+              "count": 52,
+              "total": 4182,
+              "frac": 0.012434241989478718,
+              "unmeasured": false
+            }
+          },
+          "mapping": {
+            "mapped": 19,
+            "total": 23,
+            "coverage": 0.8260869565217391,
+            "summary": "19/23 roles mapped (83%)",
+            "warnings": [
+              {
+                "role": "spine",
+                "level": "High",
+                "text": "Spine ambiguous (2 candidates: Spine, Spine1). Pick one manually."
+              },
+              {
+                "role": "spine2",
+                "level": "Medium",
+                "text": "Spine2 missing — no bone matches this role."
+              },
+              {
+                "role": "chest",
+                "level": "High",
+                "text": "Chest missing — no bone matches this role."
+              },
+              {
+                "role": "upperChest",
+                "level": "Medium",
+                "text": "UpperChest missing — no bone matches this role."
+              }
+            ]
+          },
+          "jointCount": 21,
+          "skinSource": "real",
+          "unmeasured": [],
+          "accepted": false
+        },
+        "mapping": "19/23 roles mapped (83%)",
+        "divergence": "Real site never ran Test Rig on the imported rig (no Test Rig button for imported rigs); the clone measures it honestly under the real formula/poses."
+      }
+    },
+    "file3": {
+      "file": "nhanvat2_NeckFix.glb",
+      "size": 2519632,
+      "md5": "21e451bd",
+      "joints": 0,
+      "skins": 0,
+      "height": 1,
+      "neckMax": 306,
+      "headMax": 117,
+      "neckUsable": true,
+      "real": {
+        "profile": "Standard 64",
+        "joints": 64,
+        "mapping": "23/23",
+        "testRig": "FAIL 68/100",
+        "stretchMax": 110,
+        "poses": "2/14"
+      },
+      "clone": {
+        "testRig3DLabTools": {
+          "skeletonUsable": true,
+          "skeletonError": null,
+          "score": 82,
+          "passed": true,
+          "status": "PASS",
+          "categories": [
+            {
+              "id": "structure",
+              "label": "Structure",
+              "max": 20,
+              "points": 18.6,
+              "detail": {
+                "jointsInside": 0.859375,
+                "symmetry": 0,
+                "neckVertsNear": 306,
+                "headVertsNear": 117
+              },
+              "unmeasured": false
+            },
+            {
+              "id": "skin",
+              "label": "Skin weights",
+              "max": 25,
+              "points": 25,
+              "detail": {
+                "weightMaxDev": 0,
+                "unweightedFrac": 0
+              },
+              "unmeasured": false
+            },
+            {
+              "id": "deformation",
+              "label": "Deformation",
+              "max": 30,
+              "points": 15.4,
+              "detail": {
+                "stretchP95": 1.2685359068581676,
+                "stretchMax": 9.799375478731035,
+                "stretchSamples": 13251
+              },
+              "unmeasured": false
+            },
+            {
+              "id": "topology",
+              "label": "Topology",
+              "max": 10,
+              "points": 10,
+              "detail": {
+                "degenerateFrac": 0,
+                "degenerate": 0,
+                "sampledTris": 26008
+              },
+              "unmeasured": false
+            },
+            {
+              "id": "confidence",
+              "label": "Confidence",
+              "max": 15,
+              "points": 13,
+              "detail": {
+                "meanConfidence": 0.867
+              },
+              "unmeasured": false
+            }
+          ],
+          "poses": {
+            "passed": 12,
+            "review": 0,
+            "fail": 2,
+            "total": 14,
+            "results": [
+              {
+                "id": "rest",
+                "label": "Rest",
+                "status": "pass",
+                "p95": 1,
+                "max": 1,
+                "reason": null
+              },
+              {
+                "id": "raise-arms",
+                "label": "Raise Arms",
+                "status": "pass",
+                "p95": 1.4532865232879928,
+                "max": 6.754234330140751,
+                "reason": null
+              },
+              {
+                "id": "arms-forward",
+                "label": "Arms Forward",
+                "status": "pass",
+                "p95": 1.4090703840851122,
+                "max": 5.613264586682753,
+                "reason": null
+              },
+              {
+                "id": "bend-elbows",
+                "label": "Bend Elbows",
+                "status": "pass",
+                "p95": 1.6433040234073877,
+                "max": 12.010165744042592,
+                "reason": null
+              },
+              {
+                "id": "wrist-flex",
+                "label": "Wrist Flex",
+                "status": "pass",
+                "p95": 1.414418073126755,
+                "max": 4.984126930749465,
+                "reason": null
+              },
+              {
+                "id": "finger-curl",
+                "label": "Finger Curl",
+                "status": "pass",
+                "p95": 1.3531857148279816,
+                "max": 3.3317493800002134,
+                "reason": null
+              },
+              {
+                "id": "finger-spread",
+                "label": "Finger Spread",
+                "status": "pass",
+                "p95": 1.127177461720858,
+                "max": 1.792680442675398,
+                "reason": null
+              },
+              {
+                "id": "hip-flex",
+                "label": "Hip Flex",
+                "status": "pass",
+                "p95": 1.5210551166729043,
+                "max": 6.754059376643583,
+                "reason": null
+              },
+              {
+                "id": "knee-bend",
+                "label": "Knee Bend",
+                "status": "fail",
+                "p95": 3.1995934234887726,
+                "max": 10.559620844008489,
+                "reason": null
+              },
+              {
+                "id": "ankle-flex",
+                "label": "Ankle Flex",
+                "status": "pass",
+                "p95": 1.3108747863998116,
+                "max": 5.639094112320319,
+                "reason": null
+              },
+              {
+                "id": "ball-toe-bend",
+                "label": "Ball / Toe Bend",
+                "status": "pass",
+                "p95": 1.0941286454255783,
+                "max": 2.58559326299682,
+                "reason": null
+              },
+              {
+                "id": "legs-apart",
+                "label": "Legs Apart",
+                "status": "pass",
+                "p95": 1.212589729295099,
+                "max": 2.343274068297493,
+                "reason": null
+              },
+              {
+                "id": "combined-crouch",
+                "label": "Combined Crouch",
+                "status": "fail",
+                "p95": 2.5287118806850906,
+                "max": 11.180740115464298,
+                "reason": null
+              },
+              {
+                "id": "combined-reach",
+                "label": "Combined Reach",
+                "status": "pass",
+                "p95": 1.542830723438307,
+                "max": 5.613264586682753,
+                "reason": null
+              }
+            ]
+          },
+          "confidence": {
+            "regions": {
+              "Torso": {
+                "confidence": 1,
+                "found": true,
+                "vertices": 12888
+              },
+              "Spine": {
+                "confidence": 1,
+                "found": true,
+                "vertices": 9650
+              },
+              "Shoulders": {
+                "confidence": 0.99,
+                "found": true,
+                "vertices": 6272
+              },
+              "Arms": {
+                "confidence": 0.99,
+                "found": true,
+                "vertices": 17917
+              },
+              "Elbows": {
+                "confidence": 0.99,
+                "found": true,
+                "vertices": 4570
+              },
+              "Wrists": {
+                "confidence": 1,
+                "found": true,
+                "vertices": 5791
+              },
+              "Hands": {
+                "confidence": 1,
+                "found": true,
+                "vertices": 5791
+              },
+              "Pelvis": {
+                "confidence": 1,
+                "found": true,
+                "vertices": 5218
+              },
+              "Legs": {
+                "confidence": 0.97,
+                "found": true,
+                "vertices": 20846
+              },
+              "Knees": {
+                "confidence": 0.91,
+                "found": true,
+                "vertices": 5965
+              },
+              "Ankles": {
+                "confidence": 0.99,
+                "found": true,
+                "vertices": 2790
+              },
+              "Feet": {
+                "confidence": 1,
+                "found": true,
+                "vertices": 3654
+              },
+              "Fingers": {
+                "confidence": 0.15,
+                "found": false,
+                "vertices": 0
+              },
+              "Toes": {
+                "confidence": 0.15,
+                "found": false,
+                "vertices": 0
+              }
+            },
+            "mean": 0.867
+          },
+          "diagnostics": {
+            "maxDisplacement": {
+              "meters": 0.15505534387281267,
+              "heightUnits": 0.15505534387281267
+            },
+            "extremeTriangles": {
+              "count": 29,
+              "threshold": 5,
+              "worst": [
+                {
+                  "tri": 13362,
+                  "ratio": 22.85
+                },
+                {
+                  "tri": 1275,
+                  "ratio": 21.54
+                },
+                {
+                  "tri": 10863,
+                  "ratio": 20.64
+                },
+                {
+                  "tri": 43707,
+                  "ratio": 18.94
+                },
+                {
+                  "tri": 68,
+                  "ratio": 17.28
+                },
+                {
+                  "tri": 1377,
+                  "ratio": 16.92
+                },
+                {
+                  "tri": 1224,
+                  "ratio": 16.64
+                },
+                {
+                  "tri": 13039,
+                  "ratio": 15.96
+                },
+                {
+                  "tri": 34408,
+                  "ratio": 15.12
+                },
+                {
+                  "tri": 21148,
+                  "ratio": 11.97
+                }
+              ],
+              "sampledTris": 3060,
+              "unmeasured": false
+            },
+            "transferCounts": null,
+            "transferCountsReason": "Only 3DLabTools proxy-transfer skinning produces region/neighbor/global/repaired transfer counts; the clone uses nearest-bone skin (or the imported real skin), which has no transfer step.",
+            "restBindError": {
+              "avg": 0,
+              "p95": 0,
+              "max": 0,
+              "unmeasured": false
+            },
+            "unresolved": {
+              "count": 0,
+              "total": 4417,
+              "frac": 0,
+              "unmeasured": false
+            },
+            "lowConfidenceVerts": {
+              "count": 954,
+              "total": 4417,
+              "frac": 0.21598369934344577,
+              "unmeasured": false
+            }
+          },
+          "mapping": {
+            "mapped": 23,
+            "total": 23,
+            "coverage": 1,
+            "summary": "23/23 roles mapped (100%)",
+            "warnings": []
+          },
+          "jointCount": 64,
+          "skinSource": "nearest-bone",
+          "unmeasured": [],
+          "accepted": false
+        },
+        "generatedRig": "Standard 64: 64 joints",
+        "mapping": "23/23 roles mapped (100%)",
+        "divergence": {
+          "clone": "82/100 PASS, poses 12/14",
+          "real": "FAIL 68/100, poses 2/14, max stretch 110.47x",
+          "why": "The clone measures ITS OWN generated rig (nearest-bone skin, max stretch ~9.80x), which is smoother than 3DLabTools own auto-skin. The score is honest under the real 5-category formula and 14 poses — not forced to 68 or 2/14."
+        }
+      }
+    }
+  }
+}

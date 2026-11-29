@@ -1,0 +1,92 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Test Rig kiểu 3DLabTools — Demo-Game3D</title>
+<link rel="stylesheet" href="../css/main.css">
+<script type="importmap">
+{ "imports": {
+  "three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js",
+  "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/"
+} }
+</script>
+<style>
+.tr3d-main { max-width: 860px; margin: 0 auto; padding: 16px; display: flex; flex-direction: column; gap: 14px; }
+.tr3d-main h2 { font-size: 15px; margin: 0 0 8px; }
+.panel { background: var(--panel); border: 1px solid var(--border); border-radius: 10px; padding: 14px; }
+.note { background: var(--panel2); border-left: 4px solid var(--accent); padding: 10px 12px; border-radius: 8px; font-size: 14px; }
+#score-big { font-size: 40px; font-weight: 800; line-height: 1.1; }
+.badge.warn { background: #3a2f10; color: #ffd43b; }
+.badge.bad { background: #3d1414; color: #ffa8a8; }
+.cat-row { margin-bottom: 10px; }
+.cat-head { display: flex; justify-content: space-between; font-size: 14px; margin-bottom: 4px; }
+.bar { height: 8px; background: var(--panel2); border-radius: 4px; overflow: hidden; }
+.bar-fill { height: 100%; background: var(--accent); }
+table.poses { width: 100%; border-collapse: collapse; font-size: 13px; }
+table.poses td, table.poses th { padding: 6px 4px; border-bottom: 1px solid var(--border); text-align: left; }
+table.poses th { color: var(--muted); font-size: 12px; }
+.conf-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(110px, 1fr)); gap: 6px; }
+.conf-cell { background: var(--panel2); border-radius: 8px; padding: 8px 10px; }
+.conf-cell b { display: block; font-size: 17px; }
+.conf-cell span { color: var(--muted); font-size: 12px; }
+#diag-list div { font-size: 14px; padding: 4px 0; border-bottom: 1px solid var(--border); }
+#diag-list div:last-child { border-bottom: 0; }
+.row { display: flex; gap: 10px; flex-wrap: wrap; align-items: center; }
+.navlinks { display: flex; gap: 14px; flex-wrap: wrap; font-size: 14px; }
+</style>
+</head>
+<body>
+<header class="top">
+  <div class="logo">Demo<span>-Game3D</span></div>
+  <h1 data-i18n="title">Test Rig kiểu 3DLabTools</h1>
+  <button id="btn-lang">EN</button>
+  <span id="char-status" class="status bad" data-i18n="noFile">Chưa tải mô hình</span>
+  <button id="btn-import" class="primary" data-i18n="importBtn">Import Model</button>
+  <input type="file" id="file-input" accept=".glb,.fbx" hidden>
+</header>
+<main class="tr3d-main">
+  <div class="navlinks">
+    <a href="animation.html">← Hoạt ảnh (nút Test Rig cũ)</a>
+    <a href="../index.html">Tất cả công cụ</a>
+  </div>
+  <div class="note" data-i18n="separateNote">Nút riêng — không thay nút Test Rig cũ trong trang Hoạt ảnh. Mọi xử lý chạy local trong trình duyệt, không tải lên máy chủ.</div>
+
+  <section class="panel">
+    <div id="file-info" class="muted"></div>
+    <div class="row" style="margin-top:12px">
+      <button id="btn-run-testrig" class="primary" data-i18n="runBtn" disabled>Chạy Test Rig kiểu 3DLabTools</button>
+      <button id="btn-accept-rig3d" data-i18n="acceptBtn" hidden>Vẫn chấp nhận bộ xương</button>
+    </div>
+  </section>
+
+  <section class="panel" id="results" hidden>
+    <div class="row">
+      <div><span id="score-big">—</span></div>
+      <div><span id="verdict-badge" class="badge">—</span></div>
+    </div>
+    <div id="skeleton-status" class="muted" style="margin-top:6px"></div>
+    <div id="mapping-line" class="muted" style="margin-top:4px"></div>
+
+    <h2 style="margin-top:18px" data-i18n="categories">Điểm theo 5 hạng mục (công thức trang thật)</h2>
+    <div id="cat-list"></div>
+
+    <h2 style="margin-top:18px"><span data-i18n="poses">Kiểm tra 14 tư thế (trang thật)</span> · <span id="pose-summary">0 / 14</span></h2>
+    <table class="poses">
+      <thead><tr><th>Tư thế</th><th>Kết quả</th><th>p95</th><th>max</th><th></th></tr></thead>
+      <tbody id="pose-table"></tbody>
+    </table>
+
+    <h2 style="margin-top:18px" data-i18n="confidence">Độ tin cậy giải phẫu theo vùng</h2>
+    <div class="conf-grid" id="conf-grid"></div>
+
+    <h2 style="margin-top:18px" data-i18n="diagnostics">Chẩn đoán kỹ thuật</h2>
+    <div id="diag-list"></div>
+
+    <p class="muted" style="margin-top:18px" data-i18n="divergence">Lưu ý trung thực: nút này đo skin CỦA CLONE với công thức/pose của trang thật. Trên file NeckFix, trang thật chấm FAIL 68/100, 2/14 pose (skin tự động của họ rách tới 110×); clone đo skin nearest-bone của mình mượt hơn nên điểm cao hơn. Số đo là thật, không ép xuống 68.</p>
+  </section>
+</main>
+<div id="toast"></div>
+<script type="module" src="../js/testrig-3dlabtools-page.js"></script>
+</body>
+</html>

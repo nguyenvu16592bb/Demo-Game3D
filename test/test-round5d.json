@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-11-29T07:56:59.297Z",
+  "generatedAt": "2026-11-29T08:14:18.905Z",
   "note": "Phase 5D: Model Validator, Model Metadata, 3D File Validator. Bộ check/metadata là của bản clone (không phải của 3DLabTools gốc — 20 tool gốc đang \"Sắp ra mắt\"). Sanity trên file nv2 thật trong ~/workspace/nhanvat23, chỉ đọc, không copy vào repo. File rigged (nhanvat2_Rigged.glb) được CHẤP NHẬN với cảnh báo skin/binding (theo quyết định user 2026-11-29), không bị từ chối.",
   "results": {
     "file1": {
