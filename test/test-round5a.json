@@ -1,0 +1,41 @@
+{
+  "generatedAt": "2026-11-29T01:32:04.959Z",
+  "note": "Vong 5A phase 5A: 4 tool moi (GLB Optimizer, GLB Compressor, 3D Converter, Texture Compressor). Tool goc \"Sap ra mat\" nen khong co giao dien that de doi chieu — thiet ke ban goc theo quy uoc site, xu ly local trong trinh duyet. Draco/meshopt KHONG co encoder trong trinh duyet (compressor ghi ro: quantize + downscale texture); KTX2/Basis KHONG co encoder trong trinh duyet (texture-compressor ghi ro: canvas PNG/JPG/WebP); FBX KHONG xuat duoc trong trinh duyet (converter vo hieu lua chon + giai thich). File rigged duoc chap nhan nhu file tinh, xuat GLB tinh, skin/binding khong giu lai. Read-only test on real nv2 GLBs in ~/workspace/nhanvat23 (no files copied into the repo).",
+  "pass": 251,
+  "fail": 0,
+  "nv2": {
+    "file1": {
+      "file": "nhanvat2_1.glb",
+      "fileBytes": 2438360,
+      "totalTris": 50000,
+      "totalVerts": 37613,
+      "meshes": 1,
+      "prims": 1,
+      "skins": 0,
+      "joints": 0,
+      "isSkinned": false
+    },
+    "file2": {
+      "file": "nhanvat2_Rigged.glb",
+      "fileBytes": 3198116,
+      "totalTris": 50000,
+      "totalVerts": 37637,
+      "meshes": 1,
+      "prims": 1,
+      "skins": 1,
+      "joints": 21,
+      "isSkinned": true
+    },
+    "file3": {
+      "file": "nhanvat2_NeckFix.glb",
+      "fileBytes": 2519632,
+      "totalTris": 52016,
+      "totalVerts": 39753,
+      "meshes": 1,
+      "prims": 2,
+      "skins": 0,
+      "joints": 0,
+      "isSkinned": false
+    }
+  }
+}

@@ -89,7 +89,7 @@
   },
   "testRig": {
     "file2": 75,
-    "file3clone": 85,
+    "file3clone": 83,
     "file3real": "FAIL 68/100",
     "divergenceDocumented": true
   },

@@ -1,10 +1,108 @@
 <!DOCTYPE html>
 <html lang="vi">
-<head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Texture Inspector — Demo-Game3D</title><link rel="stylesheet" href="../css/main.css"></head>
-<body><div class="home">
-<div class="logo">Demo<span>-Game3D</span></div>
-<h1>Texture Inspector <span class="badge soon">Sắp ra mắt</span></h1>
-<p>DANH MỤC — chỉ có tên trên trang gốc, không mô tả. Sắp ra mắt — chưa làm trong bản clone.</p>
-<p><a href="../index.html">← Tất cả công cụ</a></p>
-</div></body></html>
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Texture Inspector — Demo-Game3D</title>
+<link rel="stylesheet" href="../css/main.css">
+<script type="importmap">
+{ "imports": {
+  "three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js",
+  "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/"
+} }
+</script>
+<style>
+#tex-list { list-style: none; padding: 0; margin: 0; }
+#tex-list li { padding: 8px; border: 1px solid var(--border); border-radius: 8px; margin-bottom: 6px; cursor: pointer; font-size: 14px; }
+#tex-list li.selected { border-color: var(--accent); background: var(--panel2); }
+#tex-list .meta { color: var(--muted); font-size: 12px; }
+.tex-thumb { width: 56px; height: 56px; object-fit: cover; border-radius: 6px; border: 1px solid var(--border); vertical-align: middle; margin-right: 8px; background: #222; }
+#tex-preview { max-width: 100%; max-height: 320px; border-radius: 8px; border: 1px solid var(--border); background: #222; }
+table.kv { width: 100%; border-collapse: collapse; font-size: 13px; }
+table.kv td { padding: 5px 6px; border-bottom: 1px solid var(--border); vertical-align: top; }
+table.kv td:first-child { color: var(--muted); width: 44%; }
+</style>
+</head>
+<body>
+<header class="top">
+  <div class="logo">Demo<span>-Game3D</span></div>
+  <h1>Texture Inspector</h1>
+  <button id="btn-what">Công cụ này làm gì</button>
+  <span id="char-status" class="status bad">Chưa tải mô hình</span>
+  <button id="btn-import" class="primary">Import Model</button>
+  <input type="file" id="file-input" accept=".glb,.gltf,.png,.jpg,.jpeg,.webp" multiple hidden>
+  <div id="what-box">
+    <p>Soi mọi texture của mô hình (hoặc ảnh rời): tên, định dạng, kích thước pixel, dung lượng ước tính, Vai trò (map, normalMap, roughnessMap…) kèm thumbnail và tải xuống từng texture.</p>
+    <p class="muted">Dung lượng ước tính tính theo ảnh đã giải nén (rộng × cao × 4 byte) — dung lượng thật trong file (PNG/JPG/WebP nén) nhỏ hơn và được ghi riêng khi đọc được từ file. Mọi xử lý chạy local trong trình duyệt, không tải lên máy chủ.</p>
+  </div>
+</header>
+<div class="layout viewer-layout">
+  <div class="left-col">
+    <nav class="side">
+      <a href="3d-viewer.html">Trình xem 3D <span class="tag">Viewer</span></a>
+      <a href="analyzer.html">Phân tích</a>
+      <a href="mesh-cleaner.html">Làm sạch</a>
+      <a href="retopology.html">Retopology</a>
+      <a href="lod.html">LOD</a>
+      <a href="texture.html">Texture</a>
+      <a href="animation.html">Hoạt ảnh</a>
+      <a href="landscape.html">Cảnh quan</a>
+      <a href="texture-inspector.html" class="active">Texture Inspector</a>
+      <a href="../index.html">← Tất cả công cụ</a>
+    </nav>
+    <aside class="packs">
+      <h2>SOI TEXTURE</h2>
+      <p>Nhập một mô hình (.glb/.gltf) hoặc ảnh rời (.png/.jpg/.webp).</p>
+      <section><h3 style="font-size:12px;color:var(--muted)">DANH SÁCH TEXTURE</h3>
+        <ul id="tex-list"><li class="muted">Chưa tải mô hình hay ảnh nào — bấm vào một texture để xem lớn và tải xuống.</li></ul>
+      </section>
+      <div class="actions">
+        <button id="btn-download-all" disabled>Tải xuống tất cả texture</button>
+        <button id="btn-reset-view">Đặt lại camera</button>
+      </div>
+    </aside>
+  </div>
+  <main class="workspace">
+    <div id="viewport">
+      <div class="toolbar">
+        <button id="btn-fit">Vừa khít mô hình</button>
+        <span style="flex:1"></span>
+        <button id="btn-reset-view2">Đặt lại camera</button>
+      </div>
+      <div id="empty-state">
+        <h2>Nhập một mô hình hoặc ảnh để soi texture</h2>
+        <button id="btn-import2" class="primary">Import Model</button>
+        <p class="muted">.glb · .gltf · .png · .jpg · .webp · Được xử lý trong trình duyệt của bạn. Không có gì được tải lên.</p>
+      </div>
+    </div>
+    <div>
+      <h3 style="margin:4px 0">Các bước quy trình</h3>
+      <div id="steps">
+        <span class="step active">1. Import mô hình hoặc ảnh</span>
+        <span class="step">2. Chọn một texture trong danh sách</span>
+        <span class="step">3. Xem lớn và tải xuống</span>
+      </div>
+      <p class="muted" id="next-label">Tiếp theo: nhập một mô hình hoặc ảnh.</p>
+    </div>
+    <p class="muted">Kéo để xoay · Cuộn để thu phóng · Kéo chuột phải để di chuyển</p>
+    <div id="tex-detail">
+      <h3 style="margin:4px 0">Xem trước texture</h3>
+      <p class="muted" id="tex-detail-empty">Chưa chọn texture nào.</p>
+      <img id="tex-preview" alt="Xem trước texture" hidden>
+      <div id="tex-info"></div>
+      <div class="actions" style="margin-top:8px">
+        <button id="btn-download-one" class="primary" disabled>Tải xuống texture này</button>
+      </div>
+    </div>
+  </main>
+  <aside class="state">
+    <h2>TỔNG QUAN TEXTURE</h2>
+    <div id="results">
+      <p class="muted">Số texture, tổng dung lượng ước tính và kích thước lớn nhất sẽ xuất hiện ở đây khi mô hình hoặc ảnh được tải.</p>
+    </div>
+  </aside>
+</div>
+<div id="toast"></div>
+<script type="module" src="../js/texture-inspector-app.js"></script>
+</body>
+</html>

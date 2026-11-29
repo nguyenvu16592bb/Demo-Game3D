@@ -7,10 +7,13 @@ import * as THREE from 'three';
 import { loadCharacterFile } from './import.js';
 import { analyzeModel, formatBytes, formatInt } from './analyzer.js';
 import { Viewer } from './viewer.js';
+import { t, applyI18n, getLang, setLang, translateAnalyzerVerdict, translateAnalyzerProfileNote, translateAnalyzerCheckLabel, translateAnalyzerDetail, translateAnalyzerIssue } from './i18n.js';
 
 const $ = (id) => document.getElementById(id);
 let viewer = null;
 let lastResult = null;
+let lastName = '';
+let lang = getLang();
 let skeletonOn = false;
 let displayMode = 'material';
 
@@ -39,6 +42,28 @@ function checkWeightAttrs(obj) {
     }
   });
   return { verts, unweighted, maxDev, checked };
+}
+
+// Normal stats from the loaded THREE object (H4): per mesh, vertices in a
+// mesh with NO normal attribute count as missing; a normal that is NaN or
+// ~zero-length counts as invalid; the rest count as checked. Mirrors
+// checkWeightAttrs above (same traverse pattern).
+function checkNormals(obj) {
+  let missing = 0, invalid = 0, checked = 0;
+  obj.traverse((o) => {
+    if (!o.isMesh && !o.isSkinnedMesh) return;
+    const g = o.geometry;
+    if (!g || !g.attributes.position) return;
+    const nrm = g.attributes.normal;
+    if (!nrm) { missing += g.attributes.position.count; return; }
+    for (let i = 0; i < nrm.count; i++) {
+      checked++;
+      const x = nrm.getX(i), y = nrm.getY(i), z = nrm.getZ(i);
+      if (!Number.isFinite(x) || !Number.isFinite(y) || !Number.isFinite(z)
+        || Math.hypot(x, y, z) < 1e-6) invalid++;
+    }
+  });
+  return { missing, invalid, checked };
 }
 
 // Full per-mesh geometry for the Analyzer topology diagnostics
@@ -111,61 +136,69 @@ function metricRow(label, value) {
 function renderSummary(res) {
   const m = res.metrics;
   const bb = m.bbox ? `${m.bbox.size.map((v) => v.toFixed(2)).join(' × ')} m` : '—';
-  const t = m.topology;
-  const topoRows = t ? `
-    ${metricRow('Connected components', `${formatInt(t.components)} (khuyến nghị 0–200)`)}
-    ${metricRow('Collapsed UV faces', `${formatInt(t.collapsedUvFaces)} (khuyến nghị 0)`)}
-    ${metricRow('Tiny faces', `${formatInt(t.tinyFaces)} (diện tích < 7% diện tích mặt trung bình)`)}
-    ${metricRow('Open edges', `${formatInt(t.openEdges)} (đo trên chỉ số thô — xem Mesh Cleaner)`)}
-    ${metricRow('Non-manifold edges', formatInt(t.nonManifoldEdges))}
-    ${metricRow('UV coverage', `${(t.uvCoverage * 100).toFixed(1)}% đỉnh có UV`)}` : '';
+  const tp = m.topology;
+  const topoRows = tp ? `
+    ${metricRow('Connected components', `${formatInt(tp.components)}${t(lang, 'metricComponentsNote')}`)}
+    ${metricRow('Collapsed UV faces', `${formatInt(tp.collapsedUvFaces)}${t(lang, 'metricCollapsedUvNote')}`)}
+    ${metricRow('UV overflow', `${formatInt(tp.uvOverflowVerts)}${t(lang, 'metricUvOverflowSuffix', { pct: (tp.uvOverflowFrac * 100).toFixed(2) })}`)}
+    ${metricRow('Normals', m.normals && (m.normals.checked + m.normals.missing) > 0 ? t(lang, 'metricNormals', { missing: formatInt(m.normals.missing), invalid: formatInt(m.normals.invalid), total: formatInt(m.normals.checked + m.normals.missing) }) : t(lang, 'metricNormalsUnmeasured'))}
+    ${metricRow('Tiny faces', `${formatInt(tp.tinyFaces)}${t(lang, 'metricTinyNote')}`)}
+    ${metricRow('Open edges', `${formatInt(tp.openEdges)}${t(lang, 'metricOpenNote')}`)}
+    ${metricRow('Non-manifold edges', formatInt(tp.nonManifoldEdges))}
+    ${metricRow('UV coverage', `${(tp.uvCoverage * 100).toFixed(1)}${t(lang, 'metricUvCoverageSuffix')}`)}` : '';
   $('summary').innerHTML = `
-    ${metricRow('Tên file', m.name)}
-    ${metricRow('Kích thước file', formatBytes(m.sizeBytes))}
+    ${metricRow(t(lang, 'metricFileName'), m.name)}
+    ${metricRow(t(lang, 'metricFileSize'), formatBytes(m.sizeBytes))}
     ${metricRow('Triangles', formatInt(m.tris))}
     ${metricRow('Vertices', formatInt(m.verts))}
     ${metricRow('Meshes', `${m.meshes} (${m.skinnedMeshes} skinned)`)}
     ${metricRow('Materials', m.materials)}
-    ${metricRow('Textures', m.textureCount ? `${m.textureCount} (lớn nhất ${m.textureMaxDim ?? '?'}px, ${formatBytes(m.textureBytes)})` : '0')}
+    ${metricRow('Textures', m.textureCount ? `${m.textureCount} (${t(lang, 'metricLargest')} ${m.textureMaxDim ?? '?'}px, ${formatBytes(m.textureBytes)})` : '0')}
     ${metricRow('Bounding box', bb)}
-    ${metricRow('Chiều cao', `${m.height.toFixed(2)} m`)}
-    ${metricRow('Chân (min Y)', m.feetMinY != null ? `${m.feetMinY.toFixed(3)} m` : '—')}
-    ${metricRow('Xương / Joints', m.bones)}
-    ${metricRow('Hoạt ảnh', m.animations)}
+    ${metricRow(t(lang, 'metricHeight'), `${m.height.toFixed(2)} m`)}
+    ${metricRow(t(lang, 'metricFeet'), m.feetMinY != null ? `${m.feetMinY.toFixed(3)} m` : '—')}
+    ${metricRow(t(lang, 'metricBones'), m.bones)}
+    ${metricRow(t(lang, 'metricAnims'), m.animations)}
     ${topoRows}
-    <p class="muted" style="margin-top:8px">Số liệu đo sau khi nhập — tính từ file thật, không phải số mẫu.</p>`;
+    <p class="muted" style="margin-top:8px">${t(lang, 'summaryNote')}</p>`;
 }
 
 function renderReadiness(res) {
   const sel = $('profile-select').value;
   const r = res.readiness[sel] || res.readiness.web;
+  const cats = (res.categoriesByProfile && res.categoriesByProfile[sel]) || res.categories || [];
+  const counts = (res.countsByProfile && res.countsByProfile[sel]) || res.counts || { checksPassed: 0, errors: 0, warnings: 0 };
   const all = Object.values(res.readiness)
-    .map((x) => `<div>${metricRow(x.label, `${x.score}/100 — ${x.verdict}`)}</div>`).join('');
+    .map((x) => `<div>${metricRow(x.label, `${x.score}/100 — ${translateAnalyzerVerdict(x.verdict, lang)}`)}</div>`).join('');
   $('readiness').innerHTML = `
-    <p style="font-size:22px;margin:6px 0"><b>${r.score}/100</b> <span class="muted">— ${r.verdict}</span></p>
-    <p class="muted">${r.note}</p>
-    <p class="muted">Điểm readiness là công thức tự định nghĩa của bản clone, không phải công thức chính thức của 3DLabTools (site không công bố công thức) — hiệu chuẩn theo số đo thật ngày 2026-11-29 trên file rigged (thật: Web 95 / Game 94 / DCC 96).</p>
-    ${r.checks.map((c) => `<div class="ret ${c.status === 'pass' ? 'Ready' : c.status === 'warn' ? 'REVIEW' : 'FAIL'}"><b>${c.label}</b> — ${c.detail}</div>`).join('')}
-    <h2 style="margin-top:12px">TẤT CẢ HỒ SƠ</h2>
+    <p style="font-size:22px;margin:6px 0"><b>${r.score}/100</b> <span class="muted">— ${translateAnalyzerVerdict(r.verdict, lang)}</span></p>
+    <p class="muted">${translateAnalyzerProfileNote(r.note, lang)}</p>
+    <p class="muted">${t(lang, 'readinessFormulaNote')}</p>
+    ${r.checks.map((c) => `<div class="ret ${c.status === 'pass' ? 'Ready' : c.status === 'warn' ? 'REVIEW' : 'FAIL'}"><b>${translateAnalyzerCheckLabel(c.label, lang)}</b> — ${translateAnalyzerDetail(c.detail, lang)}</div>`).join('')}
+    <h2 style="margin-top:12px">${t(lang, 'readinessByCategory')}</h2>
+    <p><b>${t(lang, 'readinessCounts', { p: counts.checksPassed, e: counts.errors, w: counts.warnings })}</b></p>
+    ${cats.map((c) => `<div style="display:flex;justify-content:space-between;gap:8px;padding:4px 0;border-bottom:1px solid var(--border)"><span>${c.label}<br><span class="muted" style="font-size:12px">${translateAnalyzerDetail(c.detail, lang)}</span></span><b>${c.score}/100</b></div>`).join('')}
+    <p class="muted">${t(lang, 'readinessCategoryNote')}</p>
+    <h2 style="margin-top:12px">${t(lang, 'readinessAllProfiles')}</h2>
     ${all}`;
 }
 
 function renderDiagnostics(res) {
   const el = $('diagnostics');
-  const t = res.metrics.topology;
-  const topoNote = t
-    ? `<p class="muted">Số đo topology (đo thật từ mesh): ${formatInt(t.openEdges)} cạnh hở · ${formatInt(t.tinyFaces)} tiny faces · ${formatInt(t.nonManifoldEdges)} cạnh non-manifold · ${formatInt(t.components)} components · ${formatInt(t.collapsedUvFaces)} collapsed UV faces. Cạnh hở đo trên chỉ số thô (chưa gộp đỉnh trùng); Mesh Cleaner đo boundary edges riêng trên topology đã gộp đỉnh trùng nên hai số khác nhau là bình thường — và Cleaner không tự hàn đỉnh trùng.</p>`
+  const tp = res.metrics.topology;
+  const topoNote = tp
+    ? `<p class="muted">${t(lang, 'diagTopoNote', { open: formatInt(tp.openEdges), tiny: formatInt(tp.tinyFaces), nonman: formatInt(tp.nonManifoldEdges), comp: formatInt(tp.components), collapsed: formatInt(tp.collapsedUvFaces) })}</p>`
     : '';
   if (!res.issues.length) {
-    el.innerHTML = '<p>✓ Không phát hiện vấn đề — mô hình đạt các kiểm tra cơ bản của Analyzer.</p>' + topoNote;
+    el.innerHTML = `<p>${t(lang, 'diagNoIssues')}</p>` + topoNote;
     return;
   }
   const counts = res.issueCounts;
   el.innerHTML = `
-    <p><b>${res.issues.length} vấn đề:</b> ${counts.Critical} Critical · ${counts.High} High · ${counts.Medium} Medium · ${counts.Low} Low</p>
-    ${res.issues.map((i) => `<div class="ret ${i.severity === 'Critical' || i.severity === 'High' ? 'FAIL' : 'REVIEW'}"><b>[${i.severity}] ${i.code}</b><br>${i.text}</div>`).join('')}
+    <p><b>${t(lang, 'diagIssues', { n: res.issues.length })}</b> ${counts.Critical} Critical · ${counts.High} High · ${counts.Medium} Medium · ${counts.Low} Low</p>
+    ${res.issues.map((i) => `<div class="ret ${i.severity === 'Critical' || i.severity === 'High' ? 'FAIL' : 'REVIEW'}"><b>[${i.severity}] ${i.code}</b><br>${translateAnalyzerIssue(i, lang)}</div>`).join('')}
     ${topoNote}
-    <p class="muted">Mở trong <a href="animation.html">Animation Tool</a> để tạo skeleton / kiểm tra rig.</p>`;
+    <p class="muted">${t(lang, 'diagOpenAnim')}</p>`;
 }
 
 function renderAll(res) {
@@ -181,6 +214,7 @@ async function onFile(file) {
     const { object, stats } = await loadCharacterFile(file);
     const mt = collectMaterialsTextures(object);
     const skin = checkWeightAttrs(object);
+    const normals = checkNormals(object);
     // Exact bbox from the loaded object (sampled positions alone would
     // only approximate the extremes).
     const box = new THREE.Box3().setFromObject(object);
@@ -198,19 +232,23 @@ async function onFile(file) {
       bones: stats.bones, animations: stats.animations.length,
       positions: topo.positions, indices: topo.indices, uvs: topo.uvs,
       skin: skin.checked ? skin : null,
+      normals,
     }, $('profile-select').value);
     viewer.setObject(object);
     $('empty-state').style.display = 'none';
     const st = $('char-status');
     const sel = res.selected;
-    st.textContent = `${stats.name} — ${sel.label} ${sel.score}/100 (${sel.verdict})`;
+    lastName = stats.name;
+    st.textContent = `${stats.name} — ${sel.label} ${sel.score}/100 (${translateAnalyzerVerdict(sel.verdict, lang)})`;
     // H1 (vòng 3): chỉ xanh (ok) khi verdict "Sẵn sàng" (0 issue) — điểm cao
     // mà có issue thì không xanh nữa; còn lại giữ phân biệt trung tính/xấu theo điểm.
+    // NOTE: the comparison below matches the VI data value from js/analyzer.js
+    // (not a displayed string), so it stays verbatim in both languages.
     st.className = 'status ' + (sel.verdict === 'Sẵn sàng' ? 'ok' : sel.score >= 60 ? '' : 'bad');
     renderAll(res);
-    toast(`Đã phân tích ${stats.name}: ${formatInt(stats.tris)} tris, ${res.issues.length} vấn đề.`);
+    toast(t(lang, 'analyzedToast', { name: stats.name, tris: formatInt(stats.tris), n: res.issues.length }));
   } catch (err) {
-    toast('Không mở được file: ' + err.message);
+    toast(t(lang, 'openFailed', { msg: err.message }));
   }
 }
 
@@ -222,7 +260,19 @@ function init() {
   $('file-input').addEventListener('change', (e) => { onFile(e.target.files[0]); e.target.value = ''; });
   $('btn-what').onclick = () => $('what-dialog').showModal();
   $('btn-close-what').onclick = () => $('what-dialog').close();
-  $('btn-lang').onclick = () => toast('Bản clone demo — giao diện tiếng Việt.');
+  $('btn-lang').onclick = () => {
+    lang = setLang(lang === 'vi' ? 'en' : 'vi');
+    applyI18n(lang);
+    $('btn-lang').textContent = lang === 'vi' ? 'VI / EN' : 'EN / VI';
+    if (lastResult) {
+      renderAll(lastResult);
+      const st = $('char-status');
+      const sel = lastResult.selected;
+      st.textContent = `${lastName} — ${sel.label} ${sel.score}/100 (${translateAnalyzerVerdict(sel.verdict, lang)})`;
+      st.className = 'status ' + (sel.verdict === 'Sẵn sàng' ? 'ok' : sel.score >= 60 ? '' : 'bad');
+    }
+  };
+  $('btn-signin').onclick = () => alert(t(lang, 'signinDemo'));
   $('profile-select').addEventListener('change', () => { if (lastResult) renderReadiness(lastResult); });
   $('tb-reset').onclick = () => viewer.resetCamera();
   $('tb-fit').onclick = () => viewer.fitModel();
@@ -234,5 +284,7 @@ function init() {
     viewer.setDisplayMode(displayMode);
     e.target.textContent = 'Display: ' + displayMode;
   };
+  applyI18n(lang);
+  $('btn-lang').textContent = lang === 'vi' ? 'VI / EN' : 'EN / VI';
 }
 document.addEventListener('DOMContentLoaded', init);

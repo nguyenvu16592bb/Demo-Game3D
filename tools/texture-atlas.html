@@ -1,10 +1,107 @@
 <!DOCTYPE html>
 <html lang="vi">
-<head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Texture Atlas Tool — Demo-Game3D</title><link rel="stylesheet" href="../css/main.css"></head>
-<body><div class="home">
-<div class="logo">Demo<span>-Game3D</span></div>
-<h1>Texture Atlas Tool <span class="badge soon">Sắp ra mắt</span></h1>
-<p>DANH MỤC — chỉ có tên trên trang gốc, không mô tả. Sắp ra mắt — chưa làm trong bản clone.</p>
-<p><a href="../index.html">← Tất cả công cụ</a></p>
-</div></body></html>
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Texture Atlas Tool — Demo-Game3D</title>
+<link rel="stylesheet" href="../css/main.css">
+</head>
+<body>
+<header class="top">
+  <div class="logo">Demo<span>-Game3D</span></div>
+  <h1>Texture Atlas Tool</h1>
+  <button id="btn-flow" title="Quy trình các bước">?</button>
+  <button id="btn-what">Công cụ này làm gì</button>
+  <span id="char-status" class="status bad">Chưa chọn ảnh</span>
+  <button id="btn-import" class="primary">Chọn ảnh</button>
+  <button id="btn-upload">Tải lên</button>
+  <input type="file" id="file-input" accept=".png,.jpg,.jpeg,.webp" multiple hidden>
+  <div id="what-box">
+    <h3>Texture Atlas Tool làm gì — 4 bước</h3>
+    <ol>
+      <li>Nhập nhiều ảnh, hoặc trích texture nhúng từ một file GLB.</li>
+      <li>Đóng gói atlas bằng shelf packing tự viết (xếp theo hàng ngang).</li>
+      <li>Xem preview atlas trên canvas và bảng map ảnh cũ → vùng mới (tọa độ UV rect).</li>
+      <li>Tải atlas PNG + mapping JSON.</li>
+    </ol>
+    <p class="muted">Atlas chỉ ghép ảnh — KHÔNG tự remap UV của mesh trong mô hình (việc đó nằm ngoài phạm vi tool này). Shelf packing là xấp xỉ đơn giản, không phải MaxRects: có thể lãng phí khoảng trống khi ảnh chênh lệch kích thước nhiều.</p>
+  </div>
+</header>
+<div class="layout viewer-layout">
+  <div class="left-col">
+    <nav class="side">
+      <a href="3d-viewer.html">Trình xem 3D</a>
+      <a href="analyzer.html">Phân tích</a>
+      <a href="mesh-cleaner.html">Làm sạch</a>
+      <a href="retopology.html">Retopology</a>
+      <a href="lod.html">LOD</a>
+      <a href="texture.html">Texture</a>
+      <a href="animation.html">Hoạt ảnh</a>
+      <a href="landscape.html">Cảnh quan</a>
+      <a href="../index.html">← Tất cả công cụ</a>
+    </nav>
+    <aside id="scene-panel">
+      <h2>GHÉP ATLAS TEXTURE</h2>
+      <p class="muted">Nhập nhiều ảnh (hoặc trích texture từ GLB) rồi đóng gói vào 1 atlas bằng shelf packing tự viết. Tối đa 4096 px.</p>
+      <section><h3>KÍCH THƯỚC ATLAS</h3>
+        <label>Chiều rộng atlas <select id="sel-atlas-size" style="width:100%">
+          <option value="1024">1024 px</option>
+          <option value="2048" selected>2048 px</option>
+          <option value="4096">4096 px</option>
+        </select></label>
+        <p class="muted">Atlas vuông theo chiều rộng; chiều cao = tổng chiều cao các hàng đã xếp.</p>
+      </section>
+      <div class="actions">
+        <button id="btn-import-glb">Trích texture từ GLB</button>
+        <input type="file" id="glb-input" accept=".glb" hidden>
+      </div>
+      <p class="warn">Atlas chỉ GHÉP ẢNH thành 1 ảnh lớn — KHÔNG tự remap UV của mesh trong mô hình. Dùng mapping JSON để remap tay / bằng tool khác.</p>
+      <div class="actions">
+        <button id="btn-pack" class="primary" disabled>Đóng gói atlas</button>
+        <button id="btn-clear">Xóa hết</button>
+      </div>
+    </aside>
+  </div>
+  <main class="workspace">
+    <div>
+      <p id="img-summary" class="muted">Chưa có ảnh nào.</p>
+      <table style="width:100%;font-size:13px;border-collapse:collapse">
+        <tr><th align="left">Tên file</th><th align="left">Kích thước</th><th align="left"></th></tr>
+        <tbody id="img-list"><tr><td colspan="3" class="muted">Chưa có ảnh nào. Nhập nhiều ảnh cùng lúc, hoặc trích texture từ GLB.</td></tr></tbody>
+      </table>
+    </div>
+    <div>
+      <h3 style="margin:4px 0">Preview atlas</h3>
+      <div id="atlas-preview"><p class="muted">Preview atlas sẽ hiện ở đây sau khi đóng gói.</p></div>
+    </div>
+    <div>
+      <h3 style="margin:4px 0">Các bước quy trình</h3>
+      <div id="steps">
+        <span class="step">1. Nhập nhiều ảnh</span>
+        <span class="step">2. Đóng gói atlas</span>
+        <span class="step">3. Xem preview + bảng map</span>
+        <span class="step">4. Tải atlas + mapping</span>
+      </div>
+      <p class="muted" id="next-label"></p>
+    </div>
+  </main>
+  <aside class="state">
+    <h2>KẾT QUẢ</h2>
+    <div id="atlas-results"><p class="muted">Chưa đóng gói atlas — bảng map ảnh cũ → vùng mới sẽ hiện ở đây. Nút “Tải atlas PNG” và “Tải mapping JSON” sẽ hiện sau khi đóng gói.</p></div>
+  </aside>
+</div>
+<dialog id="flow-dialog">
+  <h3>Texture Atlas Tool — quy trình 4 bước</h3>
+  <ol>
+    <li>Nhập nhiều ảnh, hoặc trích texture nhúng từ một file GLB.</li>
+    <li>Đóng gói atlas bằng shelf packing tự viết (xếp theo hàng ngang).</li>
+    <li>Xem preview atlas trên canvas và bảng map ảnh cũ → vùng mới (tọa độ UV rect).</li>
+    <li>Tải atlas PNG + mapping JSON.</li>
+  </ol>
+  <p class="muted">Atlas chỉ ghép ảnh — KHÔNG tự remap UV của mesh trong mô hình (việc đó nằm ngoài phạm vi tool này). Shelf packing là xấp xỉ đơn giản, không phải MaxRects: có thể lãng phí khoảng trống khi ảnh chênh lệch kích thước nhiều.</p>
+  <div class="actions"><button id="btn-close-flow" class="primary">Đóng</button></div>
+</dialog>
+<div id="toast"></div>
+<script type="module" src="../js/texture-atlas-app.js"></script>
+</body>
+</html>

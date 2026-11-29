@@ -19,7 +19,7 @@ bạn — mở qua GitHub Pages từ điện thoại, không cần localhost.
 - `js/` — module dùng chung: `viewer.js` (viewport Three.js), `state.js`
   (state machine 5 bước), `rig.js`, `mapping.js`, `packs.js` (dữ liệu pack +
   clip procedural), `retarget.js`, `testrig.js`, `i18n.js`, `import.js`,
-  `export.js`, `app.js` (Animation), `viewer-app.js`, `analyzer.js` +
+  `export.js`, `app.js` (Animation), `viewer-exact.js`, `analyzer.js` +
   `analyzer-app.js`, `mesh-geometry.js` + `cleaner-app.js`, `lod.js` +
   `lod-app.js`, `texture-ops.js` + `texture-app.js`, `retopology.js` +
   `retopology-app.js`, `skinned.js` (phát hiện file rigged dùng chung cho
@@ -38,7 +38,7 @@ bạn — mở qua GitHub Pages từ điện thoại, không cần localhost.
 ## Kiểm chứng
 
 ```sh
-node --check js/state.js js/rig.js js/mapping.js js/packs.js js/retarget.js js/testrig.js js/i18n.js js/viewer.js js/import.js js/export.js js/app.js js/viewer-app.js js/analyzer.js js/analyzer-app.js js/mesh-geometry.js js/cleaner-app.js js/lod.js js/lod-app.js js/texture-ops.js js/texture-app.js js/retopology.js js/retopology-app.js js/skinned.js
+node --check js/state.js js/rig.js js/mapping.js js/packs.js js/retarget.js js/testrig.js js/i18n.js js/viewer.js js/import.js js/export.js js/app.js js/viewer-exact.js js/analyzer.js js/analyzer-app.js js/mesh-geometry.js js/cleaner-app.js js/lod.js js/lod-app.js js/texture-ops.js js/texture-app.js js/retopology.js js/retopology-app.js js/skinned.js
 node test/test-phases.js
 node test/test-nv2.js
 ```

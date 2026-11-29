@@ -15,14 +15,17 @@ import {
   validateLimits, generateBoxUVs, wrapUVsToTile, approximateVertexAO,
   buildOptimizationPlan,
 } from './texture-ops.js';
-import { isSkinnedStats, detectSkinnedGLTF, TEXTURE_RIGGED_WARNING } from './skinned.js';
+import { isSkinnedStats, detectSkinnedGLTF } from './skinned.js';
 import { stripSkinToStatic } from './static-export.js';
+import { t, applyI18n, getLang, setLang } from './i18n.js';
 
 const $ = (id) => document.getElementById(id);
 const toast = (msg) => { const t = $('toast'); t.textContent = msg; t.classList.add('show'); setTimeout(() => t.classList.remove('show'), 4000); };
 const fmtBytes = (n) => n === null || n === undefined ? '—' : n >= 1048576 ? (n / 1048576).toFixed(2) + ' MB' : n >= 1024 ? (n / 1024).toFixed(1) + ' KB' : n + ' B';
 
 const viewer = new Viewer($('viewport'));
+let lang = getLang();
+let currentStep = 0;
 let original = null;      // THREE.Object3D (original GLB)
 let optimized = null;     // THREE.Object3D (after Apply) or null
 let showingOptimized = false;
@@ -33,16 +36,12 @@ let applied = false;
 let isSkinnedFile = false; // true when the imported GLB has a skin/skeleton
 
 function setStep(n) {
+  currentStep = n;
   document.querySelectorAll('#steps .step').forEach((el, i) => {
     el.classList.toggle('done', i < n);
     el.classList.toggle('active', i === n);
   });
-  $('next-label').textContent = [
-    'Tiếp theo: nhập một GLB (tĩnh hoặc đã rig).',
-    'Tiếp theo: xem UV và texture, rồi bấm “Áp dụng tối ưu”.',
-    'Tiếp theo: xem kết quả kiểm chứng, rồi xuất GLB đã tối ưu.',
-    'Xong — GLB đã tối ưu sẵn sàng để tải xuống.',
-  ][n] || '';
+  $('next-label').textContent = t(lang, ['texNext1', 'texNext2', 'texNext3', 'texNext4'][n]) || '';
 }
 
 // ---------- GLB JSON chunk (for the real texture list) ----------
@@ -96,38 +95,38 @@ function measure() {
 function renderResults() {
   const m = measurement;
   const el = $('tex-results');
-  if (!m) { el.innerHTML = '<p class="muted">UV, bản đồ đã bake, số liệu texture và kết quả kiểm chứng sẽ xuất hiện ở đây khi mô hình được tải.</p>'; return; }
+  if (!m) { el.innerHTML = `<p class="muted">${t(lang, 'texResultsEmpty')}</p>`; return; }
   const uvRows = m.uvReports.map((r) => {
-    if (!r.hasUV) return `<tr><td>${r.name}</td><td colspan="4" class="warn">Không có UV — sẽ tạo bằng box projection</td></tr>`;
-    return `<tr><td>${r.name}</td><td>${r.count.toLocaleString()}</td><td>U[${r.minU.toFixed(3)}, ${r.maxU.toFixed(3)}]<br>V[${r.minV.toFixed(3)}, ${r.maxV.toFixed(3)}]</td><td>${r.overflowCount === 0 ? 'Không tràn' : `<span class="warn">Tràn: ${r.overflowCount} (${(r.overflowFraction * 100).toFixed(1)}%)</span>`}</td><td>${r.density1024 === null ? '— (UV area 0)' : r.density1024.toFixed(0) + ' tex/m (' + texelDensityRating(r.density1024) + ')'}</td></tr>`;
+    if (!r.hasUV) return `<tr><td>${r.name}</td><td colspan="4" class="warn">${t(lang, 'texNoUv')}</td></tr>`;
+    return `<tr><td>${r.name}</td><td>${r.count.toLocaleString()}</td><td>U[${r.minU.toFixed(3)}, ${r.maxU.toFixed(3)}]<br>V[${r.minV.toFixed(3)}, ${r.maxV.toFixed(3)}]</td><td>${r.overflowCount === 0 ? t(lang, 'texNoOverflow') : `<span class="warn">${t(lang, 'texOverflow', { n: r.overflowCount, pct: (r.overflowFraction * 100).toFixed(1) })}</span>`}</td><td>${r.density1024 === null ? '— (UV area 0)' : r.density1024.toFixed(0) + ' tex/m (' + texelDensityRating(r.density1024) + ')'}</td></tr>`;
   }).join('');
   const texRows = m.texList.map((t) => {
     const est = t.width && t.height ? estimateTextureBytes(t.width, t.height, $('sel-format').value, parseFloat($('opt-quality').value)) : null;
     return `<tr><td>${t.name}</td><td>${t.mimeType || '—'}</td><td>${t.width ? t.width + '×' + t.height : '—'}</td><td>${fmtBytes(t.byteLength)}</td><td>${est ? '≈ ' + fmtBytes(est.estimatedBytes) + ' (' + $('sel-format').value.toUpperCase() + ')' : '—'}</td><td>${t.usedByMaterials.join(', ') || '—'}</td></tr>`;
   }).join('');
   const recs = [];
-  if (m.missingUV) recs.push(`<li>${m.missingUV} mesh không có UV — bật “Tạo UV còn thiếu” để tạo bằng box projection.</li>`);
+  if (m.missingUV) recs.push(`<li>${t(lang, 'texRecMissingUv', { n: m.missingUV })}</li>`);
   const ov = m.uvReports.filter((r) => r.hasUV && r.overflowCount > 0);
-  if (ov.length) recs.push(`<li class="warn">UV tràn [0,1] ở ${ov.length} mesh — kiểm tra wrap/repeat trước khi xuất (bản clone chỉ cảnh báo, không tự sửa UV gốc).</li>`);
+  if (ov.length) recs.push(`<li class="warn">${t(lang, 'texRecOverflow', { n: ov.length })}</li>`);
   const deg = m.uvReports.filter((r) => r.hasUV && r.uvArea === 0);
-  if (deg.length) recs.push(`<li class="warn">UV suy biến (diện tích UV = 0) ở ${deg.length} mesh — mọi UV trùng một điểm, texel density không đo được.</li>`);
-  for (const t of m.texList) {
-    if (t.width && t.height && Math.max(t.width, t.height) > parseInt($('sel-maxdim').value, 10)) {
-      const r = resizeDimensions(t.width, t.height, parseInt($('sel-maxdim').value, 10));
-      recs.push(`<li>Texture ${t.name} (${t.width}×${t.height}) nên thu nhỏ còn ${r.width}×${r.height}.</li>`);
+  if (deg.length) recs.push(`<li class="warn">${t(lang, 'texRecDegenerate', { n: deg.length })}</li>`);
+  for (const tt of m.texList) {
+    if (tt.width && tt.height && Math.max(tt.width, tt.height) > parseInt($('sel-maxdim').value, 10)) {
+      const r = resizeDimensions(tt.width, tt.height, parseInt($('sel-maxdim').value, 10));
+      recs.push(`<li>${t(lang, 'texRecResize', { name: tt.name, w: tt.width, h: tt.height, rw: r.width, rh: r.height })}</li>`);
     }
   }
-  if (!recs.length) recs.push('<li>Không có vấn đề lớn — chỉ nén lại theo định dạng đã chọn.</li>');
+  if (!recs.length) recs.push(`<li>${t(lang, 'texRecNone')}</li>`);
   el.innerHTML = `
-    ${isSkinnedFile ? `<p class="warn"><b>${TEXTURE_RIGGED_WARNING}</b></p>` : ''}
-    <h3>Số liệu đã đo</h3>
-    <p>${fileName} · ${fmtBytes(m.fileBytes)} · ${m.tris.toLocaleString()} tam giác · ${m.uvReports.length} mesh · ${m.limits.ok ? 'trong giới hạn 100 MB / 500.000 tam giác' : '<span class="warn">' + m.limits.problems.join(' ') + '</span>'}</p>
-    <h3>Texture (${m.summary.count} · tổng ${fmtBytes(m.summary.totalBytes)})</h3>
-    <table style="width:100%;font-size:13px;border-collapse:collapse"><tr><th align="left">Tên</th><th align="left">MIME</th><th align="left">Kích thước</th><th align="left">Dung lượng</th><th align="left">Ước tính sau nén*</th><th align="left">Dùng bởi</th></tr>${texRows}</table>
-    <p class="muted">*Ước tính nén là heuristic (PNG ~55%, JPG ~12%, WebP ~9% của RGBA gốc) — dung lượng thật đo sau khi bấm “Áp dụng tối ưu”.</p>
-    <h3>UV theo mesh</h3>
-    <table style="width:100%;font-size:13px;border-collapse:collapse"><tr><th align="left">Mesh</th><th align="left">Số UV</th><th align="left">Khoảng</th><th align="left">Tràn [0,1]</th><th align="left">Texel density @1024</th></tr>${uvRows}</table>
-    <h3>Đề xuất</h3><ul>${recs.join('')}</ul>
+    ${isSkinnedFile ? `<p class="warn"><b>${t(lang, 'texRiggedWarning')}</b></p>` : ''}
+    <h3>${t(lang, 'texMeasuredHeading')}</h3>
+    <p>${t(lang, 'texMeasuredLine', { file: fileName, size: fmtBytes(m.fileBytes), tris: m.tris.toLocaleString(), meshes: m.uvReports.length, limits: m.limits.ok ? t(lang, 'texWithinLimits') : '<span class="warn">' + m.limits.problems.join(' ') + '</span>' })}</p>
+    <h3>${t(lang, 'texTexturesHeading', { n: m.summary.count, bytes: fmtBytes(m.summary.totalBytes) })}</h3>
+    <table style="width:100%;font-size:13px;border-collapse:collapse"><tr><th align="left">${t(lang, 'texTableName')}</th><th align="left">MIME</th><th align="left">${t(lang, 'texTableSize')}</th><th align="left">${t(lang, 'texTableBytes')}</th><th align="left">${t(lang, 'texTableEst')}</th><th align="left">${t(lang, 'texTableUsedBy')}</th></tr>${texRows}</table>
+    <p class="muted">${t(lang, 'texEstNote')}</p>
+    <h3>${t(lang, 'texUvHeading')}</h3>
+    <table style="width:100%;font-size:13px;border-collapse:collapse"><tr><th align="left">Mesh</th><th align="left">${t(lang, 'texUvTableCount')}</th><th align="left">${t(lang, 'texUvTableRange')}</th><th align="left">${t(lang, 'texUvTableOverflow')}</th><th align="left">${t(lang, 'texUvTableDensity')}</th></tr>${uvRows}</table>
+    <h3>${t(lang, 'texRecHeading')}</h3><ul>${recs.join('')}</ul>
     <div id="verify-box"></div>`;
 }
 
@@ -149,7 +148,7 @@ async function resizeImageBlob(blob, maxDim, format, quality) {
   const ctx = canvas.getContext('2d');
   ctx.drawImage(img, 0, 0, r.width, r.height);
   const outBlob = await new Promise((resolve) => canvas.toBlob(resolve, formatMime(format), quality));
-  if (!outBlob) throw new Error(`Trình duyệt không hỗ trợ xuất ${format.toUpperCase()} (canvas.toBlob trả về null). Thử PNG/JPG.`);
+  if (!outBlob) throw new Error(t(lang, 'texFormatUnsupported', { format: format.toUpperCase() }));
   return { canvas, blob: outBlob, width: r.width, height: r.height, origWidth: img.naturalWidth, origHeight: img.naturalHeight, resized: r.changed };
 }
 
@@ -196,8 +195,8 @@ function bakeMapCanvas(mesh, kind) {
 async function onImport(file) {
   if (!file) return;
   isSkinnedFile = false;
-  if (!/\.glb$/i.test(file.name)) { toast('Texture Optimizer chỉ nhận file .glb.'); return; }
-  if (file.size > LIMITS.maxFileBytes) { toast(`File vượt giới hạn 100 MB (${fmtBytes(file.size)}).`); return; }
+  if (!/\.glb$/i.test(file.name)) { toast(t(lang, 'texOnlyGlb')); return; }
+  if (file.size > LIMITS.maxFileBytes) { toast(t(lang, 'texTooBig', { size: fmtBytes(file.size) })); return; }
   try {
     fileBuf = await file.arrayBuffer();
     fileName = file.name;
@@ -214,7 +213,7 @@ async function onImport(file) {
     // stripSkinToStatic. Warn clearly; keep every button enabled.
     const { json } = parseGLBJson(fileBuf);
     isSkinnedFile = isSkinnedStats(stats) || detectSkinnedGLTF(json).isSkinned;
-    $('btn-export').textContent = isSkinnedFile ? 'Xuất GLB tĩnh đã tối ưu' : 'Xuất GLB đã tối ưu';
+    $('btn-export').textContent = isSkinnedFile ? t(lang, 'texExportStatic') : t(lang, 'texExport');
     viewer.setObject(original);
     viewer.setDisplayMode($('opt-wire').checked ? 'wireframe' : 'material');
     $('char-status').textContent = `${file.name} · ${stats.tris.toLocaleString()} tris`;
@@ -223,10 +222,10 @@ async function onImport(file) {
     measure();
     renderResults();
     setStep(1);
-    toast('Đã tải GLB — xem UV và texture ở panel phải.');
+    toast(t(lang, 'texLoaded'));
   } catch (e) {
     console.error(e);
-    toast('Không đọc được GLB: ' + e.message);
+    toast(t(lang, 'texReadFailed', { msg: e.message }));
   }
 }
 
@@ -245,7 +244,7 @@ async function onApply() {
       textures: measurement.texList.map((t, i) => ({ index: i, name: t.name, width: t.width, height: t.height })) },
     { maxDim, format, quality, generateUV: doGenUV, bakeAO: doAO, bakeNormal: doNormal });
   $('btn-apply').disabled = true;
-  toast('Đang tối ưu trong trình duyệt…');
+  toast(t(lang, 'texOptimizing'));
   try {
     optimized = original.clone(true);
     // Re-clone geometries AND materials so the original stays untouched
@@ -323,17 +322,17 @@ async function onApply() {
     });
     const vbox = $('verify-box');
     if (vbox) {
-      vbox.innerHTML = `<h3>Kết quả kiểm chứng (sau tối ưu)</h3>
-        <p>Texture: ${fmtBytes(beforeBytes)} → ${fmtBytes(afterBytes)} (${beforeBytes ? Math.round((1 - afterBytes / beforeBytes) * 100) : 0}% nhỏ hơn, đo thật từ canvas.toBlob).</p>
+      vbox.innerHTML = `<h3>${t(lang, 'texVerifyHeading')}</h3>
+        <p>${t(lang, 'texVerifyTextures', { before: fmtBytes(beforeBytes), after: fmtBytes(afterBytes), pct: beforeBytes ? Math.round((1 - afterBytes / beforeBytes) * 100) : 0 })}</p>
         <ul>${perTex.map((p) => `<li>${p.name}: ${p.from} → ${p.to}</li>`).join('')}</ul>
-        <p>UV sau tối ưu: ${verify.map((v) => `${v.name}: ${v.count} UV, tràn ${v.overflow}`).join(' · ') || '—'}</p>
-        <p class="muted">Baking có thể thay đổi diện mạo. ${doAO || doNormal ? 'Bản đồ bake là XẤP XỈ (AO: curvature proxy; Normal: pháp tuyến mặt) — không phải ray-traced bake.' : ''} UV và texture được tối ưu trong trình duyệt.</p>`;
+        <p>${t(lang, 'texVerifyUv', { list: verify.map((v) => t(lang, 'texVerifyUvItem', { name: v.name, count: v.count, overflow: v.overflow })).join(' · ') || '—' })}</p>
+        <p class="muted">${t(lang, 'texVerifyBakeNote', { bakeNote: doAO || doNormal ? t(lang, 'texBakeApprox') : '' })}</p>`;
     }
-    toast(`Đã tối ưu: texture ${fmtBytes(beforeBytes)} → ${fmtBytes(afterBytes)}. Bấm “Xuất GLB đã tối ưu” để tải xuống.`);
+    toast(t(lang, 'texOptimizedToast', { before: fmtBytes(beforeBytes), after: fmtBytes(afterBytes) }));
   } catch (e) {
     console.error(e);
     $('btn-apply').disabled = false;
-    toast('Tối ưu thất bại: ' + e.message);
+    toast(t(lang, 'texOptimizeFailed', { msg: e.message }));
   }
 }
 
@@ -352,14 +351,23 @@ function onExport() {
     a.click();
     setTimeout(() => URL.revokeObjectURL(a.href), 5000);
     setStep(3);
-    toast('Đã xuất GLB đã tối ưu.');
-  }, (e) => toast('Xuất GLB thất bại: ' + e.message), { binary: true });
+    toast(t(lang, 'texExported'));
+  }, (e) => toast(t(lang, 'texExportFailed', { msg: e.message })), { binary: true });
 }
 
 // ---------- wiring ----------
 $('btn-import').onclick = () => $('file-input').click();
 $('btn-import2').onclick = () => $('file-input').click();
 $('btn-upload').onclick = () => $('file-input').click();
+$('btn-lang').onclick = () => {
+  lang = setLang(lang === 'vi' ? 'en' : 'vi');
+  applyI18n(lang);
+  $('btn-lang').textContent = lang === 'vi' ? 'VI / EN' : 'EN / VI';
+  setStep(currentStep);
+  if (measurement) renderResults();
+  if (original) $('btn-export').textContent = isSkinnedFile ? t(lang, 'texExportStatic') : t(lang, 'texExport');
+};
+$('btn-signin').onclick = () => alert(t(lang, 'signinDemo'));
 $('file-input').addEventListener('change', (e) => onImport(e.target.files[0]));
 $('btn-apply').onclick = onApply;
 $('btn-export').onclick = onExport;
@@ -385,4 +393,6 @@ $('sel-format').addEventListener('change', () => { if (measurement) renderResult
 $('sel-maxdim').addEventListener('change', () => { if (measurement) renderResults(); });
 $('opt-quality').addEventListener('input', (e) => { $('quality-val').textContent = e.target.value; if (measurement) renderResults(); });
 $('btn-reset-view').onclick = () => { viewer.resetCamera(); };
+applyI18n(lang);
+$('btn-lang').textContent = lang === 'vi' ? 'VI / EN' : 'EN / VI';
 setStep(0);

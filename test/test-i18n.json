@@ -1,0 +1,27 @@
+{
+  "pass": 48,
+  "fail": 0,
+  "failures": [],
+  "keys": 689,
+  "htmlKeys": 495,
+  "files": [
+    "index.html",
+    "tools/animation.html",
+    "tools/3d-viewer.html",
+    "tools/analyzer.html",
+    "tools/mesh-cleaner.html",
+    "tools/retopology.html",
+    "tools/lod.html",
+    "tools/texture.html",
+    "js/app.js",
+    "js/viewer-exact.js",
+    "js/analyzer-app.js",
+    "js/cleaner-app.js",
+    "js/lod-app.js",
+    "js/retopology-app.js",
+    "js/texture-app.js",
+    "js/home.js",
+    "js/i18n.js",
+    "js/skinned.js"
+  ]
+}

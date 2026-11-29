@@ -1,11 +1,120 @@
 <!DOCTYPE html>
 <html lang="vi">
-<head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
-<title>GLB Compressor — Demo-Game3D</title><link rel="stylesheet" href="../css/main.css"></head>
-<body><div class="home">
-<div class="logo">Demo<span>-Game3D</span></div>
-<h1>GLB Compressor <span class="badge soon">Sắp ra mắt</span></h1>
-<p>Nén file GLB (Draco / meshopt).</p>
-<p>Trang gốc 3DLabTools ghi tool này <b>Sắp ra mắt</b> — chưa làm trong bản clone.</p>
-<p><a href="../index.html">← Tất cả công cụ</a></p>
-</div></body></html>
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>GLB Compressor — Demo-Game3D</title>
+<link rel="stylesheet" href="../css/main.css">
+<script type="importmap">
+{ "imports": {
+  "three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js",
+  "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/"
+} }
+</script>
+<style>
+table th, table td { padding: 6px 8px; border-bottom: 1px solid var(--border); }
+</style>
+</head>
+<body>
+<header class="top">
+  <div class="logo">Demo<span>-Game3D</span></div>
+  <h1>GLB Compressor</h1>
+  <button id="btn-flow" title="Quy trình 4 bước">?</button>
+  <button id="btn-what">Công cụ này làm gì</button>
+  <span id="char-status" class="status bad">Chưa tải mô hình</span>
+  <button id="btn-import" class="primary">Import Model</button>
+  <button id="btn-upload">Tải lên</button>
+  <input type="file" id="file-input" accept=".glb" hidden>
+  <div id="what-box">
+    <p>Nén file GLB theo preset (Nhẹ / Cân bằng / Tối đa) ngay trong trình duyệt, rồi xuất GLB đã nén kèm dung lượng trước/sau đo thật.</p>
+    <p class="muted">Tool gốc trên 3DLabTools chưa công bố giao diện nên không có bản thật để đối chiếu — trang này là thiết kế bản gốc theo quy ước site. GLB · Được xử lý trong trình duyệt của bạn. Không có gì được tải lên.</p>
+    <p class="warn"><b>Không có encoder Draco/meshopt trong trình duyệt — nén ở đây là quantize vị trí + thu nhỏ texture (canvas), KHÔNG phải nén Draco/meshopt. File xuất vẫn là GLB chuẩn.</b></p>
+  </div>
+</header>
+<div class="layout viewer-layout">
+  <div class="left-col">
+    <nav class="side">
+      <a href="3d-viewer.html">Trình xem 3D <span class="tag">Viewer</span></a>
+      <a href="analyzer.html">Phân tích</a>
+      <a href="mesh-cleaner.html">Làm sạch</a>
+      <a href="retopology.html">Retopology</a>
+      <a href="lod.html">LOD</a>
+      <a href="texture.html">Texture</a>
+      <a href="animation.html">Hoạt ảnh</a>
+      <a href="landscape.html">Cảnh quan</a>
+      <a href="../index.html">← Tất cả công cụ</a>
+    </nav>
+    <aside class="packs">
+      <h2>NÉN GLB</h2>
+      <p>Hãy nhập một GLB. GLB Compressor nén theo preset đã chọn rồi xuất GLB đã nén. Up to 100 MB.</p>
+      <p class="warn"><b>Không có encoder Draco/meshopt trong trình duyệt — nén ở đây là quantize vị trí + thu nhỏ texture (canvas), KHÔNG phải nén Draco/meshopt.</b></p>
+      <section><h3 style="font-size:12px;color:var(--muted)">PRESET NÉN</h3>
+        <label><input type="radio" name="preset" value="light"> <b>Nhẹ</b> — quantize 14 bit, texture tối đa 1024 px, chất lượng 0.9<br><span class="muted">Giảm nhẹ, gần như không thấy khác biệt.</span></label><br>
+        <label><input type="radio" name="preset" value="balanced" checked> <b>Cân bằng</b> — quantize 12 bit, texture tối đa 1024 px, chất lượng 0.8<br><span class="muted">Giảm khá, chất lượng vẫn tốt cho xem trên web.</span></label><br>
+        <label><input type="radio" name="preset" value="max"> <b>Tối đa</b> — quantize 10 bit, texture tối đa 512 px, chất lượng 0.7<br><span class="muted">Giảm mạnh nhất; có thể thấy rõ trên bề mặt cong và texture.</span></label>
+      </section>
+      <section><h3 style="font-size:12px;color:var(--muted)">TEXTURE</h3>
+        <label>Định dạng texture sau nén <select id="sel-texfmt" style="width:100%">
+          <option value="webp" selected>WebP</option>
+          <option value="jpg">JPG</option>
+          <option value="png">PNG</option>
+        </select></label><br>
+        <label>Chất lượng <input type="range" id="opt-quality" min="0.5" max="1" step="0.05" value="0.8"> <span id="quality-val">0.8</span></label>
+        <p class="muted">Chất lượng ở đây là chất lượng canvas khi mã hoá lại texture (áp dụng cho preset đã chọn).</p>
+      </section>
+      <div class="actions">
+        <button id="btn-apply" class="primary" disabled>Nén GLB</button>
+        <button id="btn-export" class="primary" disabled>Xuất GLB đã nén</button>
+      </div>
+      <p class="muted">Nút Xuất chỉ bật sau khi đã nén. GLB · Được xử lý trong trình duyệt của bạn. Không có gì được tải lên.</p>
+    </aside>
+  </div>
+  <main class="workspace">
+    <div id="viewport">
+      <div class="toolbar">
+        <button id="btn-orig" class="on">Bản gốc</button>
+        <button id="btn-comp" disabled>Đã nén</button>
+        <span style="flex:1"></span>
+        <label style="align-self:center;background:rgba(38,42,51,.92);padding:6px 9px;border-radius:8px;font-size:13px"><input type="checkbox" id="opt-wire"> Khung dây</label>
+        <button id="btn-reset-view">Đặt lại camera</button>
+      </div>
+      <div id="empty-state">
+        <h2>Nhập một GLB để nén theo preset, kèm dung lượng trước/sau đã đo.</h2>
+        <button id="btn-import2" class="primary">Import Model</button>
+        <p class="muted">GLB · Được xử lý trong trình duyệt của bạn. Không có gì được tải lên.</p>
+      </div>
+    </div>
+    <div>
+      <h3 style="margin:4px 0">Các bước quy trình</h3>
+      <div id="steps">
+        <span class="step active">1. Import a GLB</span>
+        <span class="step">2. Chọn preset nén</span>
+        <span class="step">3. Nén GLB</span>
+        <span class="step">4. Xuất GLB đã nén</span>
+      </div>
+      <p class="muted" id="next-label">Tiếp theo: nhập một GLB.</p>
+    </div>
+    <p class="muted">Kéo để xoay · Cuộn để thu phóng · Kéo chuột phải để di chuyển</p>
+  </main>
+  <aside class="state">
+    <h2>KẾT QUẢ</h2>
+    <div id="comp-results">
+      <p class="muted">Dung lượng trước/sau và % giảm sẽ xuất hiện ở đây khi mô hình được tải.</p>
+    </div>
+  </aside>
+</div>
+<dialog id="flow-dialog">
+  <h3>GLB Compressor — quy trình 4 bước</h3>
+  <ol>
+    <li>Import a GLB — nhập một GLB (tối đa 100 MB; file rigged được chấp nhận, xuất ra GLB tĩnh).</li>
+    <li>Chọn preset nén — Nhẹ / Cân bằng / Tối đa (quantize + thu nhỏ texture + chất lượng).</li>
+    <li>Nén GLB — chạy ngay trong trình duyệt, đo dung lượng GLB xuất trước/sau.</li>
+    <li>Xuất GLB đã nén — tải xuống GLB đã nén (nút chỉ bật sau bước 3).</li>
+  </ol>
+  <p class="muted">Không có encoder Draco/meshopt trong trình duyệt — nén ở đây là quantize vị trí + thu nhỏ texture (canvas), KHÔNG phải nén Draco/meshopt.</p>
+  <div class="actions"><button id="btn-close-flow" class="primary">Đóng</button></div>
+</dialog>
+<div id="toast"></div>
+<script type="module" src="../js/glb-compressor-app.js"></script>
+</body>
+</html>

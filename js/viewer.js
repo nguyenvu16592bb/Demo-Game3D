@@ -28,7 +28,7 @@ export class Viewer {
     this.skeletonHelper = null;
     this.displayMode = 'material';
     this.clock = new THREE.Clock();
-    this.onTick = null; // hook: viewer-app uses it for AnimationMixer updates
+    this.onTick = null; // hook: called every frame for AnimationMixer updates
     this.playing = null; // {clip, boneMap, time, loop, speed}
     this.resize();
     window.addEventListener('resize', () => this.resize());

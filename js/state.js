@@ -28,6 +28,9 @@ export function freshState() {
     appliedClipIds: new Set(),
     acceptedClipIds: new Set(),
     testRig: null, // {score, passed, tests[], issues}
+    poseChecks: null, // {passed, total: 14, results[]} — H5, measured, not scored
+    testRigUnmeasured: [], // fields measureTestRig could not measure (shown as "chưa đo được")
+    testRigSkinSource: null, // 'real' | 'nearest-bone' | null
     rigAccepted: false, // skeleton accepted despite Test Rig < 70 ("Vẫn chấp nhận")
     exportManifest: null,
     stepStates: { character: 'pending', rig: 'pending', animation: 'pending', retarget: 'pending', export: 'pending' },
@@ -89,6 +92,9 @@ export function resetForNewCharacter(state) {
   state.appliedClipIds = new Set();
   state.acceptedClipIds = new Set();
   state.testRig = null;
+  state.poseChecks = null;
+  state.testRigUnmeasured = [];
+  state.testRigSkinSource = null;
   state.rigAccepted = false;
   state.exportManifest = null;
   computeSteps(state);

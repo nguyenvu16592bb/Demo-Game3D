@@ -1,10 +1,118 @@
 <!DOCTYPE html>
 <html lang="vi">
-<head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
-<title>OBJ Converter — Demo-Game3D</title><link rel="stylesheet" href="../css/main.css"></head>
-<body><div class="home">
-<div class="logo">Demo<span>-Game3D</span></div>
-<h1>OBJ Converter <span class="badge soon">Sắp ra mắt</span></h1>
-<p>DANH MỤC — chỉ có tên trên trang gốc, không mô tả. Sắp ra mắt — chưa làm trong bản clone.</p>
-<p><a href="../index.html">← Tất cả công cụ</a></p>
-</div></body></html>
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>OBJ Converter — Demo-Game3D</title>
+<link rel="stylesheet" href="../css/main.css">
+<script type="importmap">
+{ "imports": {
+  "three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js",
+  "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/"
+} }
+</script>
+</head>
+<body>
+<header class="top">
+  <div class="logo">Demo<span>-Game3D</span></div>
+  <h1>OBJ Converter</h1>
+  <button id="btn-flow" title="Quy trình các bước">?</button>
+  <button id="btn-what">Công cụ này làm gì</button>
+  <span id="char-status" class="status bad">Chưa tải mô hình</span>
+  <button id="btn-import" class="primary">Import Model</button>
+  <button id="btn-upload">Tải lên</button>
+  <input type="file" id="file-input" accept=".obj,.mtl" hidden>
+  <div id="what-box">
+    <h3>OBJ Converter làm gì — 4 bước</h3>
+    <ol>
+      <li>Nhập một file OBJ (kèm MTL nếu có — chọn cả hai file cùng lúc).</li>
+      <li>Chọn định dạng đích: GLB, glTF tách hoặc STL. FBX không hỗ trợ — nút bị vô hiệu kèm giải thích.</li>
+      <li>Chuyển đổi trong trình duyệt (GLB/glTF bằng GLTFExporter, STL viết từ hình học).</li>
+      <li>Tải xuống file đã chuyển.</li>
+    </ol>
+    <p class="muted">OBJ không có animation/skin/skeleton nên file xuất cũng không có; material MTL chỉ giữ màu cơ bản, PBR không giữ được.</p>
+  </div>
+</header>
+<div class="layout viewer-layout">
+  <div class="left-col">
+    <nav class="side">
+      <a href="3d-viewer.html">Trình xem 3D</a>
+      <a href="analyzer.html">Phân tích</a>
+      <a href="mesh-cleaner.html">Làm sạch</a>
+      <a href="retopology.html">Retopology</a>
+      <a href="lod.html">LOD</a>
+      <a href="texture.html">Texture</a>
+      <a href="animation.html">Hoạt ảnh</a>
+      <a href="landscape.html">Cảnh quan</a>
+      <a href="../index.html">← Tất cả công cụ</a>
+    </nav>
+    <aside id="scene-panel">
+      <h2>CHUYỂN TỪ OBJ</h2>
+      <p class="muted">Nhập OBJ (kèm file MTL nếu có — chọn cả hai file cùng lúc) rồi chuyển sang GLB, glTF tách hoặc STL. Tối đa 100 MB.</p>
+      <section><h3>ĐỊNH DẠNG ĐÍCH</h3>
+        <label><input type="radio" name="target" value="glb" checked> GLB (.glb)</label><br>
+        <label><input type="radio" name="target" value="gltf"> glTF tách (.gltf + .bin)</label><br>
+        <label><input type="radio" name="target" value="stl"> STL (.stl)</label><br>
+        <label title="Không có FBX writer trong trình duyệt"><input type="radio" name="target" value="fbx" disabled> FBX (.fbx) — không hỗ trợ</label>
+        <p class="muted">FBX làm đích KHÔNG hỗ trợ: không có FBX writer trong trình duyệt.</p>
+      </section>
+      <section id="stl-kind-row" style="display:none"><h3>KIỂU STL</h3>
+        <label><select id="sel-stl-kind" style="width:100%">
+          <option value="binary" selected>Nhị phân (nhỏ gọn)</option>
+          <option value="ascii">ASCII (đọc được bằng text)</option>
+        </select></label>
+      </section>
+      <p class="muted">OBJ không có animation/skin nên file xuất cũng không có. MTL chỉ giữ màu cơ bản; PBR (roughness/metalness) không giữ được.</p>
+    </aside>
+  </div>
+  <main class="workspace">
+    <div id="viewport">
+      <div class="toolbar">
+        <button id="btn-reset-view">Đặt lại camera</button>
+      </div>
+      <div id="empty-state">
+        <h2>Chưa tải mô hình</h2>
+        <p>Nhập một file OBJ để chuyển sang GLB, glTF hoặc STL.</p>
+        <button id="btn-import2" class="primary">Import Model</button>
+        <p class="muted">OBJ (+ MTL) · Tối đa 100 MB · File chỉ ở trong trình duyệt của bạn.</p>
+      </div>
+      <div class="toolbar bottom">
+        <span class="muted" style="align-self:center">Kéo để xoay · Cuộn để thu phóng · Kéo chuột phải để di chuyển</span>
+      </div>
+    </div>
+    <div>
+      <h3 style="margin:4px 0">Các bước quy trình</h3>
+      <div id="steps">
+        <span class="step">1. Import OBJ</span>
+        <span class="step">2. Chọn định dạng đích</span>
+        <span class="step">3. Chuyển đổi</span>
+        <span class="step">4. Tải xuống</span>
+      </div>
+      <p class="muted" id="next-label"></p>
+    </div>
+  </main>
+  <aside class="state">
+    <h2>KẾT QUẢ</h2>
+    <div id="conv-results"><p class="muted">Kết quả sẽ xuất hiện ở đây khi mô hình được tải.</p></div>
+    <h2 style="margin-top:14px">ĐẦU RA</h2>
+    <div class="actions">
+      <button id="btn-convert" class="primary" disabled>Chuyển đổi</button>
+      <button id="btn-download" class="primary" disabled>Tải xuống</button>
+    </div>
+  </aside>
+</div>
+<dialog id="flow-dialog">
+  <h3>OBJ Converter — quy trình 4 bước</h3>
+  <ol>
+    <li>Nhập một file OBJ (kèm MTL nếu có — chọn cả hai file cùng lúc).</li>
+    <li>Chọn định dạng đích: GLB, glTF tách hoặc STL. FBX không hỗ trợ — nút bị vô hiệu kèm giải thích.</li>
+    <li>Chuyển đổi trong trình duyệt (GLB/glTF bằng GLTFExporter, STL viết từ hình học).</li>
+    <li>Tải xuống file đã chuyển.</li>
+  </ol>
+  <p class="muted">OBJ không có animation/skin/skeleton nên file xuất cũng không có; material MTL chỉ giữ màu cơ bản, PBR không giữ được.</p>
+  <div class="actions"><button id="btn-close-flow" class="primary">Đóng</button></div>
+</dialog>
+<div id="toast"></div>
+<script type="module" src="../js/obj-converter-app.js"></script>
+</body>
+</html>

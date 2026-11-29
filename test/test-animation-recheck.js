@@ -10,6 +10,7 @@ import { PROFILES } from '../js/rig.js';
 import { autoMap } from '../js/mapping.js';
 import { freshState, computeSteps, nextStepLabel, resetForNewCharacter } from '../js/state.js';
 import { generateRetarget, applySelected, exportableClips } from '../js/retarget.js';
+import { I18N } from '../js/i18n.js';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const html = fs.readFileSync(path.join(ROOT, 'tools', 'animation.html'), 'utf8');
@@ -43,8 +44,10 @@ check('dialog: app.js syncs wf-step labels + statuses',
   appJs.includes('.wf-step[data-step=') && appJs.includes('.wf-status[data-status='));
 
 // ---- 6. Dialog flow: 4 steps ----
+// M5 (2026-11-29): the <li> items carry data-i18n attributes now, so the
+// match allows attributes on the tag (initial visible text unchanged).
 for (const item of ['Import character', 'Check skeleton', 'Choose animation', 'Apply and export']) {
-  check(`dialog flow: "${item}"`, html.includes(`<li>${item}</li>`));
+  check(`dialog flow: "${item}"`, new RegExp(`<li[^>]*>${item}</li>`).test(html));
 }
 
 // ---- 2. Next label ----
@@ -84,11 +87,16 @@ check('viewport: Retarget note "Available once the character has a usable rig."'
 check('viewport: app.js unlocks Retarget tab when rig is usable',
   appJs.includes("$('viewport-tab-retarget').disabled = !state.rigUsable"));
 
-// ---- 5. Right inspector tabs + TỔNG QUAN empty text (verified unchanged) ----
+// ---- 5. Right inspector tabs + TỔNG QUAN empty text ----
+// M5 (2026-11-29): the inspector heading is no longer a hard literal in
+// app.js — it goes through t(lang(), 'inspectorOverview'); VI shows
+// 'TỔNG QUAN', EN shows 'OVERVIEW' (was the combined 'TỔNG QUAN / OVERVIEW').
 check('inspector: Details tab selected', /class="insp-tab active" data-tab="details"/.test(html));
 check('inspector: Rig tab present', html.includes('data-tab="rig"'));
 check('inspector: Validation tab present', html.includes('data-tab="validation"'));
-check('inspector: TỔNG QUAN empty text in app.js', appJs.includes('TỔNG QUAN / OVERVIEW'));
+check('inspector: TỔNG QUAN empty text via t() in app.js + i18n.js (M5)',
+  appJs.includes("t(lang(), 'inspectorOverview')") && appJs.includes("t(lang(), 'inspectorEmpty')") &&
+  I18N.vi.inspectorOverview === 'TỔNG QUAN' && I18N.en.inspectorOverview === 'OVERVIEW');
 
 // ---- Packs intact (45 clips) ----
 check('packs: 2 packs', PACKS.length === 2);
@@ -192,11 +200,15 @@ check('H6: HTML has "Vẫn chấp nhận bộ xương" button, hidden by default
 check('H6: app.js no longer auto-accepts on Generate',
   !appJs.includes('if (state.testRig && !state.testRig.passed) state.rigAccepted = true;') && !appJs.includes('generating is the accept'));
 check('H6: app.js blocks Generate when Test Rig < 70 and not accepted',
-  appJs.includes('if (state.testRig && !state.testRig.passed && !state.rigAccepted)') && appJs.includes('bấm "Vẫn chấp nhận bộ xương" trước khi Generate Retarget'));
+  appJs.includes('if (state.testRig && !state.testRig.passed && !state.rigAccepted)') &&
+  appJs.includes("t(lang(), 'testRigAcceptFirst'") &&
+  I18N.vi.testRigAcceptFirst.includes('Vẫn chấp nhận bộ xương') &&
+  I18N.en.testRigAcceptFirst.includes('Accept skeleton anyway'));
 check('H6: app.js wires the accept button to onAcceptRig',
   appJs.includes("$('btn-accept-rig').onclick = onAcceptRig") && appJs.includes('function onAcceptRig()'));
 check('H6: onAcceptRig sets rigAccepted = true and logs the decision',
-  appJs.includes('state.rigAccepted = true;') && appJs.includes('Đã chấp nhận bộ xương dù Test Rig'));
+  appJs.includes('state.rigAccepted = true;') && appJs.includes("t(lang(), 'rigAcceptedToast'") &&
+  I18N.vi.rigAcceptedToast.includes('Đã chấp nhận bộ xương'));
 check('H6: accept button only shows when Test Rig failed and not yet accepted',
   appJs.includes('function syncAcceptRigButton()') && appJs.includes('state.testRig && !state.testRig.passed && !state.rigAccepted') && appJs.includes('renderRetarget(); syncAcceptRigButton();'));
 check('H6: fresh Test Rig resets rigAccepted',
@@ -204,7 +216,7 @@ check('H6: fresh Test Rig resets rigAccepted',
 check('H6: new character resets rigAccepted',
   stateJs.includes('state.rigAccepted = false;'));
 check('H6: accepted state is shown in the Validation panel',
-  appJs.includes('Đã chấp nhận bộ xương dù Test Rig'));
+  appJs.includes("t(lang(), 'rigAcceptedNote'") && I18N.vi.rigAcceptedNote.includes('Đã chấp nhận bộ xương'));
 const rNoAccept = generateRetarget([wave], { coverage: m64.coverage, rigUsable: true, mapping: m64, testRigScore: 68, rigAccepted: false });
 check('H6: Test Rig 68 WITHOUT explicit accept is BLOCKED at the pure level (not Ready, not REVIEW)',
   rNoAccept[0].status === 'BLOCKED', `status=${rNoAccept[0].status}`);
@@ -222,7 +234,8 @@ check('app.js: no display-level patch of stepStates.retarget (state.js owns the 
 check('app.js: Generate passes mapping + Test Rig score + rigAccepted to generateRetarget',
   appJs.includes('mapping: state.mapping') && appJs.includes('testRigScore: state.testRig') && appJs.includes('rigAccepted: state.rigAccepted'));
 check('app.js: FAIL toasts "failed validation and cannot be applied"',
-  appJs.includes('failed validation and cannot be applied'));
+  appJs.includes("t(lang(), 'retargetFailToast'") &&
+  I18N.en.retargetFailToast.includes('failed validation and cannot be applied'));
 
 // ---- app.js display wiring (unchanged) ----
 check('app.js: next label becomes "Apply Selected" after Generate, before Apply',

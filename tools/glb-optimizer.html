@@ -1,11 +1,121 @@
 <!DOCTYPE html>
 <html lang="vi">
-<head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
-<title>GLB Optimizer — Demo-Game3D</title><link rel="stylesheet" href="../css/main.css"></head>
-<body><div class="home">
-<div class="logo">Demo<span>-Game3D</span></div>
-<h1>GLB Optimizer <span class="badge soon">Sắp ra mắt</span></h1>
-<p>Tối ưu file GLB: giảm dung lượng, giữ mesh và animation.</p>
-<p>Trang gốc 3DLabTools ghi tool này <b>Sắp ra mắt</b> — chưa làm trong bản clone.</p>
-<p><a href="../index.html">← Tất cả công cụ</a></p>
-</div></body></html>
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>GLB Optimizer — Demo-Game3D</title>
+<link rel="stylesheet" href="../css/main.css">
+<script type="importmap">
+{ "imports": {
+  "three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js",
+  "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/"
+} }
+</script>
+<style>
+table th, table td { padding: 6px 8px; border-bottom: 1px solid var(--border); }
+</style>
+</head>
+<body>
+<header class="top">
+  <div class="logo">Demo<span>-Game3D</span></div>
+  <h1>GLB Optimizer</h1>
+  <button id="btn-flow" title="Quy trình 4 bước">?</button>
+  <button id="btn-what">Công cụ này làm gì</button>
+  <span id="char-status" class="status bad">Chưa tải mô hình</span>
+  <button id="btn-import" class="primary">Import Model</button>
+  <button id="btn-upload">Tải lên</button>
+  <input type="file" id="file-input" accept=".glb" hidden>
+  <div id="what-box">
+    <p>Tối ưu file GLB ngay trong trình duyệt: gộp đỉnh trùng, quantize vị trí, bỏ thuộc tính thừa, prune node / material / texture không dùng — rồi xuất GLB tối ưu kèm % giảm dung lượng đo thật.</p>
+    <p class="muted">Tool gốc trên 3DLabTools chưa công bố giao diện nên không có bản thật để đối chiếu — trang này là thiết kế bản gốc theo quy ước site. GLB · Được xử lý trong trình duyệt của bạn. Không có gì được tải lên.</p>
+    <p class="muted">File đã rig được chấp nhận như file tĩnh: chỉ xử lý hình học, file xuất là GLB tĩnh — trọng số skin và liên kết bộ xương KHÔNG được giữ lại.</p>
+  </div>
+</header>
+<div class="layout viewer-layout">
+  <div class="left-col">
+    <nav class="side">
+      <a href="3d-viewer.html">Trình xem 3D <span class="tag">Viewer</span></a>
+      <a href="analyzer.html">Phân tích</a>
+      <a href="mesh-cleaner.html">Làm sạch</a>
+      <a href="retopology.html">Retopology</a>
+      <a href="lod.html">LOD</a>
+      <a href="texture.html">Texture</a>
+      <a href="animation.html">Hoạt ảnh</a>
+      <a href="landscape.html">Cảnh quan</a>
+      <a href="../index.html">← Tất cả công cụ</a>
+    </nav>
+    <aside class="packs">
+      <h2>TỐI ƯU GLB</h2>
+      <p>Hãy nhập một GLB. GLB Optimizer đo thống kê của nó, áp dụng các bước tối ưu ngay trên trình duyệt rồi xuất GLB tối ưu. Up to 100 MB.</p>
+      <p class="muted">File đã rig được chấp nhận như file tĩnh — file xuất là GLB tĩnh, skin/binding không được giữ lại.</p>
+      <section><h3 style="font-size:12px;color:var(--muted)">CÁC BƯỚC TỐI ƯU</h3>
+        <label><input type="checkbox" id="opt-dedupe" checked> Gộp đỉnh trùng (weld, giữ seam)</label><br>
+        <label>Quantize vị trí <select id="sel-bits" style="width:100%">
+          <option value="0">Không quantize (giữ nguyên)</option>
+          <option value="16">16 bit</option>
+          <option value="14" selected>14 bit</option>
+          <option value="12">12 bit</option>
+          <option value="10">10 bit (giảm mạnh)</option>
+        </select></label><br>
+        <label><input type="checkbox" id="opt-drop-color"> Bỏ thuộc tính màu (COLOR_0)</label><br>
+        <label><input type="checkbox" id="opt-drop-uv"> Bỏ UV phụ (TEXCOORD_1 trở đi)</label><br>
+        <label><input type="checkbox" id="opt-drop-tangent"> Bỏ tangent</label><br>
+        <label><input type="checkbox" id="opt-prune" checked> Prune node rỗng / material / texture không dùng</label>
+        <p class="muted">Quantize làm tròn vị trí về lưới bit đã chọn — bit càng thấp, file càng nhỏ nhưng bề mặt cong càng dễ thấy bậc. Xem trước trong viewport trước khi xuất.</p>
+      </section>
+      <div class="actions">
+        <button id="btn-apply" class="primary" disabled>Áp dụng tối ưu</button>
+        <button id="btn-export" class="primary" disabled>Xuất GLB đã tối ưu</button>
+      </div>
+      <p class="muted">Nút Xuất chỉ bật sau khi đã áp dụng tối ưu. GLB · Được xử lý trong trình duyệt của bạn. Không có gì được tải lên.</p>
+    </aside>
+  </div>
+  <main class="workspace">
+    <div id="viewport">
+      <div class="toolbar">
+        <button id="btn-orig" class="on">Bản gốc</button>
+        <button id="btn-opt" disabled>Đã tối ưu</button>
+        <span style="flex:1"></span>
+        <label style="align-self:center;background:rgba(38,42,51,.92);padding:6px 9px;border-radius:8px;font-size:13px"><input type="checkbox" id="opt-wire"> Khung dây</label>
+        <button id="btn-reset-view">Đặt lại camera</button>
+      </div>
+      <div id="empty-state">
+        <h2>Nhập một GLB để đo thống kê rồi tối ưu, kèm kết quả đã đo.</h2>
+        <button id="btn-import2" class="primary">Import Model</button>
+        <p class="muted">GLB · Được xử lý trong trình duyệt của bạn. Không có gì được tải lên.</p>
+      </div>
+    </div>
+    <div>
+      <h3 style="margin:4px 0">Các bước quy trình</h3>
+      <div id="steps">
+        <span class="step active">1. Import a GLB</span>
+        <span class="step">2. Chọn bước tối ưu</span>
+        <span class="step">3. Áp dụng tối ưu</span>
+        <span class="step">4. Xuất GLB đã tối ưu</span>
+      </div>
+      <p class="muted" id="next-label">Tiếp theo: nhập một GLB.</p>
+    </div>
+    <p class="muted">Kéo để xoay · Cuộn để thu phóng · Kéo chuột phải để di chuyển</p>
+  </main>
+  <aside class="state">
+    <h2>KẾT QUẢ</h2>
+    <div id="opt-results">
+      <p class="muted">Thống kê trước/sau và % giảm dung lượng sẽ xuất hiện ở đây khi mô hình được tải.</p>
+    </div>
+  </aside>
+</div>
+<dialog id="flow-dialog">
+  <h3>GLB Optimizer — quy trình 4 bước</h3>
+  <ol>
+    <li>Import a GLB — nhập một GLB (tối đa 100 MB; file rigged được chấp nhận, xuất ra GLB tĩnh).</li>
+    <li>Chọn bước tối ưu — gộp đỉnh trùng, quantize vị trí (số bit), bỏ thuộc tính thừa, prune phần không dùng.</li>
+    <li>Áp dụng tối ưu — chạy ngay trong trình duyệt, đo lại thống kê và dung lượng GLB xuất trước/sau.</li>
+    <li>Xuất GLB đã tối ưu — tải xuống GLB đã tối ưu (nút chỉ bật sau bước 3).</li>
+  </ol>
+  <p class="muted">GLB xuất được tạo lại bằng GLTFExporter nên dung lượng có thể khác file gốc — % giảm so sánh hai lần xuất cùng một exporter.</p>
+  <div class="actions"><button id="btn-close-flow" class="primary">Đóng</button></div>
+</dialog>
+<div id="toast"></div>
+<script type="module" src="../js/glb-optimizer-app.js"></script>
+</body>
+</html>

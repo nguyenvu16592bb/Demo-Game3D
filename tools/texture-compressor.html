@@ -1,11 +1,108 @@
 <!DOCTYPE html>
 <html lang="vi">
-<head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Texture Compressor — Demo-Game3D</title><link rel="stylesheet" href="../css/main.css"></head>
-<body><div class="home">
-<div class="logo">Demo<span>-Game3D</span></div>
-<h1>Texture Compressor <span class="badge soon">Sắp ra mắt</span></h1>
-<p>Nén texture (KTX2 / Basis).</p>
-<p>Trang gốc 3DLabTools ghi tool này <b>Sắp ra mắt</b> — chưa làm trong bản clone.</p>
-<p><a href="../index.html">← Tất cả công cụ</a></p>
-</div></body></html>
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Texture Compressor — Demo-Game3D</title>
+<link rel="stylesheet" href="../css/main.css">
+<style>
+table th, table td { padding: 6px 8px; border-bottom: 1px solid var(--border); }
+#tex-drop { border: 2px dashed var(--border); border-radius: 10px; padding: 24px; text-align: center; background: #101218; }
+</style>
+</head>
+<body>
+<header class="top">
+  <div class="logo">Demo<span>-Game3D</span></div>
+  <h1>Texture Compressor</h1>
+  <button id="btn-flow" title="Quy trình 3 bước">?</button>
+  <button id="btn-what">Công cụ này làm gì</button>
+  <span id="char-status" class="status bad">Chưa có ảnh</span>
+  <button id="btn-import" class="primary">Import Ảnh / GLB</button>
+  <button id="btn-upload">Tải lên</button>
+  <input type="file" id="file-input" accept="image/png,image/jpeg,image/webp,.glb" multiple hidden>
+  <div id="what-box">
+    <p>Nén texture ngay trong trình duyệt: nhập ảnh PNG/JPG/WebP, hoặc trích texture nhúng từ một GLB — rồi resize, chọn chất lượng và định dạng, tải xuống từng ảnh đã nén kèm bảng trước/sau.</p>
+    <p class="muted">Tool gốc trên 3DLabTools chưa công bố giao diện nên không có bản thật để đối chiếu — trang này là thiết kế bản gốc theo quy ước site. Được xử lý trong trình duyệt của bạn. Không có gì được tải lên.</p>
+    <p class="warn"><b>Không có encoder KTX2/Basis trong trình duyệt — nén ở đây là resize + mã hoá lại bằng canvas (PNG/JPG/WebP), KHÔNG phải KTX2/Basis. Muốn KTX2: dùng Basis Universal (KTX-Software) trên máy tính.</b></p>
+  </div>
+</header>
+<div class="layout viewer-layout">
+  <div class="left-col">
+    <nav class="side">
+      <a href="3d-viewer.html">Trình xem 3D <span class="tag">Viewer</span></a>
+      <a href="analyzer.html">Phân tích</a>
+      <a href="mesh-cleaner.html">Làm sạch</a>
+      <a href="retopology.html">Retopology</a>
+      <a href="lod.html">LOD</a>
+      <a href="texture.html">Texture</a>
+      <a href="animation.html">Hoạt ảnh</a>
+      <a href="landscape.html">Cảnh quan</a>
+      <a href="../index.html">← Tất cả công cụ</a>
+    </nav>
+    <aside class="packs">
+      <h2>NÉN TEXTURE</h2>
+      <p>Hãy nhập ảnh PNG/JPG/WebP (nhiều ảnh cùng lúc), hoặc một GLB để trích texture nhúng của nó. Tối đa 50 ảnh mỗi lần.</p>
+      <p class="warn"><b>Không có encoder KTX2/Basis trong trình duyệt — nén ở đây là resize + mã hoá lại bằng canvas (PNG/JPG/WebP), KHÔNG phải KTX2/Basis.</b></p>
+      <section><h3 style="font-size:12px;color:var(--muted)">NÉN TEXTURE</h3>
+        <label>Kích thước tối đa <select id="sel-maxdim" style="width:100%">
+          <option value="512">512 px</option>
+          <option value="1024" selected>1024 px</option>
+          <option value="2048">2048 px</option>
+          <option value="0">Giữ nguyên kích thước</option>
+        </select></label><br>
+        <label>Chất lượng <input type="range" id="opt-quality" min="0.1" max="1" step="0.05" value="0.85"> <span id="quality-val">0.85</span></label><br>
+        <label>Định dạng đích <select id="sel-format" style="width:100%">
+          <option value="webp" selected>WebP</option>
+          <option value="jpg">JPG</option>
+          <option value="png">PNG</option>
+        </select></label>
+        <p class="muted">Resize giữ tỉ lệ, không upscale. Chất lượng chỉ ảnh hưởng JPG/WebP (PNG trong canvas bỏ qua chất lượng).</p>
+      </section>
+      <div class="actions">
+        <button id="btn-compress" class="primary" disabled>Nén texture</button>
+        <button id="btn-download-all" class="primary" disabled>Tải tất cả đã nén</button>
+        <button id="btn-clear">Xoá danh sách</button>
+      </div>
+      <p class="muted">Nén xong: tải xuống từng ảnh ở bảng dưới, hoặc bấm “Tải tất cả đã nén”. Được xử lý trong trình duyệt của bạn. Không có gì được tải lên.</p>
+    </aside>
+  </div>
+  <main class="workspace">
+    <div id="tex-drop">
+      <h2>Nhập ảnh hoặc GLB để nén texture</h2>
+      <button id="btn-import2" class="primary">Import Ảnh / GLB</button>
+      <p class="muted">PNG · JPG · WebP · GLB (trích texture nhúng) · Được xử lý trong trình duyệt của bạn. Không có gì được tải lên.</p>
+    </div>
+    <div>
+      <h3 style="margin:4px 0">Các bước quy trình</h3>
+      <div id="steps">
+        <span class="step active">1. Import ảnh / GLB</span>
+        <span class="step">2. Chọn thông số nén</span>
+        <span class="step">3. Nén và tải xuống</span>
+      </div>
+      <p class="muted" id="next-label">Tiếp theo: nhập ảnh (PNG/JPG/WebP) hoặc một GLB để trích texture nhúng.</p>
+    </div>
+    <div id="tex-list">
+      <p class="muted">Chưa có ảnh nào. Nhập ảnh PNG/JPG/WebP, hoặc một GLB để trích texture nhúng của nó.</p>
+    </div>
+  </main>
+  <aside class="state">
+    <h2>KẾT QUẢ</h2>
+    <div id="tex-summary">
+      <p class="muted">Tổng trước/sau và % giảm sẽ xuất hiện ở đây sau khi nén.</p>
+    </div>
+  </aside>
+</div>
+<dialog id="flow-dialog">
+  <h3>Texture Compressor — quy trình 3 bước</h3>
+  <ol>
+    <li>Import ảnh / GLB — nhập ảnh PNG/JPG/WebP (nhiều ảnh) hoặc một GLB để trích texture nhúng (tối đa 50 ảnh).</li>
+    <li>Chọn thông số nén — kích thước tối đa (512/1024/2048/giữ nguyên), chất lượng, định dạng đích (PNG/JPG/WebP).</li>
+    <li>Nén và tải xuống — nén bằng canvas trong trình duyệt, tải xuống từng ảnh đã nén kèm bảng trước/sau đo thật.</li>
+  </ol>
+  <p class="muted">Không có encoder KTX2/Basis trong trình duyệt — nén ở đây là resize + mã hoá lại bằng canvas (PNG/JPG/WebP), KHÔNG phải KTX2/Basis.</p>
+  <div class="actions"><button id="btn-close-flow" class="primary">Đóng</button></div>
+</dialog>
+<div id="toast"></div>
+<script type="module" src="../js/texture-compressor-app.js"></script>
+</body>
+</html>

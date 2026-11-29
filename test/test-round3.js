@@ -22,6 +22,7 @@ import { PROFILES, generateRig, parentOf } from '../js/rig.js';
 import { autoMap } from '../js/mapping.js';
 import { generateRetarget, applySelected, exportableClips } from '../js/retarget.js';
 import { freshState, computeSteps, nextStepLabel } from '../js/state.js';
+import { I18N } from '../js/i18n.js';
 
 const NV2 = path.resolve(process.env.HOME, 'workspace/nhanvat23');
 const DIR = path.dirname(fileURLToPath(import.meta.url));
@@ -235,10 +236,18 @@ check('lod html: accepts rigged wording present', lodHtml.includes('GLB (tĩnh h
 check('lod html: "Static GLB only" restriction gone', !lodHtml.includes('Static GLB only'));
 check('texture html: accepts rigged wording present', texHtml.includes('GLB (tĩnh hoặc đã rig'));
 check('texture html: "Static GLB only" restriction gone', !texHtml.includes('Static GLB only'));
-check('lod app: export button says static GLB for rigged files', readSrc('js/lod-app.js').includes("'Xuất GLB tĩnh'"));
-check('texture app: export button says static GLB for rigged files', readSrc('js/texture-app.js').includes("'Xuất GLB tĩnh đã tối ưu'"));
+// M5 (2026-11-29): the export-button labels moved into js/i18n.js
+// (exportGlbStatic / texExportStatic) and the app files select them via
+// t(lang, ...); the rigged warning likewise goes through
+// t(lang, 'retopoRiggedWarning') whose VI value must equal the skinned.js
+// constant (asserted in test-i18n.js too).
+check('lod app: export button says static GLB for rigged files',
+  readSrc('js/lod-app.js').includes("t(lang, 'exportGlbStatic')") && I18N.vi.exportGlbStatic === 'Xuất GLB tĩnh' && I18N.en.exportGlbStatic === 'Export static GLB');
+check('texture app: export button says static GLB for rigged files',
+  readSrc('js/texture-app.js').includes("t(lang, 'texExportStatic')") && I18N.vi.texExportStatic === 'Xuất GLB tĩnh đã tối ưu' && I18N.en.texExportStatic === 'Export optimized static GLB');
 check('lod/texture apps: strip skin on export (static-export.js)', readSrc('js/lod-app.js').includes('stripSkinToStatic') && readSrc('js/texture-app.js').includes('stripSkinToStatic'));
-check('retopology app: shows the real-site rigged warning', readSrc('js/retopology-app.js').includes('RETOPOLOGY_RIGGED_WARNING'));
+check('retopology app: shows the real-site rigged warning',
+  readSrc('js/retopology-app.js').includes("t(lang, 'retopoRiggedWarning')") && I18N.vi.retopoRiggedWarning === RETOPOLOGY_RIGGED_WARNING);
 
 const lods2 = generateLODs(data.file2.positions, data.file2.indices, DEFAULT_LEVELS);
 const lods1 = generateLODs(data.file1.positions, data.file1.indices, DEFAULT_LEVELS);
@@ -341,7 +350,9 @@ check('cleaner file2 rigged: after clean verts kept 37,637, tris 50,000',
 check('cleaner file2 rigged: 0 safe fixes (analyze-only)', countSafeFixes(g2) === 0, `${countSafeFixes(g2)}`);
 const cleanerApp = readSrc('js/cleaner-app.js');
 check('cleaner app: analyze-only gate exists for skinned files',
-  cleanerApp.includes('isAnalyzeOnly') && cleanerApp.includes('Analyze only (UNSUPPORTED)') && cleanerApp.includes('No cleanup needed'));
+  cleanerApp.includes('isAnalyzeOnly') &&
+  cleanerApp.includes("t(lang, 'cleanAnalyzeOnly')") && I18N.en.cleanAnalyzeOnly.includes('Analyze only (UNSUPPORTED)') &&
+  cleanerApp.includes("t(lang, 'cleanNoCleanup')") && I18N.en.cleanNoCleanup.includes('No cleanup needed'));
 check('cleaner html: overlay label is Boundary edges, weld select removed',
   readSrc('tools/mesh-cleaner.html').includes('Boundary edges (cam)') && !readSrc('tools/mesh-cleaner.html').includes('sel-tolerance'));
 
@@ -441,8 +452,8 @@ const nv2out = JSON.parse(fs.readFileSync(path.join(DIR, 'test-nv2.json'), 'utf8
 const tr2 = nv2out.results.file2.clone.testRig;
 const tr3 = nv2out.results.file3.clone.testRig;
 check('testrig file2 rigged (real skin): 75/100 PASS', tr2.score === 75 && tr2.passed === true, `${tr2.score}/100`);
-check('testrig file3 NeckFix (generated Standard 64): 85/100 PASS (was 92 before H3)',
-  tr3.score === 85 && tr3.passed === true, `${tr3.score}/100`);
+check('testrig file3 NeckFix (generated Standard 64): 83/100 PASS (was 85 before H2 ray-cast; 92 before H3)',
+  tr3.score === 83 && tr3.passed === true, `${tr3.score}/100`);
 check('testrig file3: divergence vs real FAIL 68/100 is documented, not forced',
   nv2out.results.file3.compare.testRig.real === 'FAIL 68/100' && nv2out.results.file3.compare.testRig.match === false);
 

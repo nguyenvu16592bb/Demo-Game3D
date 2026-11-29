@@ -1,0 +1,288 @@
+{
+  "generatedAt": "2026-11-29T01:31:24.880Z",
+  "note": "H4 (vòng 4): bảng điểm hạng mục Analyzer — công thức TỰ ĐỊNH NGHĨA của clone (xem js/analyzer.js + docs/TOOLS-ROUND4-H4.md), KHÔNG phải công thức chính thức của 3DLabTools. Số thật đối chiếu (Analyzer Web trên nhanvat2_Rigged.glb, 2026-11-29): Geometry 90, Materials 100, Textures 100, Performance 100, Normals 100, UV 75, Transforms 100, Hierarchy 100, Animation 100; 38 kiểm tra đạt, 0 lỗi, 2 cảnh báo. Clone (Web): Geometry 90, UV 74, 7 hạng mục còn lại 100; counts của clone là 16 đạt · 0 lỗi · 5 cảnh báo — đếm theo định nghĩa khác (readiness checks + hạng mục + issues), KHÔNG phải 38 của tool thật. UV overflow đo thật = 0 trên cả 3 file; normals đo thật = 0 thiếu / 0 không hợp lệ trên cả 3 file. Lệch còn lại: thật cho DCC Geometry 100 trên cùng file, clone cho 90 ở mọi profile.",
+  "real": {
+    "file": "nhanvat2_Rigged.glb",
+    "web": {
+      "geometry": 90,
+      "materials": 100,
+      "textures": 100,
+      "performance": 100,
+      "normals": 100,
+      "uv": 75,
+      "transforms": 100,
+      "hierarchy": 100,
+      "animation": 100
+    },
+    "checksPassed": 38,
+    "errors": 0,
+    "warnings": 2,
+    "decodedMB": 2.15
+  },
+  "results": {
+    "nv2_1": {
+      "file": "nhanvat2_1.glb",
+      "size": 2438360,
+      "md5": "63881adb",
+      "categories": {
+        "geometry": {
+          "score": 90,
+          "detail": "1,231 components · 552 tiny faces · 23,072 open edges · 0 non-manifold · 0 degenerate/zero-area",
+          "measuredFrom": "topology (measureTopology: positions + indices + UVs)"
+        },
+        "materials": {
+          "score": 100,
+          "detail": "1 material / ngân sách 8 (Web Ready)",
+          "measuredFrom": "materials count vs profile budget"
+        },
+        "textures": {
+          "score": 100,
+          "detail": "3 texture · lớn nhất 1024px / ngân sách 2048px · 910.7 KB / ngân sách 8.00 MB",
+          "measuredFrom": "texture count + maxDim + bytes vs profile budget"
+        },
+        "performance": {
+          "score": 100,
+          "detail": "1 mesh (≈ 1 draw call) / ngân sách 20 · bộ nhớ giải mã ước tính 1.43 MB / ngân sách 10.00 MB",
+          "measuredFrom": "meshes (= draw calls) + decoded-bytes estimate (see estimateDecodedBytes)"
+        },
+        "normals": {
+          "score": 100,
+          "detail": "0 đỉnh thiếu normal · 0 normal không hợp lệ (NaN hoặc độ dài ≈ 0) / 37,613 đỉnh đã kiểm tra",
+          "measuredFrom": "geometry.attributes.normal (missing attribute = missing; NaN / ~zero-length = invalid)"
+        },
+        "uv": {
+          "score": 74,
+          "detail": "13 collapsed UV faces / 50,000 mặt có UV · coverage 100.0% đỉnh có UV · overflow 0 đỉnh (0.00% ngoài [0,1])",
+          "measuredFrom": "topology: collapsedUvFaces + uvCoverage + uvOverflowFrac"
+        },
+        "transforms": {
+          "score": 100,
+          "detail": "Chân min Y = 0.000 m · bbox 0.75 × 1.00 × 0.46 m",
+          "measuredFrom": "feetMinY + bbox (min/max/size)"
+        },
+        "hierarchy": {
+          "score": 40,
+          "detail": "1 mesh · 0 xương · 0 skinned mesh",
+          "measuredFrom": "meshes + bones + skinnedMeshes"
+        },
+        "animation": {
+          "score": 0,
+          "detail": "0 clip · 0 xương — chưa có rig/clip để chạy hoạt ảnh",
+          "measuredFrom": "animations count + bones + skinnedMeshes"
+        }
+      },
+      "counts": {
+        "checksPassed": 13,
+        "errors": 4,
+        "warnings": 6
+      },
+      "countsByProfile": {
+        "web": {
+          "checksPassed": 13,
+          "errors": 4,
+          "warnings": 6
+        },
+        "game": {
+          "checksPassed": 13,
+          "errors": 5,
+          "warnings": 5
+        },
+        "dcc": {
+          "checksPassed": 13,
+          "errors": 5,
+          "warnings": 6
+        }
+      },
+      "topology": {
+        "components": 1231,
+        "collapsedUvFaces": 13,
+        "uvOverflowVerts": 0,
+        "tinyFaces": 552,
+        "openEdges": 23072,
+        "nonManifoldEdges": 0
+      },
+      "normals": {
+        "missing": 0,
+        "invalid": 0,
+        "checked": 37613
+      },
+      "decodedBytesEstimate": 1503616
+    },
+    "nv2_rigged": {
+      "file": "nhanvat2_Rigged.glb",
+      "size": 3198116,
+      "md5": "367b160e",
+      "categories": {
+        "geometry": {
+          "score": 90,
+          "detail": "1,231 components · 552 tiny faces · 23,072 open edges · 0 non-manifold · 0 degenerate/zero-area",
+          "measuredFrom": "topology (measureTopology: positions + indices + UVs)"
+        },
+        "materials": {
+          "score": 100,
+          "detail": "1 material / ngân sách 8 (Web Ready)",
+          "measuredFrom": "materials count vs profile budget"
+        },
+        "textures": {
+          "score": 100,
+          "detail": "3 texture · lớn nhất 1024px / ngân sách 2048px · 910.7 KB / ngân sách 8.00 MB",
+          "measuredFrom": "texture count + maxDim + bytes vs profile budget"
+        },
+        "performance": {
+          "score": 100,
+          "detail": "1 mesh (≈ 1 draw call) / ngân sách 20 · bộ nhớ giải mã ước tính 2.30 MB / ngân sách 10.00 MB",
+          "measuredFrom": "meshes (= draw calls) + decoded-bytes estimate (see estimateDecodedBytes)"
+        },
+        "normals": {
+          "score": 100,
+          "detail": "0 đỉnh thiếu normal · 0 normal không hợp lệ (NaN hoặc độ dài ≈ 0) / 37,637 đỉnh đã kiểm tra",
+          "measuredFrom": "geometry.attributes.normal (missing attribute = missing; NaN / ~zero-length = invalid)"
+        },
+        "uv": {
+          "score": 74,
+          "detail": "13 collapsed UV faces / 50,000 mặt có UV · coverage 100.0% đỉnh có UV · overflow 0 đỉnh (0.00% ngoài [0,1])",
+          "measuredFrom": "topology: collapsedUvFaces + uvCoverage + uvOverflowFrac"
+        },
+        "transforms": {
+          "score": 100,
+          "detail": "Chân min Y = 0.000 m · bbox 0.75 × 1.00 × 0.46 m",
+          "measuredFrom": "feetMinY + bbox (min/max/size)"
+        },
+        "hierarchy": {
+          "score": 100,
+          "detail": "1 mesh · 21 xương · 1 skinned mesh",
+          "measuredFrom": "meshes + bones + skinnedMeshes"
+        },
+        "animation": {
+          "score": 100,
+          "detail": "0 clip — nhưng rig đầy đủ (21 xương, 1 skinned mesh), sẵn sàng nhận clip",
+          "measuredFrom": "animations count + bones + skinnedMeshes"
+        }
+      },
+      "counts": {
+        "checksPassed": 16,
+        "errors": 0,
+        "warnings": 5
+      },
+      "countsByProfile": {
+        "web": {
+          "checksPassed": 16,
+          "errors": 0,
+          "warnings": 5
+        },
+        "game": {
+          "checksPassed": 16,
+          "errors": 0,
+          "warnings": 5
+        },
+        "dcc": {
+          "checksPassed": 16,
+          "errors": 0,
+          "warnings": 6
+        }
+      },
+      "topology": {
+        "components": 1231,
+        "collapsedUvFaces": 13,
+        "uvOverflowVerts": 0,
+        "tinyFaces": 552,
+        "openEdges": 23072,
+        "nonManifoldEdges": 0
+      },
+      "normals": {
+        "missing": 0,
+        "invalid": 0,
+        "checked": 37637
+      },
+      "decodedBytesEstimate": 2407672
+    },
+    "nv2_neckfix": {
+      "file": "nhanvat2_NeckFix.glb",
+      "size": 2519632,
+      "md5": "21e451bd",
+      "categories": {
+        "geometry": {
+          "score": 90,
+          "detail": "1,283 components · 616 tiny faces · 25,184 open edges · 0 non-manifold · 0 degenerate/zero-area",
+          "measuredFrom": "topology (measureTopology: positions + indices + UVs)"
+        },
+        "materials": {
+          "score": 100,
+          "detail": "2 material / ngân sách 8 (Web Ready)",
+          "measuredFrom": "materials count vs profile budget"
+        },
+        "textures": {
+          "score": 100,
+          "detail": "3 texture · lớn nhất 1024px / ngân sách 2048px · 910.7 KB / ngân sách 8.00 MB",
+          "measuredFrom": "texture count + maxDim + bytes vs profile budget"
+        },
+        "performance": {
+          "score": 100,
+          "detail": "1 mesh (≈ 1 draw call) / ngân sách 20 · bộ nhớ giải mã ước tính 1.51 MB / ngân sách 10.00 MB",
+          "measuredFrom": "meshes (= draw calls) + decoded-bytes estimate (see estimateDecodedBytes)"
+        },
+        "normals": {
+          "score": 100,
+          "detail": "0 đỉnh thiếu normal · 0 normal không hợp lệ (NaN hoặc độ dài ≈ 0) / 39,753 đỉnh đã kiểm tra",
+          "measuredFrom": "geometry.attributes.normal (missing attribute = missing; NaN / ~zero-length = invalid)"
+        },
+        "uv": {
+          "score": 30,
+          "detail": "2,029 collapsed UV faces / 52,016 mặt có UV · coverage 100.0% đỉnh có UV · overflow 0 đỉnh (0.00% ngoài [0,1])",
+          "measuredFrom": "topology: collapsedUvFaces + uvCoverage + uvOverflowFrac"
+        },
+        "transforms": {
+          "score": 100,
+          "detail": "Chân min Y = 0.000 m · bbox 0.75 × 1.00 × 0.46 m",
+          "measuredFrom": "feetMinY + bbox (min/max/size)"
+        },
+        "hierarchy": {
+          "score": 40,
+          "detail": "1 mesh · 0 xương · 0 skinned mesh",
+          "measuredFrom": "meshes + bones + skinnedMeshes"
+        },
+        "animation": {
+          "score": 0,
+          "detail": "0 clip · 0 xương — chưa có rig/clip để chạy hoạt ảnh",
+          "measuredFrom": "animations count + bones + skinnedMeshes"
+        }
+      },
+      "counts": {
+        "checksPassed": 13,
+        "errors": 5,
+        "warnings": 4
+      },
+      "countsByProfile": {
+        "web": {
+          "checksPassed": 13,
+          "errors": 5,
+          "warnings": 4
+        },
+        "game": {
+          "checksPassed": 13,
+          "errors": 6,
+          "warnings": 3
+        },
+        "dcc": {
+          "checksPassed": 13,
+          "errors": 6,
+          "warnings": 4
+        }
+      },
+      "topology": {
+        "components": 1283,
+        "collapsedUvFaces": 2029,
+        "uvOverflowVerts": 0,
+        "tinyFaces": 616,
+        "openEdges": 25184,
+        "nonManifoldEdges": 0
+      },
+      "normals": {
+        "missing": 0,
+        "invalid": 0,
+        "checked": 39753
+      },
+      "decodedBytesEstimate": 1584192
+    }
+  }
+}

@@ -36,6 +36,7 @@ import {
   analyzeGeometry, buildCleanPlan, componentOfFace, countSafeFixes,
   findProblemEdges, MAX_OVERLAY_PRIMITIVES,
 } from './mesh-geometry.js';
+import { t, applyI18n, getLang, setLang, translateCleanPlanRow } from './i18n.js';
 
 const $ = (id) => document.getElementById(id);
 const MAX_BYTES = 100 * 1024 * 1024; // 100 MB, as observed on the real tool
@@ -43,6 +44,8 @@ const MAX_BYTES = 100 * 1024 * 1024; // 100 MB, as observed on the real tool
 let viewer = null;
 let model = null;
 let fileName = '';
+let lang = getLang();
+let lastStats = null;
 let animations = [];
 let records = []; // per mesh: { mesh, name, skinned, multiGroup, originalGeo, cleanedGeo, before, after, skippedReason }
 let view = 'original'; // 'original' | 'cleaned'
@@ -192,34 +195,35 @@ function refreshCleanGate() {
 
 // --- rendering ---------------------------------------------------------------
 function renderAssetInfo(stats) {
+  lastStats = stats;
   const mb = (stats.size / (1024 * 1024)).toFixed(2);
   $('asset-info').innerHTML =
-    `<span class="kv">Tên<b>${stats.name}</b></span><br>` +
-    `<span class="kv">Kích thước<b>${mb} MB</b></span><br>` +
-    `<span class="kv">Mesh<b>${stats.meshes} (${stats.skinnedMeshes} skinned)</b></span><br>` +
-    `<span class="kv">Tam giác<b>${fmt(stats.tris)}</b></span><br>` +
-    `<span class="kv">Đỉnh<b>${fmt(stats.verts)}</b></span><br>` +
-    `<span class="kv">Cao<b>${stats.height.toFixed(2)} m</b></span>`;
+    `<span class="kv">${t(lang, 'cleanAssetName')}<b>${stats.name}</b></span><br>` +
+    `<span class="kv">${t(lang, 'cleanAssetSize')}<b>${mb} MB</b></span><br>` +
+    `<span class="kv">${t(lang, 'cleanAssetMesh')}<b>${stats.meshes} (${stats.skinnedMeshes} skinned)</b></span><br>` +
+    `<span class="kv">${t(lang, 'cleanAssetTris')}<b>${fmt(stats.tris)}</b></span><br>` +
+    `<span class="kv">${t(lang, 'cleanAssetVerts')}<b>${fmt(stats.verts)}</b></span><br>` +
+    `<span class="kv">${t(lang, 'cleanAssetHeight')}<b>${stats.height.toFixed(2)} m</b></span>`;
 }
 
-function issueRows(a) {
+function issueRows(a, afterHeader) {
   const row = (label, before, after) => {
     const cls = after === 0 ? 'good' : (after < before ? '' : 'bad');
     return `<tr><td>${label}</td><td>${fmt(before)}</td><td class="${cls}">${fmt(after)}</td></tr>`;
   };
-  return `<table class="clean-table"><tr><th>Vấn đề</th><th>Trước</th><th>Sau</th></tr>` +
-    row('Đỉnh trùng vị trí (INFO — UV/normal seams, hợp lệ)', a.before.duplicateVerts, a.after.duplicateVerts) +
-    row('Tam giác suy biến', a.before.degenerateFaces, a.after.degenerateFaces) +
-    row('Mặt diện tích 0', a.before.zeroAreaFaces, a.after.zeroAreaFaces) +
-    row('Boundary edges', a.before.boundaryEdges, a.after.boundaryEdges) +
-    row('Cạnh non-manifold', a.before.nonManifoldEdges, a.after.nonManifoldEdges) +
-    row('Đỉnh cô lập', a.before.isolatedVerts, a.after.isolatedVerts) +
-    row('Mảnh nhỏ (< 4 tris)', a.before.smallComponents, a.after.smallComponents) +
-    (a.before.uvSeams === null ? '' : row('Đường nối UV', a.before.uvSeams, a.after.uvSeams)) +
-    `<tr><td>Thành phần (components)</td><td>${fmt(a.before.components)}</td><td>${fmt(a.after.components)}</td></tr>` +
-    `<tr><td>Đỉnh / Tam giác</td><td>${fmt(a.before.verts)} / ${fmt(a.before.tris)}</td><td>${fmt(a.after.verts)} / ${fmt(a.after.tris)}</td></tr>` +
+  return `<table class="clean-table"><tr><th>${t(lang, 'issueTableHead')}</th><th>${t(lang, 'issueBefore')}</th><th>${afterHeader ?? t(lang, 'issueAfter')}</th></tr>` +
+    row(t(lang, 'issueDup'), a.before.duplicateVerts, a.after.duplicateVerts) +
+    row(t(lang, 'issueDegen'), a.before.degenerateFaces, a.after.degenerateFaces) +
+    row(t(lang, 'issueZeroArea'), a.before.zeroAreaFaces, a.after.zeroAreaFaces) +
+    row(t(lang, 'issueBoundary'), a.before.boundaryEdges, a.after.boundaryEdges) +
+    row(t(lang, 'issueNonManifold'), a.before.nonManifoldEdges, a.after.nonManifoldEdges) +
+    row(t(lang, 'issueIsolated'), a.before.isolatedVerts, a.after.isolatedVerts) +
+    row(t(lang, 'issueSmall'), a.before.smallComponents, a.after.smallComponents) +
+    (a.before.uvSeams === null ? '' : row(t(lang, 'issueUvSeam'), a.before.uvSeams, a.after.uvSeams)) +
+    `<tr><td>${t(lang, 'issueComponents')}</td><td>${fmt(a.before.components)}</td><td>${fmt(a.after.components)}</td></tr>` +
+    `<tr><td>${t(lang, 'issueVertsTris')}</td><td>${fmt(a.before.verts)} / ${fmt(a.before.tris)}</td><td>${fmt(a.after.verts)} / ${fmt(a.after.tris)}</td></tr>` +
     `</table>` +
-    `<p class="muted">Boundary edges đếm theo topology (đã gộp đỉnh trùng vị trí). Analyzer đếm "open edges" theo chỉ số đỉnh nên số đó khác số này là bình thường — ví dụ nv2: Analyzer 23,072 vs Cleaner boundary 0. Đỉnh trùng vị trí là thông tin (seam), không phải lỗi cần sửa.</p>`;
+    `<p class="muted">${t(lang, 'cleanBoundaryNote')}</p>`;
 }
 
 function renderResults() {
@@ -229,24 +233,22 @@ function renderResults() {
   const safe = currentSafeFixes(before);
   if (!after) {
     const status = analyzeOnly
-      ? `<p class="warn">Analyze only (UNSUPPORTED) — file có skin: chỉ đo, không sửa. No cleanup needed.</p>`
+      ? `<p class="warn">${t(lang, 'cleanAnalyzeOnly')}</p>`
       : safe === 0
-        ? `<p class="muted">No cleanup needed — 0 sửa an toàn (đỉnh trùng vị trí là thông tin, boundary edges không tự sửa).</p>`
-        : `<p class="muted">Hãy nhập một GLB để xem những gì có thể sửa an toàn.</p>`;
+        ? `<p class="muted">${t(lang, 'cleanNoCleanup')}</p>`
+        : `<p class="muted">${t(lang, 'cleanResultsEmpty')}</p>`;
     $('clean-results').innerHTML = status +
-      issueRows({ before, after: before }).replaceAll('Sau', 'Sau (chưa làm sạch)') +
-      `<p class="muted">Sửa an toàn: <b>${fmt(safe)}</b> (mặt suy biến/diện tích 0 + đỉnh cô lập` +
-      ($('opt-small').checked ? ' + mảnh nhỏ' : '') + `).</p>`;
+      issueRows({ before, after: before }, t(lang, 'issueAfterNotCleaned')) +
+      `<p class="muted">${t(lang, 'cleanSafeFixes', { n: fmt(safe), small: $('opt-small').checked ? t(lang, 'cleanSafeFixesSmall') : '' })}</p>`;
     return;
   }
   const skipped = records.filter((r) => r.skippedReason).map((r) => r.name).join(', ');
+  const skippedReason = records.find((r) => r.skippedReason)?.skippedReason;
   $('clean-results').innerHTML = issueRows({ before, after }) +
-    `<p class="muted">Đã gỡ ` +
-    `${fmt(before.degenerateFaces + before.zeroAreaFaces - after.degenerateFaces - after.zeroAreaFaces)} mặt suy biến/diện tích 0, ` +
-    `${fmt(before.isolatedVerts - after.isolatedVerts)} đỉnh cô lập. ` +
-    `Đỉnh trùng vị trí được giữ nguyên (thông tin seam, không hàn).</p>` +
-    (skipped ? `<p class="warn">Không đụng tới: ${skipped} — ${records.find((r) => r.skippedReason)?.skippedReason || ''}</p>` : '') +
-    `<p class="muted">Vật liệu, texture và hoạt ảnh được giữ nguyên. Có thể Undo.</p>`;
+    `<p class="muted">${t(lang, 'cleanRemovedSummary', { degen: fmt(before.degenerateFaces + before.zeroAreaFaces - after.degenerateFaces - after.zeroAreaFaces), iso: fmt(before.isolatedVerts - after.isolatedVerts) })} ` +
+    `${t(lang, 'cleanDupKept')}</p>` +
+    (skipped ? `<p class="warn">${t(lang, 'cleanSkipped', { names: skipped, reason: skippedReason ? t(lang, skippedReason === 'skinned' ? 'cleanSkippedSkinned' : 'cleanSkippedMulti') : '' })}</p>` : '') +
+    `<p class="muted">${t(lang, 'cleanMaterialsKept')}</p>`;
 }
 
 function renderPlan() {
@@ -257,15 +259,15 @@ function renderPlan() {
   const safe = currentSafeFixes(before);
   $('clean-plan').innerHTML =
     (analyzeOnly
-      ? `<p class="warn">Analyze only (UNSUPPORTED) — file có skin: chỉ đo, không sửa. Sửa an toàn: 0.</p>`
-      : `<p class="muted">Sửa an toàn: <b>${fmt(safe)}</b> — đỉnh trùng vị trí là thông tin (không tính), boundary edges không tự sửa.</p>`) +
-    rows.map((r) =>
-    `<div class="plan-row"><span>${r.label}${r.count === null ? '' : ` — <b>${fmt(r.count)}</b>`}</span>` +
-    `<span class="${r.fixable ? '' : 'fix-no'}">${r.fixable ? 'Tự sửa' : 'Xem tay'}</span></div>` +
-    `<div class="plan-row" style="border:0;padding-top:0"><span class="muted">${r.action}</span></div>`).join('') +
-    `<p class="muted" style="margin-top:8px">Engine retopology đã chọn: ${engine}. ` +
-    `Đây chỉ là lựa chọn trong giao diện — trình duyệt không chạy QuadriFlow / OpenVDB thật, ` +
-    `nên không có file retopology nào được tạo ở đây.</p>`;
+      ? `<p class="warn">${t(lang, 'cleanPlanAnalyzeOnly')}</p>`
+      : `<p class="muted">${t(lang, 'cleanPlanSafe', { n: fmt(safe) })}</p>`) +
+    rows.map((r) => {
+      const tr = translateCleanPlanRow(r, lang);
+      return `<div class="plan-row"><span>${tr.label}${r.count === null ? '' : ` — <b>${fmt(r.count)}</b>`}</span>` +
+      `<span class="${r.fixable ? '' : 'fix-no'}">${r.fixable ? t(lang, 'cleanFixable') : t(lang, 'cleanManual')}</span></div>` +
+      `<div class="plan-row" style="border:0;padding-top:0"><span class="muted">${tr.action}</span></div>`;
+    }).join('') +
+    `<p class="muted" style="margin-top:8px">${t(lang, 'cleanEnginePlan', { engine })}</p>`;
 }
 
 function setStep(n, state) {
@@ -354,8 +356,8 @@ function applyGeomView() {
 
 // --- import / clean / export ---------------------------------------------------
 async function onImport(file) {
-  if (!/\.glb$/i.test(file.name)) { toast('Mesh Cleaner chỉ nhận file .glb'); return; }
-  if (file.size > MAX_BYTES) { toast('File vượt quá 100 MB'); return; }
+  if (!/\.glb$/i.test(file.name)) { toast(t(lang, 'cleanOnlyGlb')); return; }
+  if (file.size > MAX_BYTES) { toast(t(lang, 'cleanTooBig')); return; }
   try {
     const { object, stats, animations: anims } = await loadCharacterFile(file);
     model = object;
@@ -371,8 +373,8 @@ async function onImport(file) {
       records.push({
         mesh: o, name: o.name || '(mesh)', skinned, multiGroup,
         originalGeo: o.geometry.clone(), cleanedGeo: null, before, after: null,
-        skippedReason: skinned ? 'skinned mesh — chỉ đo, không sửa để giữ skin/hoạt ảnh'
-          : multiGroup ? 'đa vật liệu (nhiều group) — chỉ đo, giữ nguyên group vật liệu' : null,
+        // skippedReason is a code ('skinned' | 'multi'), translated at render time.
+        skippedReason: skinned ? 'skinned' : multiGroup ? 'multi' : null,
       });
     });
     cleanedApplied = false;
@@ -400,10 +402,10 @@ async function onImport(file) {
     $('tb-cleaned').classList.remove('on');
     setStep(1, 'done'); setStep(2, 'active'); setStep(3, ''); setStep(4, '');
     toast(isAnalyzeOnly()
-      ? `Đã nhập ${file.name} — file có skin: Analyze only (UNSUPPORTED), chỉ đo, không sửa. No cleanup needed.`
-      : `Đã nhập ${file.name} — ${fmt(stats.tris)} tris, ${records.length} mesh. Xem kết quả đo ở cột phải.`);
+      ? t(lang, 'cleanImportedSkinned', { name: file.name })
+      : t(lang, 'cleanImported', { name: file.name, tris: fmt(stats.tris), n: records.length }));
   } catch (err) {
-    toast(`Không mở được file: ${err.message}`);
+    toast(t(lang, 'openFailed', { msg: err.message }));
   }
 }
 
@@ -412,9 +414,9 @@ function applyClean() {
   // Round 3 gates (defense in depth — the button is already disabled):
   // analyze-only files are never cleaned, and there is nothing to apply
   // when safe fixes = 0.
-  if (isAnalyzeOnly()) { toast('Analyze only (UNSUPPORTED) — file có skin, chỉ đo, không sửa.'); return; }
+  if (isAnalyzeOnly()) { toast(t(lang, 'cleanAnalyzeOnlyToast')); return; }
   const safe = currentSafeFixes(aggregate(records, 'before'));
-  if (safe === 0) { toast('No cleanup needed — 0 sửa an toàn, không có gì để áp dụng.'); return; }
+  if (safe === 0) { toast(t(lang, 'cleanNothingToApply')); return; }
   const doNormals = $('opt-normals').checked;
   const doIsolated = $('opt-isolated').checked;
   const doSmall = $('opt-small').checked;
@@ -449,10 +451,11 @@ function applyClean() {
   rebuildMarkers();
   applyGeomView();
   setStep(2, 'done'); setStep(3, 'done'); setStep(4, 'active');
-  toast(`Đã làm sạch: gỡ ${fmt(degen)} mặt suy biến, ${fmt(isoRemoved)} đỉnh cô lập` +
-    (doSmall ? `, ${fmt(smallFaces)} mặt thuộc ${fmt(smallComps)} mảnh nhỏ` : '') +
-    `. Đỉnh trùng vị trí được giữ nguyên (thông tin seam).` +
-    (skipped ? ` — ${skipped} mesh skinned/đa vật liệu không đụng tới.` : ''));
+  toast(t(lang, 'cleanAppliedToast', {
+    degen: fmt(degen), iso: fmt(isoRemoved),
+    small: doSmall ? t(lang, 'cleanAppliedSmall', { faces: fmt(smallFaces), comps: fmt(smallComps) }) : '',
+    skipped: skipped ? t(lang, 'cleanAppliedSkipped', { n: skipped }) : '',
+  }));
 }
 
 function undoClean() {
@@ -473,12 +476,12 @@ function undoClean() {
   rebuildMarkers();
   applyGeomView();
   setStep(3, ''); setStep(4, '');
-  toast('Đã hoàn tác — đang xem bản gốc.');
+  toast(t(lang, 'cleanUndone'));
 }
 
 function setView(v) {
   if (!model) return;
-  if (v === 'cleaned' && !cleanedApplied) { toast('Hãy bấm “Áp dụng làm sạch” trước.'); return; }
+  if (v === 'cleaned' && !cleanedApplied) { toast(t(lang, 'cleanApplyFirst')); return; }
   view = v;
   for (const r of records) r.mesh.geometry = v === 'cleaned' && r.cleanedGeo ? r.cleanedGeo : r.originalGeo;
   $('tb-original').classList.toggle('on', v === 'original');
@@ -489,7 +492,7 @@ function setView(v) {
 
 async function exportCleaned() {
   if (!model) return;
-  if (!cleanedApplied) { toast('Hãy bấm “Áp dụng làm sạch” trước — file hiện tại chưa được làm sạch.'); return; }
+  if (!cleanedApplied) { toast(t(lang, 'cleanApplyFirstExport')); return; }
   try {
     const out = await new GLTFExporter().parseAsync(model, { binary: true });
     const blob = new Blob([out], { type: 'model/gltf-binary' });
@@ -499,9 +502,9 @@ async function exportCleaned() {
     a.click();
     setTimeout(() => URL.revokeObjectURL(a.href), 5000);
     setStep(4, 'done');
-    toast('Đã xuất GLB đã làm sạch. Nguồn không bị ghi đè.');
+    toast(t(lang, 'cleanExported'));
   } catch (err) {
-    toast(`Không xuất được: ${err.message}`);
+    toast(t(lang, 'cleanExportFailed', { msg: err.message }));
   }
 }
 
@@ -514,13 +517,12 @@ function reviewComponents() {
     const { sizes, count } = componentOfFace(pos, idx);
     const small = sizes.filter((s) => s < 4).length;
     const top = sizes.slice(0, 5).map(fmt).join(', ');
-    return `<div class="plan-row"><span><b>${r.name}</b> — ${fmt(count)} shell, lớn nhất ${fmt(sizes[0] || 0)} tris, ${fmt(small)} mảnh nhỏ</span></div>` +
-      `<div class="plan-row" style="border:0;padding-top:0"><span class="muted">Top shell: ${top}${r.skippedReason ? ` · ${r.skippedReason}` : ''}</span></div>`;
+    return `<div class="plan-row"><span>${t(lang, 'cleanReviewRow', { name: `<b>${r.name}</b>`, count: fmt(count), top: fmt(sizes[0] || 0), small: fmt(small) })}</span></div>` +
+      `<div class="plan-row" style="border:0;padding-top:0"><span class="muted">${t(lang, 'cleanReviewTop', { list: top, skipped: r.skippedReason ? ` · ${t(lang, r.skippedReason === 'skinned' ? 'cleanSkippedSkinned' : 'cleanSkippedMulti')}` : '' })}</span></div>`;
   }).join('');
   $('review-result').innerHTML = lines +
-    `<p class="muted">Mỗi shell được xử lý riêng; shell bị loại giữ nguyên, vấn đề có sẵn của chúng không được sửa. ` +
-    `Ứng viên retopology tốt nhất theo số đo: QuadriFlow — cần con người xem xét trước khi chấp nhận.</p>`;
-  toast('Đã xem xét các thành phần — kết quả ở cột phải.');
+    `<p class="muted">${t(lang, 'cleanReviewNote')}</p>`;
+  toast(t(lang, 'cleanReviewed'));
 }
 
 // --- init ----------------------------------------------------------------------
@@ -533,7 +535,14 @@ function init() {
   $('file-input').addEventListener('change', (e) => { const f = e.target.files[0]; if (f) onImport(f); e.target.value = ''; });
   $('btn-what').onclick = () => $('what-box').classList.toggle('open');
   $('btn-help').onclick = () => $('what-box').classList.toggle('open');
-  $('btn-lang').onclick = () => toast('Bản clone demo — giao diện tiếng Việt.');
+  $('btn-lang').onclick = () => {
+    lang = setLang(lang === 'vi' ? 'en' : 'vi');
+    applyI18n(lang);
+    $('btn-lang').textContent = lang === 'vi' ? 'VI / EN' : 'EN / VI';
+    if (lastStats) renderAssetInfo(lastStats);
+    if (records.length) { renderResults(); renderPlan(); }
+  };
+  $('btn-signin').onclick = () => alert(t(lang, 'signinDemo'));
   $('btn-clean').onclick = applyClean;
   $('btn-undo').onclick = undoClean;
   $('btn-review').onclick = reviewComponents;
@@ -541,8 +550,7 @@ function init() {
   $('btn-export-retopo').onclick = () => {
     const engine = $('sel-engine').selectedOptions[0]?.textContent || '';
     renderPlan();
-    toast(`Retopology chưa chạy được trong trình duyệt: “${engine}” chỉ ghi vào kế hoạch. ` +
-      `Xuất GLB retopology cần chạy engine thật (QuadriFlow / OpenVDB) ngoài trình duyệt.`);
+    toast(t(lang, 'cleanRetopoToast', { engine }));
   };
   $('sel-engine').addEventListener('change', renderPlan);
   // "Xóa mảnh nhỏ" changes the safe-fix count, so the Apply gate and the
@@ -556,5 +564,7 @@ function init() {
   $('sel-display').addEventListener('change', (e) => viewer.setDisplayMode(e.target.value));
   $('sel-geomview').addEventListener('change', applyGeomView);
   for (const id of ['mk-open', 'mk-nonman', 'mk-prob']) $(id).addEventListener('change', applyMarkerVisibility);
+  applyI18n(lang);
+  $('btn-lang').textContent = lang === 'vi' ? 'VI / EN' : 'EN / VI';
 }
 document.addEventListener('DOMContentLoaded', init);

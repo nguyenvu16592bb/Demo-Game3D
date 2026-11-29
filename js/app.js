@@ -5,7 +5,8 @@ import { ROLES, autoMap, applyManualFix } from './mapping.js';
 import { PACKS, getPack, getClip, searchClips, generateProceduralClip, clipSeamError } from './packs.js';
 import { generateRetarget, applySelected, exportableClips } from './retarget.js';
 import { scoreTestRig } from './testrig.js';
-import { t } from './i18n.js';
+import { measureTestRig } from './testrig-measure.js';
+import { t, applyI18n } from './i18n.js';
 import { Viewer } from './viewer.js';
 import { loadCharacterFile } from './import.js';
 import { exportCharacterGLB, buildManifest, downloadJson, downloadBlob } from './export.js';
@@ -40,18 +41,23 @@ function renderSteps() {
     wrap.appendChild(d);
   }
   const next = nextStepLabel(state);
-  let nextName = { character: 'Select a character or an animation', rig: 'Check the rig', animation: 'Select an animation', retarget: 'Generate Retarget', export: 'Export' }[next];
+  // EN map kept verbatim (test-animation-recheck pins the literals);
+  // VI comes from the dictionary.
+  const NEXT_EN = { character: 'Select a character or an animation', rig: 'Check the rig', animation: 'Select an animation', retarget: 'Generate Retarget', export: 'Export' };
+  const NEXT_KEY = { character: 'nextCharacter', rig: 'nextRig', animation: 'nextAnimation', retarget: 'nextRetarget', export: 'nextExport' };
+  let nextName = lang() === 'vi' ? t(lang(), NEXT_KEY[next]) : NEXT_EN[next];
   if (next === 'retarget' && state.retargetResults.length > 0 && state.appliedClipIds.size === 0) {
     nextName = 'Apply Selected';
+    if (lang() === 'vi') nextName = t(lang(), 'applySelected');
   }
   $('next-label').textContent = `${t(lang(), 'next')}: ${nextName}`;
   // Workflow dialog (Đang xử lý): keep its 5 step rows in sync.
   for (const s of STEPS) {
     const st = state.stepStates[s.id];
-    const label = st === 'done' ? 'Done' : 'Pending';
+    const label = st === 'done' ? t(lang(), 'done') : t(lang(), 'pending');
     const btn = document.querySelector(`.wf-step[data-step="${s.id}"]`);
     if (btn) {
-      btn.textContent = `${s.n}. ${s.en} : ${label}`;
+      btn.textContent = `${s.n}. ${lang() === 'vi' ? s.vi : s.en} : ${label}`;
       btn.disabled = !(s.id === 'character' || st === 'done');
     }
     const statusEl = document.querySelector(`.wf-status[data-status="${s.id}"]`);
@@ -68,7 +74,7 @@ function renderSteps() {
 function renderStatus() {
   const el = $('char-status');
   if (!state.character) { el.textContent = t(lang(), 'notLoaded'); el.className = 'status bad'; return; }
-  el.textContent = `${state.character.name} · ${state.character.jointCount} joints · ${state.character.skinnedMeshes} skinned mesh`;
+  el.textContent = t(lang(), 'animCharLoaded', { name: state.character.name, joints: state.character.jointCount, skinned: state.character.skinnedMeshes });
   el.className = 'status ok';
 }
 
@@ -101,7 +107,7 @@ function renderClips() {
     card.className = 'clip' + (sel ? ' selected' : '');
     card.innerHTML = `
       <label><input type="checkbox" ${sel ? 'checked' : ''} data-clip="${c.id}"> ${c.name}</label>
-      <span class="dur">${c.duration.toFixed(2)}s · ${c.kind} · procedural</span>
+      <span class="dur">${c.duration.toFixed(2)}s · ${c.kind} · ${t(lang(), 'clipProcedural')}</span>
       <span class="res">${res ? res.status : t(lang(), 'notRun')}</span>
       <button data-play="${c.id}">▶</button>`;
     card.querySelector('input').onchange = (e) => {
@@ -137,7 +143,7 @@ function previewClip(packId, clipId) {
   if (characterObj && state.mapping) {
     viewer.play(pc, boneMapForPlayback(), { loop: $('opt-loop').checked, speed: parseFloat($('speed-select').value) });
   } else {
-    toast('Preview needs a loaded character with a mapping — select a procedural preview below.');
+    toast(t(lang(), 'previewNeedsMapping'));
   }
   renderSteps();
   renderClips();
@@ -148,15 +154,15 @@ function renderInspector() {
   // Details
   const d = $('panel-details');
   if (!state.character) {
-    d.innerHTML = `<h3>TỔNG QUAN / OVERVIEW</h3><p>Hãy nhập một nhân vật để xem chi tiết của nó.</p><p class="muted">Import a character to see its current rig and animation readiness.</p>`;
+    d.innerHTML = `<h3>${t(lang(), 'inspectorOverview')}</h3><p>${t(lang(), 'inspectorEmpty')}</p><p class="muted">${t(lang(), 'inspectorLocalNote')}</p>`;
   } else {
     const c = state.character;
-    d.innerHTML = `<h3>TỔNG QUAN / OVERVIEW</h3>
+    d.innerHTML = `<h3>${t(lang(), 'inspectorOverview')}</h3>
       <p><b>${c.name}</b> — ${(c.size / 1024).toFixed(0)} KB</p>
       <p>Meshes: ${c.meshes} · Skinned meshes: ${c.skinnedMeshes} · Tris: ${c.tris.toLocaleString()} · Verts: ${c.verts.toLocaleString()}</p>
       <p>Height: ${c.height.toFixed(2)} m · Feet min Y: ${c.feetMinY.toFixed(3)} m · Joints: ${c.jointCount}</p>
-      <p>Rig status: <b>${state.rigStatus}</b>${state.rigProfile ? ` · profile ${state.rigProfile}` : ''}</p>
-      <p class="muted">Mọi thứ chạy cục bộ trong trình duyệt. Không có tệp nào được tải lên.</p>`;
+      <p>${t(lang(), 'inspectorRigStatus', { status: `<b>${state.rigStatus}</b>${state.rigProfile ? ` · profile ${state.rigProfile}` : ''}` })}</p>
+      <p class="muted">${t(lang(), 'inspectorLocalNote')}</p>`;
   }
   // Rig (dynamic area only — search/profile/buttons stay static in the HTML)
   const r = $('rig-dynamic');
@@ -164,42 +170,45 @@ function renderInspector() {
   const q = ($('bone-search').value || '').toLowerCase();
   const shown = bones.filter((b) => !q || b.toLowerCase().includes(q)).slice(0, 200);
   r.innerHTML = `
-    <h3>Bộ xương mục tiêu · ${bones.length} khớp / Target skeleton · ${bones.length} joints</h3>
+    <h3>${t(lang(), 'rigTargetHeading', { n: bones.length })}</h3>
     ${state.generatedRig ? `<p>Generated rig: <b>${state.generatedRig.label}</b> — ${state.generatedRig.jointCount} joints (height-ratio placement, nearest-bone skin).</p>` : ''}
     ${bones.length === 0 ? `<p>${t(lang(), 'noSkeleton')}</p>` : `<ul class="bones">${shown.map((b) => `<li>${b}</li>`).join('')}</ul>`}
-    <h4>Mapping — ${state.mapping ? state.mapping.summary : 'chưa có / none yet'}</h4>
+    <h4>Mapping — ${state.mapping ? state.mapping.summary : t(lang(), 'mappingNone')}</h4>
     <div id="mapping-list"></div>
     <div id="mapping-warnings"></div>`;
   renderMapping();
   // Validation
   const v = $('panel-validation');
   if (!state.testRig) {
-    v.innerHTML = `<h3>Rig Quality — NOT TESTED</h3><p>No generated rig candidate. Generate a rig candidate to start validation.</p>
-      <p>0 issues — 0 Critical · 0 High · 0 Medium · 0 Low</p>
-      <p class="muted">Show Technical Diagnostics — Retarget validation: Not run</p>`;
+    v.innerHTML = `<h3>${t(lang(), 'validationNotTestedTitle')}</h3><p>${t(lang(), 'validationNotTestedBody')}</p>
+      <p>${t(lang(), 'validationIssuesLine', { n: 0, c: 0, h: 0, m: 0, l: 0 })}</p>
+      <p class="muted">${t(lang(), 'validationTechNote')}</p>`;
   } else {
     const tr = state.testRig;
-    v.innerHTML = `<h3>Rig Quality — ${tr.score}/100 — ${tr.passed ? 'PASS' : 'FAIL'}</h3>
-      <p>${tr.issueCount} issues — ${tr.severity.Critical} Critical · ${tr.severity.High} High · ${tr.severity.Medium} Medium · ${tr.severity.Low} Low</p>
+    v.innerHTML = `<h3>${t(lang(), 'validationHeading', { score: tr.score, result: tr.passed ? 'PASS' : 'FAIL' })}</h3>
+      <p>${t(lang(), 'validationIssuesLine', { n: tr.issueCount, c: tr.severity.Critical, h: tr.severity.High, m: tr.severity.Medium, l: tr.severity.Low })}</p>
       <ul>${tr.tests.map((x) => `<li>${x.passed ? '✓' : '✗'} ${x.label}: ${x.points}/${x.max}${x.passed ? '' : ` — ${x.fix}`}</li>`).join('')}</ul>
+      ${state.poseChecks ? `<p>${t(lang(), 'poseCheck', { p: state.poseChecks.passed, t: state.poseChecks.total })}</p>
+      <ul>${state.poseChecks.results.filter((r) => !r.passed).map((r) => `<li>✗ ${r.label}: p95=${r.p95 == null ? '—' : r.p95.toFixed(2)} max=${r.max == null ? '—' : r.max.toFixed(2)}${r.reason ? ` — ${r.reason}` : ''}</li>`).join('') || `<li>${t(lang(), 'poseAllPass')}</li>`}</ul>` : ''}
+      ${state.testRigUnmeasured && state.testRigUnmeasured.length ? `<p class="muted">${t(lang(), 'testRigUnmeasured', { list: state.testRigUnmeasured.join('; ') })}</p>` : `<p class="muted">${t(lang(), 'testRigMeasuredAll', { skinNote: state.testRigSkinSource === 'nearest-bone' ? t(lang(), 'skinNearestBone') : '' })}</p>`}
       ${state.rigAccepted
-        ? `<p>Đã chấp nhận bộ xương dù Test Rig ${tr.score}/100 &lt; 70 ("Vẫn chấp nhận") — Generate Retarget sẽ ra REVIEW, cần xem lại trước khi Apply.</p>`
-        : (!tr.passed ? `<p>Cần bấm "Vẫn chấp nhận bộ xương" (tab Rig) trước khi Generate Retarget.</p>` : '')}
-      <p class="muted">Test Rig scoring is self-defined (see docs/PHASES.md), not the official 3DLabTools score.</p>`;
+        ? `<p>${t(lang(), 'rigAcceptedNote', { score: tr.score })}</p>`
+        : (!tr.passed ? `<p>${t(lang(), 'rigAcceptNeeded')}</p>` : '')}
+      <p class="muted">${t(lang(), 'validationScoreNote')}</p>`;
   }
 }
 
 function renderMapping() {
   const host = $('mapping-list');
   if (!host) return;
-  if (!state.mapping) { host.innerHTML = '<p class="muted">Import a character first — mapping runs on its bones.</p>'; return; }
+  if (!state.mapping) { host.innerHTML = `<p class="muted">${t(lang(), 'mappingEmpty')}</p>`; return; }
   host.innerHTML = ROLES.map((role) => {
     const bone = state.mapping.map[role.id];
     const warn = state.mapping.warnings.find((w) => w.role === role.id);
     return `<div class="map-row ${bone ? '' : 'missing'}">
       <span>${role.label}</span>
       <select data-role="${role.id}">
-        <option value="">— ${warn ? warn.text : 'missing'} —</option>
+        <option value="">— ${warn ? warn.text : t(lang(), 'mappingMissing')} —</option>
         ${(state.character ? state.character.bones : []).map((b) => `<option ${b === bone ? 'selected' : ''} value="${b}">${b}</option>`).join('')}
       </select></div>`;
   }).join('');
@@ -217,7 +226,7 @@ function renderMapping() {
 
 function renderRetarget() {
   const host = $('retarget-results');
-  if (!state.retargetResults.length) { host.innerHTML = '<p class="muted">No retarget generated yet.</p>'; return; }
+  if (!state.retargetResults.length) { host.innerHTML = `<p class="muted">${t(lang(), 'retargetNoResults')}</p>`; return; }
   host.innerHTML = state.retargetResults.map((r) => {
     const applied = state.appliedClipIds.has(r.clipId);
     return `<div class="ret ${r.status}"><b>${r.clipId}</b> — ${r.status}${applied ? ' · Applied ✓' : ''}
@@ -230,7 +239,7 @@ function renderRetarget() {
 async function onImportFile(file) {
   try {
     const { object, stats } = await loadCharacterFile(file);
-    if (state.character) toast('Importing a new character resets dependent results — keep your completed export first.');
+    if (state.character) toast(t(lang(), 'importResets'));
     resetForNewCharacter(state);
     characterObj = object;
     state.character = stats;
@@ -254,13 +263,13 @@ async function onImportFile(file) {
     state.mappingComplete = state.mapping.ready;
     renderAll();
   } catch (e) {
-    toast('Import failed: ' + e.message);
+    toast(t(lang(), 'importFailed', { msg: e.message }));
   }
 }
 
 // Phase 2 — Generate rig candidate
 function onGenerateRig() {
-  if (!state.character) { toast('Import a character first.'); return; }
+  if (!state.character) { toast(t(lang(), 'importFirst')); return; }
   const profileId = $('rig-profile-select').value;
   const rig = generateRig(profileId, state.character.height);
   state.generatedRig = rig;
@@ -276,7 +285,9 @@ function onGenerateRig() {
   if (!neck.usable) {
     state.rigUsable = false;
     state.rigStatus = 'NOT_USABLE';
-    toast(neck.error + ' ' + (neck.fix || ''));
+    // neck.error is English data (js/rig.js); neck.fix is VI data — in EN
+    // mode the dictionary translation is used instead.
+    toast(neck.error + ' ' + (lang() === 'en' ? t(lang(), 'neckFixHint') : (neck.fix || '')));
   } else {
     state.rigUsable = true;
     state.rigStatus = 'RIGGED_NEEDS_MAPPING';
@@ -284,36 +295,107 @@ function onGenerateRig() {
     state.character = { ...state.character, bones: rig.joints.map((j) => j.name), jointCount: rig.jointCount, skinnedMeshes: 1 };
     state.mapping = autoMap(state.character.bones);
     state.mappingComplete = state.mapping.ready;
-    toast(`Generated ${rig.label}: ${rig.jointCount} joints, skin maxDev ${skin.maxDev.toFixed(4)}, unweighted ${skin.unweighted}.`);
+    toast(t(lang(), 'generatedRigToast', { label: rig.label, n: rig.jointCount, dev: skin.maxDev.toFixed(4), u: skin.unweighted }));
   }
   renderAll();
 }
 
-// Phase 6 — Test Rig (browser estimate; the Node harness does the full LBS test)
-function onTestRig() {
-  if (!state.character) { toast('Import a character first.'); return; }
+// Phase 6 — Test Rig (round 4: REAL measurement, no constants).
+// Assembles the same plain data the Node harness feeds js/testrig-measure.js
+// (full world positions + triangle indices + skinIndex/skinWeight from the
+// SkinnedMesh, bone world positions from the skeleton) and scores it with
+// the shared module — the number on the phone IS the harness number.
+// With a generated rig (no real skeleton in the THREE object) the joints
+// come from the rig (model space: feet y=0, centred x=0, same placement
+// the Node harness measures) and the skin is nearest-bone from the rig
+// segments. Anything truly unmeasurable comes back null in
+// m.unmeasured and the UI says so instead of faking a number.
+function collectTestRigInput() {
   const c = state.character;
-  const neck = state.neckCheck || checkNeckHeadGeometry(c.positions, c.height);
-  // Stretch estimate from sampled verts: fraction far (>0.25H) from any joint.
-  let far = 0, total = 0;
-  const joints = (state.generatedRig ? state.generatedRig.joints : []).map((j) => j.position);
-  if (joints.length) {
-    for (const p of c.positions) {
-      total++;
-      let dmin = Infinity;
-      for (const j of joints) dmin = Math.min(dmin, Math.hypot(p[0]-j[0], p[1]-j[1], p[2]-j[2]));
-      if (dmin > 0.25 * c.height) far++;
-    }
+  const positions = [];
+  const indices = [];
+  const skinJoints = [];
+  const skinWeights = [];
+  let hasSkin = false;
+  let vertBase = 0;
+  let skelNames = [];
+  const skelPositions = {};
+  if (characterObj) {
+    characterObj.updateMatrixWorld(true);
+    characterObj.traverse((o) => {
+      if ((o.isMesh || o.isSkinnedMesh) && o.geometry) {
+        const g = o.geometry;
+        const pos = g.attributes.position;
+        if (!pos) return;
+        const e = o.matrixWorld.elements;
+        for (let i = 0; i < pos.count; i++) {
+          const x = pos.getX(i), y = pos.getY(i), z = pos.getZ(i);
+          positions.push(
+            e[0]*x + e[4]*y + e[8]*z + e[12],
+            e[1]*x + e[5]*y + e[9]*z + e[13],
+            e[2]*x + e[6]*y + e[10]*z + e[14]);
+        }
+        if (g.index) {
+          for (let i = 0; i < g.index.count; i++) indices.push(vertBase + g.index.getX(i));
+        } else {
+          for (let i = 0; i < pos.count; i++) indices.push(vertBase + i);
+        }
+        const si = g.attributes.skinIndex, sw = g.attributes.skinWeight;
+        if (o.isSkinnedMesh && si && sw) {
+          hasSkin = true;
+          for (let i = 0; i < pos.count; i++) {
+            skinJoints.push(si.getX(i), si.getY(i), si.getZ(i), si.getW(i));
+            skinWeights.push(sw.getX(i), sw.getY(i), sw.getZ(i), sw.getW(i));
+          }
+        } else {
+          for (let i = 0; i < pos.count; i++) { skinJoints.push(0, 0, 0, 0); skinWeights.push(0, 0, 0, 0); }
+        }
+        vertBase += pos.count;
+        // First skeleton wins (a character has one).
+        if (o.isSkinnedMesh && o.skeleton && !skelNames.length) {
+          skelNames = o.skeleton.bones.map((b) => b.name);
+          for (const b of o.skeleton.bones) {
+            const me = b.matrixWorld.elements;
+            skelPositions[b.name] = [me[12], me[13], me[14]];
+          }
+        }
+      }
+    });
   }
-  const farFrac = total ? far / total : 0;
-  const m = {
-    weightMaxDev: c.skinnedMeshes ? 0 : null, unweightedFrac: c.skinnedMeshes ? 0 : 1,
-    jointsInsideFrac: neck.usable ? 0.95 : 0.4,
-    feetMinY: c.feetMinY, symmetryDiff: 0.02,
+  let jointNames = skelNames;
+  let jointPositions = skelPositions;
+  let segments = null;
+  let useRealSkin = hasSkin;
+  if (state.generatedRig) {
+    // The generated rig is the candidate under test: its joints + its
+    // nearest-bone skin, exactly like the Node harness on NeckFix.
+    const posByName = {};
+    state.generatedRig.joints.forEach((j) => { posByName[j.name] = j.position; });
+    segments = state.generatedRig.joints.filter((j) => j.parent && posByName[j.parent])
+      .map((j) => ({ a: posByName[j.parent], b: j.position, joint: j.name }));
+    jointNames = state.generatedRig.joints.map((j) => j.name);
+    jointPositions = posByName;
+    useRealSkin = false;
+  }
+  const neck = state.neckCheck || checkNeckHeadGeometry(c.positions, c.height);
+  return {
+    positions, indices: indices.length ? indices : null,
+    skinJoints: useRealSkin ? skinJoints : null,
+    skinWeights: useRealSkin ? skinWeights : null,
+    jointNames, jointPositions, segments,
+    height: c.height, feetMinY: c.feetMinY,
     neckVertsNear: neck.neck.max, headVertsNear: neck.head.max,
-    stretchP95: 1 + farFrac * 2, stretchMax: 1 + farFrac * 40,
+    mapping: state.mapping ? state.mapping.map : null,
   };
+}
+
+function onTestRig() {
+  if (!state.character) { toast(t(lang(), 'importFirst')); return; }
+  const m = measureTestRig(collectTestRigInput());
   state.testRig = scoreTestRig(m);
+  state.poseChecks = m.poseChecks;
+  state.testRigUnmeasured = m.unmeasured;
+  state.testRigSkinSource = m.skinSource;
   // A fresh Test Rig measurement supersedes any earlier accept.
   state.rigAccepted = false;
   renderAll();
@@ -333,7 +415,7 @@ function syncAcceptRigButton() {
 function onAcceptRig() {
   if (!state.testRig || state.testRig.passed || state.rigAccepted) return;
   state.rigAccepted = true;
-  toast(`Đã chấp nhận bộ xương dù Test Rig ${state.testRig.score}/100 < 70 ("Vẫn chấp nhận") — Generate Retarget sẽ ra REVIEW, cần xem lại trước khi Apply.`);
+  toast(t(lang(), 'rigAcceptedToast', { score: state.testRig.score }));
   renderAll();
 }
 
@@ -344,7 +426,7 @@ function onGenerateRetarget() {
   // H6: NO auto-accept. After a failing Test Rig (< 70) the user must press
   // "Vẫn chấp nhận bộ xương" first; Generate is blocked until then.
   if (state.testRig && !state.testRig.passed && !state.rigAccepted) {
-    toast(`Test Rig ${state.testRig.score}/100 < 70 — bấm "Vẫn chấp nhận bộ xương" trước khi Generate Retarget.`);
+    toast(t(lang(), 'testRigAcceptFirst', { score: state.testRig.score }));
     return;
   }
   state.retargetResults = generateRetarget(clips, {
@@ -355,7 +437,7 @@ function onGenerateRetarget() {
     rigAccepted: state.rigAccepted,
   });
   const failed = state.retargetResults.filter((r) => r.status === 'FAIL').length;
-  if (failed) toast(`${failed} animation${failed > 1 ? 's' : ''} failed validation and cannot be applied`);
+  if (failed) toast(t(lang(), 'retargetFailToast', { count: failed }));
   reviewConfirmed = false;
   renderRetarget(); renderSteps(); renderClips();
 }
@@ -375,17 +457,17 @@ function onApplySelected() {
 // Phase 7 — Export
 async function onExportGLB() {
   const ids = exportableClips(state.retargetResults, state.acceptedClipIds);
-  if (!ids.length || !characterObj) { toast('Nothing accepted to export yet.'); return; }
+  if (!ids.length || !characterObj) { toast(t(lang(), 'nothingToExport')); return; }
   const pcs = ids.map((id) => procClips.get(id) || generateProceduralClip(getClip(state.selectedPackId, id)));
   const roleMap = state.mapping ? state.mapping.map : {};
   const blob = await exportCharacterGLB(characterObj, pcs, roleMap);
   downloadBlob(blob, `${(state.character?.name || 'character').replace(/\.[^.]+$/, '')}-animated.glb`);
   const excluded = state.retargetResults.filter((r) => !ids.includes(r.clipId)).map((r) => `${r.clipId} (${r.status})`);
   state.exportManifest = buildManifest({ character: state.character, pack: getPack(state.selectedPackId), clipIds: ids, excluded });
-  toast(`Exported GLB with ${ids.length} clip(s). Excluded: ${excluded.join(', ') || 'none'}.`);
+  toast(t(lang(), 'exportedGlb', { n: ids.length, ex: excluded.join(', ') || t(lang(), 'none') }));
 }
 function onExportManifest() {
-  if (!state.exportManifest) { toast('Export the GLB first — the manifest is built with it.'); return; }
+  if (!state.exportManifest) { toast(t(lang(), 'exportManifestFirst')); return; }
   downloadJson(state.exportManifest, 'export-manifest.json');
 }
 
@@ -419,17 +501,18 @@ function init() {
   slugInput.addEventListener('input', syncResourceBtn);
   $('anim-resource-form').addEventListener('submit', (e) => {
     e.preventDefault();
-    if (!$('btn-open-resource').disabled) toast(`Mở nguồn hoạt ảnh: ${slugInput.value.trim()}`);
+    if (!$('btn-open-resource').disabled) toast(t(lang(), 'openResourceToast', { slug: slugInput.value.trim() }));
   });
   // Retarget GLB upload (own file input, not the character import input).
   $('btn-upload-retarget-glb').onclick = () => $('retarget-glb-input').click();
   $('btn-import-retarget-glb').onclick = () => $('retarget-glb-input').click();
   $('retarget-glb-input').addEventListener('change', (e) => {
     const f = e.target.files[0];
-    if (f) toast(`Đã chọn GLB hoạt ảnh đã retarget: ${f.name}`);
+    if (f) toast(t(lang(), 'retargetGlbChosen', { name: f.name }));
   });
   $('btn-what').onclick = () => $('what-box').classList.toggle('open');
-  $('btn-lang').onclick = () => { state.lang = state.lang === 'vi' ? 'en' : 'vi'; $('btn-lang').textContent = state.lang === 'vi' ? 'VI / EN' : 'EN / VI'; renderAll(); };
+  $('btn-lang').onclick = () => { state.lang = state.lang === 'vi' ? 'en' : 'vi'; $('btn-lang').textContent = state.lang === 'vi' ? 'VI / EN' : 'EN / VI'; applyI18n(state.lang); renderAll(); };
+  $('btn-signin').onclick = () => alert(t(lang(), 'signinDemo'));
   $('pack-search').oninput = renderPacks;
   $('clip-search').oninput = renderClips;
   $('btn-select-all').onclick = () => {
@@ -466,7 +549,7 @@ function init() {
   // Playback
   $('btn-play').onclick = () => {
     if (state.previewClipId) previewClip(state.selectedPackId, state.previewClipId);
-    else toast('Pick a clip card ▶ to preview first.');
+    else toast(t(lang(), 'pickClipFirst'));
   };
   $('btn-stop').onclick = () => viewer.stop();
   $('btn-replay').onclick = () => {
@@ -494,6 +577,7 @@ function init() {
   $('timeline').oninput = (e) => {
     if (viewer.playing) viewer.playing.time = (e.target.value / 100) * viewer.playing.clip.duration;
   };
+  applyI18n(state.lang);
   renderAll();
 }
 document.addEventListener('DOMContentLoaded', init);

@@ -70,6 +70,10 @@ export const SEVERITY_ORDER = ['Critical', 'High', 'Medium', 'Low'];
 //     on RAW indices — duplicated seam vertices inflate this (the Mesh
 //     Cleaner welds 23,072 -> 0), so it is DISPLAYED, not scored.
 //   - non-manifold edges: an edge used by > 2 triangles.
+//   - UV overflow (H4, vòng 4): a vertex whose u or v lies outside [0,1]
+//     (finite UVs only). On all 3 nv2 files the count is 0 — the overflow
+//     term exists so a model that DOES tile outside [0,1] loses UV points
+//     instead of silently scoring 100.
 export const TOPOLOGY = {
   componentsRecommendedMax: 200,
   componentsWarnMax: 2000,
@@ -111,9 +115,14 @@ export function measureTopology(positions, indices, uvs = null) {
   const vertToFace = new Map();
   const areas = [];
   let degenerateFaces = 0, zeroAreaFaces = 0;
-  let collapsedUvFaces = 0, uvFaces = 0, uvVerts = 0;
+  let collapsedUvFaces = 0, uvFaces = 0, uvVerts = 0, uvOverflowVerts = 0;
   if (uvs) {
-    for (let i = 0; i < n; i++) if (Number.isFinite(uvs[i * 2]) && Number.isFinite(uvs[i * 2 + 1])) uvVerts++;
+    for (let i = 0; i < n; i++) {
+      if (Number.isFinite(uvs[i * 2]) && Number.isFinite(uvs[i * 2 + 1])) {
+        uvVerts++;
+        if (uvs[i * 2] < 0 || uvs[i * 2] > 1 || uvs[i * 2 + 1] < 0 || uvs[i * 2 + 1] > 1) uvOverflowVerts++;
+      }
+    }
   }
   for (let t = 0; t < tris; t++) {
     const a = indices[t * 3], b = indices[t * 3 + 1], c = indices[t * 3 + 2];
@@ -171,6 +180,8 @@ export function measureTopology(positions, indices, uvs = null) {
     components: seenRoots.size,
     collapsedUvFaces, uvFaces,
     uvCoverage: n ? uvVerts / n : 0,
+    uvOverflowVerts, uvVertsChecked: uvVerts,
+    uvOverflowFrac: uvVerts ? uvOverflowVerts / uvVerts : 0,
     tinyFaces, medianFaceArea, meanFaceArea,
     openEdges, nonManifoldEdges,
     degenerateFaces, zeroAreaFaces,
@@ -248,6 +259,16 @@ export function normalizeMetrics(input = {}) {
   const flatPositions = [];
   for (const p of triples) flatPositions.push(p[0], p[1], p[2]);
   const topology = measureTopology(flatPositions, indices, uvs);
+  // Normals stats (H4): the caller counts them from the real normal
+  // attribute — missing = vertices in meshes with NO normal attribute,
+  // invalid = NaN or ~zero-length normal, checked = vertices WITH a normal
+  // attribute. Absent input means "not measured", NOT "all good".
+  const normalsIn = input.normals || {};
+  const normals = {
+    missing: Math.round(normalsIn.missing ?? 0),
+    invalid: Math.round(normalsIn.invalid ?? 0),
+    checked: Math.round(normalsIn.checked ?? 0),
+  };
   return {
     name: input.name || '(unnamed)',
     sizeBytes: input.sizeBytes ?? input.size ?? 0,
@@ -264,7 +285,7 @@ export function normalizeMetrics(input = {}) {
     jointCount: boneCount,
     animations: Array.isArray(input.animations) ? input.animations.length : (input.animations ?? 0),
     positions: triples, positionsCount: triples.length,
-    indices, uvs, topology,
+    indices, uvs, topology, normals,
     skin: input.skin ? {
       verts: input.skin.verts ?? 0,
       unweighted: input.skin.unweighted ?? 0,
@@ -453,6 +474,241 @@ export function scoreReadiness(m, profileId = 'web') {
   return { profile: p.id, label: p.label, score, verdict, checks, note: p.note };
 }
 
+// ---- per-category scores (H4, vòng 4) ----
+// CÔNG THỨC HẠNG MỤC (tự định nghĩa của bản clone — KHÔNG phải công thức
+// chính thức của 3DLabTools; site không công bố công thức, chỉ công bố ĐIỂM
+// theo hạng mục). Mỗi hạng mục 0–100, đo được từ file; `measuredFrom` ghi
+// rõ từng điểm số lấy từ đâu. scoreCategories(m, profileId): m là metrics
+// đã normalize (từ normalizeMetrics); profile chỉ ảnh hưởng các hạng mục
+// dùng ngân sách (Materials / Textures / Performance), các hạng mục còn lại
+// không phụ thuộc profile.
+//   Geometry — từ topology đo thật (measureTopology):
+//     xuất phát 100, trừ: components ≤200: 0 · 201–2000: 6 · >2000: 15;
+//     tiny faces: min(6, round(tinyFrac × 100 × 1.5)) với tinyFrac =
+//     tinyFaces/tris; open edges: min(4, round(openRatio × 10)) với
+//     openRatio = openEdges/(3×tris) — tỉ lệ cạnh hở, KHÔNG trừ theo số thô
+//     (23.072 cạnh hở đo trên chỉ số thô phần lớn là đỉnh trùng ở đường nối,
+//     trừ nặng sẽ phạt oan mọi nhân vật nhiều mảnh); non-manifold: 0 → 0,
+//     1–100 → 10, >100 → 20; degenerate + zero-area: min(10, round(n × 0.5)).
+//     Không có index buffer: điểm từ số đếm (tris/verts so ngân sách
+//     profile) + ghi rõ "chưa đo topology" — điểm thô, không giả vờ đo thật.
+//   Materials — số material so ngân sách profile: ≤ ngân sách → 100;
+//     vượt → round(100 × ngân sách / số material); 0 material → 0.
+//   Textures — min(dimScore, bytesScore, countScore): dimScore từ maxDim so
+//     ngân sách texMaxDim (không đọc được kích thước → 50); bytesScore từ
+//     tổng bytes so ngân sách texTotalBytes (không biết bytes → 100, không
+//     phạt cái chưa đo); countScore: ≤8 texture → 100, vượt →
+//     round(100 × 8 / số texture). 0 texture → 0.
+//   Performance — min(drawScore, memScore): drawScore từ meshes (≈ draw
+//     call, 1 mesh = 1 draw call) so ngân sách meshes; memScore từ bộ nhớ
+//     giải mã ƯỚC TÍNH (xem estimateDecodedBytes) so ngân sách fileBytes.
+//   Normals — badFrac = (missing + invalid) / (checked + missing); điểm =
+//     100 − min(100, round(badFrac × 200)). Không có dữ liệu normal nào
+//     được truyền vào → 50 trung tính + ghi rõ "chưa đo", KHÔNG mặc định 100.
+//   UV — xuất phát 100, trừ: collapsed UV faces > 0 →
+//     min(70, round(18 + 0.6 × collapsedUvFaces)); coverage:
+//     round((1 − uvCoverage) × 30); overflow: min(20, round(overflowFrac
+//     × 200)). Không có topology/UV → 50 trung tính + ghi rõ "chưa đo".
+//   Transforms — bbox không hợp lệ → 0; |feetMinY| ≤ 0.01 m → 0;
+//     0.01–0.1 m → −25; > 0.1 m → −50.
+//   Hierarchy — 40 điểm có ≥1 mesh + 30 điểm có ≥1 xương + 30 điểm có
+//     ≥15 xương (rig đầy đủ). Mesh-only → 40, rig đầy đủ → 100.
+//   Animation — có ≥1 clip → 100; không clip nhưng rig đầy đủ (≥15 xương +
+//     skinned mesh) → 100 (rig sẵn sàng nhận clip — khớp thật: file rigged
+//     0 clip vẫn Animation 100); 1–14 xương → 50; không rig, không clip → 0.
+// HIỆU CHUẨN 2026-11-29 trên nhanvat2_Rigged.glb (thật, Web):
+//   Geometry 90 / Materials 100 / Textures 100 / Performance 100 /
+//   Normals 100 / UV 75 / Transforms 100 / Hierarchy 100 / Animation 100.
+//   Clone (Web): Geometry 90 ✓ khớp · UV 74 (band mục tiêu 70–80, lệch −1
+//   so với thật) · 7 hạng mục còn lại 100 ✓ khớp. Quá trình hiệu chuẩn:
+//   UV ban đầu chỉ trừ theo tỉ lệ collapsed (13/50.000 = 0,026% → ~99)
+//   nên phải dùng thang theo SỐ ĐẾM (18 + 0.6×count, chặn 70) mới vào band
+//   70–80 — tool thật hiển nhiên cũng phạt nặng vài mặt UV suy biến, dù
+//   công thức chính xác của họ không công bố. Geometry: components −6 (tier
+//   201–2000), tiny −2, open −2 → 90 khớp; nếu components −8 thì ra 88
+//   (vẫn trong band 85–95 nhưng lệch −2). NeckFix kiểm chứng tính nhạy của
+//   UV: 2.029 collapsed → UV 30 (không bị chặn cùng mức với rigged).
+//   LỆCH CÒN LẠI: thật cho DCC Geometry 100 trên cùng file này, clone cho
+//   90 ở mọi profile (Geometry không phụ thuộc profile) — ghi nhận, chưa ép.
+export const CATEGORIES = [
+  { id: 'geometry', label: 'Geometry' },
+  { id: 'materials', label: 'Materials' },
+  { id: 'textures', label: 'Textures' },
+  { id: 'performance', label: 'Performance' },
+  { id: 'normals', label: 'Normals' },
+  { id: 'uv', label: 'UV' },
+  { id: 'transforms', label: 'Transforms' },
+  { id: 'hierarchy', label: 'Hierarchy' },
+  { id: 'animation', label: 'Animation' },
+];
+
+const clampScore = (v) => Math.max(0, Math.min(100, Math.round(v)));
+
+// Bộ nhớ giải mã ƯỚC TÍNH (bytes) — công thức ước tính của clone, KHÔNG phải
+// số đo chính xác của trình giải mã: mỗi đỉnh 12 B position (3×float32) +
+// 12 B normal (3×float32) + 8 B UV (2×float32) + 24 B skin nếu skinned
+// (4 joints × 2 B uint16 + 4 weights × 4 B float32); cộng chỉ số tam giác
+// tris×3 × (2 B nếu verts ≤ 65.535, 4 B nếu hơn). Kiểm chứng trên nv2:
+// rigged ước tính 2,30 MB vs thật 2,15 MB (+7%); file gốc 1,43 MB.
+export function estimateDecodedBytes(m) {
+  const perVert = 12 + 12 + 8 + (m.skinnedMeshes > 0 ? 24 : 0);
+  const idxSize = m.verts > 65535 ? 4 : 2;
+  return m.verts * perVert + m.tris * 3 * idxSize;
+}
+
+export function scoreCategories(m, profileId = 'web') {
+  const p = PROFILES[profileId] || PROFILES.web;
+  const noGeom = !m.meshes || m.tris <= 0;
+  const zero = (id, label, detail, measuredFrom) => ({ id, label, score: 0, detail, measuredFrom });
+  if (noGeom) {
+    return CATEGORIES.map(({ id, label }) => zero(id, label, 'Không có hình học — không đo được hạng mục.', 'none (no geometry)'));
+  }
+  const out = [];
+  // Geometry
+  {
+    const t = m.topology;
+    if (t) {
+      let s = 100;
+      s -= t.components <= 200 ? 0 : t.components <= 2000 ? 6 : 15;
+      s -= Math.min(6, Math.round((t.tinyFaces / Math.max(1, t.trisMeasured)) * 100 * 1.5));
+      s -= Math.min(4, Math.round((t.openEdges / Math.max(1, 3 * t.trisMeasured)) * 10));
+      s -= t.nonManifoldEdges === 0 ? 0 : t.nonManifoldEdges <= 100 ? 10 : 20;
+      s -= Math.min(10, Math.round((t.degenerateFaces + t.zeroAreaFaces) * 0.5));
+      out.push({ id: 'geometry', label: 'Geometry', score: clampScore(s),
+        detail: `${formatInt(t.components)} components · ${formatInt(t.tinyFaces)} tiny faces · ${formatInt(t.openEdges)} open edges · ${formatInt(t.nonManifoldEdges)} non-manifold · ${formatInt(t.degenerateFaces + t.zeroAreaFaces)} degenerate/zero-area`,
+        measuredFrom: 'topology (measureTopology: positions + indices + UVs)' });
+    } else {
+      const trisScore = m.tris <= p.tris ? 100 : Math.round(100 * p.tris / m.tris);
+      const vertsScore = m.verts <= p.verts ? 100 : Math.round(100 * p.verts / m.verts);
+      out.push({ id: 'geometry', label: 'Geometry', score: clampScore(Math.min(trisScore, vertsScore)),
+        detail: `${formatInt(m.tris)} tris / ngân sách ${formatInt(p.tris)} · ${formatInt(m.verts)} verts / ngân sách ${formatInt(p.verts)} — CHƯA đo topology (thiếu index buffer), điểm thô từ số đếm`,
+        measuredFrom: 'counts only (tris/verts vs profile budget) — topology not measured' });
+    }
+  }
+  // Materials
+  out.push({ id: 'materials', label: 'Materials',
+    score: m.materials <= 0 ? 0 : m.materials <= p.materials ? 100 : clampScore(100 * p.materials / m.materials),
+    detail: m.materials <= 0 ? 'Không có material nào được khai báo.' : `${m.materials} material / ngân sách ${p.materials} (${p.label})`,
+    measuredFrom: 'materials count vs profile budget' });
+  // Textures
+  {
+    let score, detail;
+    if (m.textureCount === 0) {
+      score = 0; detail = 'Không có texture.';
+    } else {
+      const dimScore = m.textureMaxDim == null ? 50 : m.textureMaxDim <= p.texMaxDim ? 100 : Math.round(100 * p.texMaxDim / m.textureMaxDim);
+      const bytesScore = m.textureBytes > 0
+        ? (m.textureBytes <= p.texTotalBytes ? 100 : Math.round(100 * p.texTotalBytes / m.textureBytes)) : 100;
+      const countScore = m.textureCount <= 8 ? 100 : Math.round(100 * 8 / m.textureCount);
+      score = Math.min(dimScore, bytesScore, countScore);
+      detail = `${m.textureCount} texture · lớn nhất ${m.textureMaxDim ?? '?'}px / ngân sách ${p.texMaxDim}px · ${m.textureBytes > 0 ? formatBytes(m.textureBytes) : 'bytes chưa đo được'} / ngân sách ${formatBytes(p.texTotalBytes)}`;
+    }
+    out.push({ id: 'textures', label: 'Textures', score: clampScore(score), detail,
+      measuredFrom: 'texture count + maxDim + bytes vs profile budget' });
+  }
+  // Performance
+  {
+    const decoded = estimateDecodedBytes(m);
+    const drawScore = m.meshes <= p.meshes ? 100 : Math.round(100 * p.meshes / m.meshes);
+    const memScore = decoded <= p.fileBytes ? 100 : Math.round(100 * p.fileBytes / decoded);
+    out.push({ id: 'performance', label: 'Performance', score: clampScore(Math.min(drawScore, memScore)),
+      detail: `${m.meshes} mesh (≈ ${m.meshes} draw call) / ngân sách ${p.meshes} · bộ nhớ giải mã ước tính ${formatBytes(decoded)} / ngân sách ${formatBytes(p.fileBytes)}`,
+      measuredFrom: 'meshes (= draw calls) + decoded-bytes estimate (see estimateDecodedBytes)' });
+  }
+  // Normals
+  {
+    const n = m.normals || { missing: 0, invalid: 0, checked: 0 };
+    const total = n.checked + n.missing;
+    let score, detail, measuredFrom;
+    if (total === 0) {
+      score = 50;
+      detail = 'Không có dữ liệu normal được truyền vào — chưa đo được (điểm 50 trung tính, không phải đo thật).';
+      measuredFrom = 'none (no normal data passed)';
+    } else {
+      const badFrac = (n.missing + n.invalid) / total;
+      score = clampScore(100 - Math.min(100, Math.round(badFrac * 200)));
+      detail = `${formatInt(n.missing)} đỉnh thiếu normal · ${formatInt(n.invalid)} normal không hợp lệ (NaN hoặc độ dài ≈ 0) / ${formatInt(total)} đỉnh đã kiểm tra`;
+      measuredFrom = 'geometry.attributes.normal (missing attribute = missing; NaN / ~zero-length = invalid)';
+    }
+    out.push({ id: 'normals', label: 'Normals', score, detail, measuredFrom });
+  }
+  // UV
+  {
+    const t = m.topology;
+    let score, detail, measuredFrom;
+    if (t) {
+      let s = 100;
+      if (t.collapsedUvFaces > 0) s -= Math.min(70, Math.round(18 + 0.6 * t.collapsedUvFaces));
+      s -= Math.round((1 - t.uvCoverage) * 30);
+      s -= Math.min(20, Math.round(t.uvOverflowFrac * 200));
+      score = clampScore(s);
+      detail = `${formatInt(t.collapsedUvFaces)} collapsed UV faces / ${formatInt(t.uvFaces)} mặt có UV · coverage ${(t.uvCoverage * 100).toFixed(1)}% đỉnh có UV · overflow ${formatInt(t.uvOverflowVerts)} đỉnh (${(t.uvOverflowFrac * 100).toFixed(2)}% ngoài [0,1])`;
+      measuredFrom = 'topology: collapsedUvFaces + uvCoverage + uvOverflowFrac';
+    } else {
+      score = 50;
+      detail = 'Không có topology/UV để đo (thiếu index buffer/UV) — chưa đo, điểm 50 trung tính, không phải đo thật.';
+      measuredFrom = 'none (no index buffer / UV data)';
+    }
+    out.push({ id: 'uv', label: 'UV', score, detail, measuredFrom });
+  }
+  // Transforms
+  {
+    let score = 100, detail;
+    if (!m.bbox || !m.bbox.size.every((v) => Number.isFinite(v))) {
+      score = 0; detail = 'Bounding box không hợp lệ.';
+    } else {
+      const a = m.feetMinY == null ? null : Math.abs(m.feetMinY);
+      if (a == null) { score = 50; detail = 'Không đo được vị trí chân (feetMinY).'; }
+      else {
+        if (a > 0.1) score -= 50; else if (a > 0.01) score -= 25;
+        detail = `Chân min Y = ${m.feetMinY.toFixed(3)} m · bbox ${m.bbox.size.map((v) => v.toFixed(2)).join(' × ')} m`;
+      }
+    }
+    out.push({ id: 'transforms', label: 'Transforms', score: clampScore(score), detail,
+      measuredFrom: 'feetMinY + bbox (min/max/size)' });
+  }
+  // Hierarchy
+  out.push({ id: 'hierarchy', label: 'Hierarchy',
+    score: (m.meshes >= 1 ? 40 : 0) + (m.bones >= 1 ? 30 : 0) + (m.bones >= 15 ? 30 : 0),
+    detail: `${m.meshes} mesh · ${m.bones} xương · ${m.skinnedMeshes} skinned mesh`,
+    measuredFrom: 'meshes + bones + skinnedMeshes' });
+  // Animation
+  out.push({ id: 'animation', label: 'Animation',
+    score: m.animations > 0 ? 100 : (m.bones >= 15 && m.skinnedMeshes > 0 ? 100 : m.bones >= 1 ? 50 : 0),
+    detail: m.animations > 0 ? `${m.animations} clip hoạt ảnh · ${m.bones} xương`
+      : (m.bones >= 15 && m.skinnedMeshes > 0 ? `0 clip — nhưng rig đầy đủ (${m.bones} xương, ${m.skinnedMeshes} skinned mesh), sẵn sàng nhận clip`
+        : `${m.animations} clip · ${m.bones} xương — chưa có rig/clip để chạy hoạt ảnh`),
+    measuredFrom: 'animations count + bones + skinnedMeshes' });
+  return out;
+}
+
+// ---- đếm checks (H4) ----
+// Số đếm của CLONE cho 1 profile: readiness checks của profile đó +
+// sub-check từng hạng mục (điểm ≥90 → đạt; 70–89 → cảnh báo; <70 → lỗi) +
+// issues (Critical/High → lỗi; Medium/Low → cảnh báo).
+// ĐÂY KHÔNG PHẢI SỐ ĐẾM CỦA TOOL THẬT: thật báo 38 kiểm tra đạt / 0 lỗi /
+// 2 cảnh báo trên file rigged (ngày 2026-11-29); clone đếm theo định nghĩa
+// khác nên số khác (rigged Web: 16 đạt · 0 lỗi · 5 cảnh báo) — không được
+// trình bày số đếm của clone như số của tool thật.
+export function countChecks(readinessEntry, categories, issues) {
+  let checksPassed = 0, errors = 0, warnings = 0;
+  for (const c of readinessEntry.checks) {
+    if (c.status === 'pass') checksPassed++;
+    else if (c.status === 'warn') warnings++;
+    else errors++;
+  }
+  for (const cat of categories) {
+    if (cat.score >= 90) checksPassed++;
+    else if (cat.score >= 70) warnings++;
+    else errors++;
+  }
+  for (const i of issues) {
+    if (i.severity === 'Critical' || i.severity === 'High') errors++;
+    else warnings++;
+  }
+  return { checksPassed, errors, warnings };
+}
+
 // ---- main entry ----
 export function analyzeModel(input, profileId = 'web') {
   const m = normalizeMetrics(input);
@@ -460,6 +716,16 @@ export function analyzeModel(input, profileId = 'web') {
   const readiness = {};
   for (const id of Object.keys(PROFILES)) readiness[id] = scoreReadiness(m, id);
   const selected = readiness[profileId] || readiness.web;
+  // Categories + counts per profile (renderReadiness đổi profile thì lấy
+  // lại từ categoriesByProfile / countsByProfile); `categories` / `counts`
+  // là của profile đã chọn.
+  const categoriesByProfile = {};
+  const countsByProfile = {};
+  for (const id of Object.keys(PROFILES)) {
+    categoriesByProfile[id] = scoreCategories(m, id);
+    countsByProfile[id] = countChecks(readiness[id], categoriesByProfile[id], issues);
+  }
+  const selId = (profileId in PROFILES) ? profileId : 'web';
   return {
     metrics: m,
     issues,
@@ -470,6 +736,9 @@ export function analyzeModel(input, profileId = 'web') {
       Low: issues.filter((i) => i.severity === 'Low').length,
     },
     readiness, selected,
+    categories: categoriesByProfile[selId],
+    counts: countsByProfile[selId],
+    categoriesByProfile, countsByProfile,
     summary: {
       name: m.name, sizeBytes: m.sizeBytes,
       tris: m.tris, verts: m.verts, meshes: m.meshes,

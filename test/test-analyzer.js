@@ -114,6 +114,7 @@ function measureGLB(filePath) {
   const indices = [];
   const uvs = [];
   let skinVerts = 0, skinUnweighted = 0, skinMaxDev = 0;
+  let normMissing = 0, normInvalid = 0, normChecked = 0;
   let meshNodes = 0;
   for (let ni = 0; ni < gltf.json.nodes.length; ni++) {
     const node = gltf.json.nodes[ni];
@@ -140,6 +141,18 @@ function measureGLB(filePath) {
       }
       const n = idx ? idx.count : pos.count;
       for (let i = 0; i < n; i++) indices.push(base + (idx ? idx.data[i] : i));
+      // Normals (H4): missing = verts in a primitive with NO NORMAL
+      // attribute; invalid = NaN or ~zero-length normal.
+      if (prim.attributes.NORMAL !== undefined) {
+        const nrm = readAccessor(gltf, prim.attributes.NORMAL);
+        for (let i = 0; i < nrm.count; i++) {
+          normChecked++;
+          const x = nrm.data[i * 3], y = nrm.data[i * 3 + 1], z = nrm.data[i * 3 + 2];
+          if (!Number.isFinite(x) || !Number.isFinite(y) || !Number.isFinite(z) || Math.hypot(x, y, z) < 1e-6) normInvalid++;
+        }
+      } else {
+        normMissing += pos.count;
+      }
       if (prim.attributes.JOINTS_0 !== undefined && prim.attributes.WEIGHTS_0 !== undefined) {
         const wt = readAccessor(gltf, prim.attributes.WEIGHTS_0);
         for (let i = 0; i < wt.count; i++) {
@@ -173,6 +186,7 @@ function measureGLB(filePath) {
     bones: jointCount,
     animations: (gltf.json.animations || []).length,
     positions, indices, uvs,
+    normals: { missing: normMissing, invalid: normInvalid, checked: normChecked },
     skin: skinVerts ? { verts: skinVerts, unweighted: skinUnweighted, maxDev: skinMaxDev, checked: skinVerts } : null,
   };
 }
@@ -313,6 +327,10 @@ check('nv2_Rigged (H1): verdict Cần xem lại ở cả 3 profile dù điểm 9
   `web=${r2.readiness.web.score}/${r2.readiness.web.verdict} game=${r2.readiness.game.score}/${r2.readiness.game.verdict} dcc=${r2.readiness.dcc.score}/${r2.readiness.dcc.verdict}`);
 check('nv2_Rigged: skin weights clean (0 unweighted, maxDev < 0.001 — float32 rounding)', r2.metrics.skin && r2.metrics.skin.unweighted === 0 && r2.metrics.skin.maxDev < 0.001,
   JSON.stringify(r2.metrics.skin));
+check('nv2_Rigged (H4): UV overflow 0 đỉnh — đo thật, không hardcode', r2.metrics.topology && r2.metrics.topology.uvOverflowVerts === 0 && r2.metrics.topology.uvOverflowFrac === 0,
+  JSON.stringify({ overflow: r2.metrics.topology?.uvOverflowVerts, frac: r2.metrics.topology?.uvOverflowFrac }));
+check('nv2_Rigged (H4): normals đo thật — 0 thiếu, 0 không hợp lệ, đã kiểm tra đủ số verts', r2.metrics.normals && r2.metrics.normals.missing === 0 && r2.metrics.normals.invalid === 0 && r2.metrics.normals.checked === r2.metrics.verts,
+  JSON.stringify(r2.metrics.normals));
 const r3 = analyzeModel(measureGLB(path.join(NV2, FILES.nv2_neckfix.path)), 'web');
 check('nv2_NeckFix: 52,016 tris (neck cylinder adds 2,016)', r3.metrics.tris === 52016, `got ${r3.metrics.tris}`);
 check('nv2_NeckFix: neck issue GONE (neck geometry present)', !r3.issues.some((i) => i.code === 'NECK_NO_GEOMETRY'));

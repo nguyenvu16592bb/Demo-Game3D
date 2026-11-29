@@ -172,6 +172,15 @@ neighbor-displacement instability (đỉnh di chuyển khác hẳn 8 đỉnh g�
 trong không gian → stretch; cách này bắt được đỉnh trụ cổ thêm vào — nó là
 đảo tam giác riêng nên edge test không thấy). Pose test: Head yaw 90° +
 pitch 20°, tay nâng 120° (pose mạnh để lộ biên xương).
+**Vòng 4 (H2+H5, 2026-11-29):** cả 8 test đều đo thật qua module chung
+`js/testrig-measure.js` — trình duyệt (`js/app.js onTestRig`, lấy
+positions/indices/skin/bones thật từ THREE object) và Node harness dùng
+chung một hàm `measureTestRig` trên cùng plain data, không còn hằng số
+nào; joints-inside đo bằng ray casting point-in-mesh (3 tia, đa số 2/3),
+symmetry đo trên cả tên Mixamo lẫn tên rig tự sinh. Thêm **14 pose check**
+(`POSES`, xem `docs/TOOLS-ROUND4-H2H5.md`): mỗi pose xoay xương theo
+role, chạy LBS, pass khi p95 ≤ 2.0 và max ≤ 20 — báo riêng dạng X/14,
+KHÔNG cộng vào điểm 8 test.
 Xem bảng đối chiếu nv2 bên dưới — có 1 điểm lệch đã đo (file3).
 
 ### Phase 7 — Export
@@ -191,10 +200,10 @@ copy file nào vào repo, không commit binary).
 | nv2_1.glb (gốc, 2,438,360 B, 50,000 tris, 1.0 m, 0 xương) — P2 | Neck: 0 verts trong 0.05 m → `Skeleton not usable: Neck has no surrounding geometry` | Cùng lỗi đó | **Khớp** |
 | nv2_Rigged.glb (3,198,116 B, md5 367b160e, 21 xương Mixamo, 1 skin) — P2 | 21 joints, 1 skin, `RIGGED_NEEDS_MAPPING` | ACCEPTED, `RIGGED_NEEDS_MAPPING`, Character Complete, Rig Complete, 21 joints | **Khớp** |
 | nv2_Rigged.glb — P3 | Mapping **19/23** (83%), cảnh báo HIGH: Spine ambiguous + Chest missing | Mapping 19/23, đúng 2 cảnh báo HIGH đó | **Khớp** |
-| nv2_Rigged.glb — P6 | **75/100 PASS** (instability p95 1.80, max 28.30, edge max 66.75) | Không đo live trên file này (Test Rig chạy trên NeckFix) | Tham khảo |
+| nv2_Rigged.glb — P6 | **75/100 PASS** (instability p95 1.80, max 28.30, edge max 66.75) · **pose 13/14** (chỉ squat fail, p95 2.30) | Không đo live trên file này (Test Rig chạy trên NeckFix) | Tham khảo |
 | nv2_NeckFix.glb (2,519,632 B, md5 21e451bd) — P2 | Neck: 306 verts trong 0.05 m (thật: 288 — cùng bậc, điểm ứng viên hơi khác) → tạo được rig | Standard 64 SUCCEEDED | **Khớp** |
 | nv2_NeckFix.glb — P2/P3 | Generated Standard 64 = **64 joints**, mapping **23/23** | 64 joints, mapping 23/23 | **Khớp** |
-| nv2_NeckFix.glb — P6 | **85/100 PASS** (instability p95 1.27, max 9.80; edge max 22.85) | **FAIL 68/100** (max stretch 110×, p95 ~1.45) | **LỆCH — đã đo, xem dưới** |
+| nv2_NeckFix.glb — P6 | **83/100 PASS** (instability p95 1.27, max 9.80; edge max 22.85; joints-inside ray-cast 55/64) · **pose 13/14** (chỉ squat fail, p95 2.53) | **FAIL 68/100** (max stretch 110×, p95 ~1.45) · **pose 2/14** | **LỆCH — đã đo, xem dưới** |
 
 ### Vì sao Phase 6 lệch ở file3 (đã đo, không bịa)
 Điểm 68/100 của tool thật do **skin của chính tool đó** trên trụ cổ/core
@@ -208,6 +217,22 @@ p95 1.04; số cũ được "tâng" bởi segment độ dài 0.) Ép điểm clo
 tức là phạt một rig mượt hơn, nên bản clone báo đúng số đo của nó và ghi rõ
 độ lệch ở đây. Muốn khớp 68 thì phải làm skin cứng hơn như tool thật —
 không nên.
+
+**Pose check cũng lệch theo cùng nguyên nhân (vòng 4, đã đo):** clone
+13/14 passed vs thật 2/14 passed. Pose fail duy nhất của clone là
+`squat` (p95 2.53 > ngưỡng 2.0, max 11.18 trong ngưỡng) — squat xoay
+4 khớp cùng lúc nên nhiều đỉnh nằm trên biên xương. Tool thật fail
+12/14 pose vì skin của chính nó rách dưới các pose đó (max 110×);
+skin nearest-bone của clone không rách như vậy nên pose pass nhiều
+hơn. Clone báo đúng số đo của nó (13/14), không ép về 2/14.
+
+**Vì sao file3 đổi 85 → 83 (vòng 4, đã ghi rõ):** hằng số
+`jointsInsideFrac: 0.95` được thay bằng số đo ray-cast thật 55/64 =
+0.859 (9 khớp ngoài mesh: `ForeArm_L/R`, `Hand_L/R`,
+`ForeArmTwist_L/R`, `Thumb02_L/R`, `Calcaneus_L` — khớp rig sinh ra
+đặt theo tỉ lệ chiều cao, tay orc chibi khép sát thân hơn vị trí tỉ
+lệ). Symmetry nay cũng đo thật (= 0.0000, trùng số hardcode cũ).
+Các số khác không đổi.
 
 ## Hạn chế trung thực
 - Clip procedural, không phải motion capture hay file FBX gốc.
@@ -225,9 +250,13 @@ không nên.
 
 ## Kiểm chứng
 - `node --check` mọi file `js/*.js`.
-- `node test/test-phases.js` — 54 assert (packs 5+40, durations, mapping
+- `node test/test-phases.js` — 70 assert (packs 5+40, durations, mapping
   19/23 và 23/23, profiles 35/64/133, procedural seam = 0, retarget
   Ready/REVIEW/FAIL, testrig thresholds, state machine, đủ 29 trang tool,
   Viewer chỉ nhận GLB/glTF/FBX). Chạy 2 lần, số PASS phải giống nhau.
-- `node test/test-nv2.js` — 16 assert trên 3 file nv2 thật + ghi
+- `node test/test-testrig.js` — 38 assert (vòng 4, H2+H5): browser-path
+  vs Node-path trên 3 file nv2 thật (điểm + pose khớp nhau), 14 pose
+  đều chạy, không còn hằng số trong `onTestRig`, `scoreTestRig` vẫn
+  8 test. Chạy 2 lần, số PASS phải giống nhau.
+- `node test/test-nv2.js` — 19 assert trên 3 file nv2 thật + ghi
   `test/test-nv2.json`.

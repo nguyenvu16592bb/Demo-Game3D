@@ -1,6 +1,6 @@
 {
-  "generatedAt": "2026-11-29T00:19:49.795Z",
-  "note": "Read-only test on real nv2 GLBs in ~/workspace/nhanvat23 (no files copied into the repo). Test Rig scoring is self-defined. Known divergence: file3 (NeckFix) scores 85/100 PASS in the clone vs FAIL 68/100 on the real tool — the clone measures ITS OWN generated rig, whose nearest-bone skinning is smoother than 3DLabTools own auto-skin (instability max 9.80x vs real 110x). Skeleton (64 joints) and mapping (23/23) both match. H3 fix 2026-11-29 changed this from 92/100 (max 6.13x): splitting collapsed joints (Neck01/Neck02, Chest/UpperChest, foot/finger/twist) to anatomical positions changed nearest-bone skinning under the 2-joint test pose. See docs/PHASES.md Phase 6.",
+  "generatedAt": "2026-11-29T01:30:54.249Z",
+  "note": "Read-only test on real nv2 GLBs in ~/workspace/nhanvat23 (no files copied into the repo). Test Rig scoring is self-defined. Known divergence: file3 (NeckFix) scores 83/100 PASS in the clone vs FAIL 68/100 on the real tool — the clone measures ITS OWN generated rig, whose nearest-bone skinning is smoother than 3DLabTools own auto-skin (instability max 9.80x vs real 110x). Skeleton (64 joints) and mapping (23/23) both match. Pose checks (round 4, H5): clone 13/14 vs real 2/14 — same skin cause, reported honestly, not forced to 2/14. H3 fix 2026-11-29 changed the clone score from 92/100 (max 6.13x): splitting collapsed joints (Neck01/Neck02, Chest/UpperChest, foot/finger/twist) to anatomical positions changed nearest-bone skinning under the 2-joint test pose. Round 4 (2026-11-29, H2): joints-inside is now ray-cast point-in-mesh and symmetry is measured (both were hardcoded before: 0.95 / 0); the browser path (js/app.js onTestRig) uses the same js/testrig-measure.js module on the same plain data — see docs/TOOLS-ROUND4-H2H5.md. See docs/PHASES.md Phase 6.",
   "results": {
     "file1": {
       "file": "nhanvat2_1.glb",
@@ -44,7 +44,13 @@
       },
       "clone": {
         "phase2": "Skeleton not usable: Neck has no surrounding geometry. Skin weights were not generated.",
-        "testRig": "NOT TESTED (no rig)"
+        "testRig": "NOT TESTED (no rig)",
+        "testRigUnmeasured": [
+          "skin weights (no skin attributes and no rig segments)",
+          "joints-inside (no joints)",
+          "symmetry (no left/right bone pair found)",
+          "stretch (no skin weights)"
+        ]
       },
       "compare": {
         "phase2_neckError": {
@@ -244,6 +250,150 @@
           },
           "selfDefined": true
         },
+        "testRigMeasured": {
+          "weightMaxDev": 2.9802322387695312e-8,
+          "unweightedFrac": 0,
+          "jointsInsideFrac": 1,
+          "jointsInsideDetail": {
+            "frac": 1,
+            "inside": 21,
+            "total": 21,
+            "unmeasured": false,
+            "reason": null
+          },
+          "feetMinY": 0,
+          "symmetryDiff": 0,
+          "neckVertsNear": 0,
+          "headVertsNear": 117,
+          "stretchP95": 1.800623086311979,
+          "stretchMax": 28.302512642352124,
+          "stretchEdge": {
+            "p95": 1.0000008318103046,
+            "max": 66.75485202855344,
+            "n": 9375
+          },
+          "stretchSamples": 12546,
+          "poseChecks": {
+            "passed": 13,
+            "total": 14,
+            "results": [
+              {
+                "id": "head-yaw-90",
+                "label": "Head yaw 90°",
+                "passed": true,
+                "p95": 1.6701908896036632,
+                "max": 15.631425363278083,
+                "reason": null
+              },
+              {
+                "id": "head-pitch-30",
+                "label": "Head pitch 30°",
+                "passed": true,
+                "p95": 1.2369585544750965,
+                "max": 6.365916565880535,
+                "reason": null
+              },
+              {
+                "id": "armL-raise-120",
+                "label": "Arm L raise 120°",
+                "passed": true,
+                "p95": 1.6294156080544582,
+                "max": 10.61808662803368,
+                "reason": null
+              },
+              {
+                "id": "armR-raise-120",
+                "label": "Arm R raise 120°",
+                "passed": true,
+                "p95": 1.5789460828681732,
+                "max": 9.329435895463044,
+                "reason": null
+              },
+              {
+                "id": "armL-forward-90",
+                "label": "Arm L forward 90°",
+                "passed": true,
+                "p95": 1.5389891975623087,
+                "max": 9.417696117673493,
+                "reason": null
+              },
+              {
+                "id": "armR-forward-90",
+                "label": "Arm R forward 90°",
+                "passed": true,
+                "p95": 1.5315717765992396,
+                "max": 7.90745656079877,
+                "reason": null
+              },
+              {
+                "id": "legL-raise-90",
+                "label": "Leg L raise 90°",
+                "passed": true,
+                "p95": 1.67903769554507,
+                "max": 9.750809211377279,
+                "reason": null
+              },
+              {
+                "id": "legR-raise-90",
+                "label": "Leg R raise 90°",
+                "passed": true,
+                "p95": 1.7866785294873702,
+                "max": 9.545932265111103,
+                "reason": null
+              },
+              {
+                "id": "squat",
+                "label": "Squat (thighs 60° + calves 60°)",
+                "passed": false,
+                "p95": 2.2981455370326556,
+                "max": 17.96122943039954,
+                "reason": null
+              },
+              {
+                "id": "spine-twist-45",
+                "label": "Spine twist 45°",
+                "passed": true,
+                "p95": 1.2525401534542633,
+                "max": 5.005048296329922,
+                "reason": null
+              },
+              {
+                "id": "spine-bend-30",
+                "label": "Spine bend 30°",
+                "passed": true,
+                "p95": 1.1622180158589135,
+                "max": 4.545046332296618,
+                "reason": null
+              },
+              {
+                "id": "elbowL-bend-120",
+                "label": "Elbow L bend 120°",
+                "passed": true,
+                "p95": 1.5036064935385243,
+                "max": 4.9548411094203795,
+                "reason": null
+              },
+              {
+                "id": "elbowR-bend-120",
+                "label": "Elbow R bend 120°",
+                "passed": true,
+                "p95": 1.4405289457071841,
+                "max": 6.715230045158566,
+                "reason": null
+              },
+              {
+                "id": "kneeL-bend-90",
+                "label": "Knee L bend 90°",
+                "passed": true,
+                "p95": 1.5681703017030537,
+                "max": 8.298508996793196,
+                "reason": null
+              }
+            ]
+          },
+          "skinSource": "real",
+          "unmeasured": []
+        },
         "stretch": {
           "p95": 1.0000008318103046,
           "max": 66.75485202855344,
@@ -253,6 +403,124 @@
           "p95": 1.800623086311979,
           "max": 28.302512642352124,
           "n": 12546
+        },
+        "poseChecks": {
+          "passed": 13,
+          "total": 14,
+          "results": [
+            {
+              "id": "head-yaw-90",
+              "label": "Head yaw 90°",
+              "passed": true,
+              "p95": 1.6701908896036632,
+              "max": 15.631425363278083,
+              "reason": null
+            },
+            {
+              "id": "head-pitch-30",
+              "label": "Head pitch 30°",
+              "passed": true,
+              "p95": 1.2369585544750965,
+              "max": 6.365916565880535,
+              "reason": null
+            },
+            {
+              "id": "armL-raise-120",
+              "label": "Arm L raise 120°",
+              "passed": true,
+              "p95": 1.6294156080544582,
+              "max": 10.61808662803368,
+              "reason": null
+            },
+            {
+              "id": "armR-raise-120",
+              "label": "Arm R raise 120°",
+              "passed": true,
+              "p95": 1.5789460828681732,
+              "max": 9.329435895463044,
+              "reason": null
+            },
+            {
+              "id": "armL-forward-90",
+              "label": "Arm L forward 90°",
+              "passed": true,
+              "p95": 1.5389891975623087,
+              "max": 9.417696117673493,
+              "reason": null
+            },
+            {
+              "id": "armR-forward-90",
+              "label": "Arm R forward 90°",
+              "passed": true,
+              "p95": 1.5315717765992396,
+              "max": 7.90745656079877,
+              "reason": null
+            },
+            {
+              "id": "legL-raise-90",
+              "label": "Leg L raise 90°",
+              "passed": true,
+              "p95": 1.67903769554507,
+              "max": 9.750809211377279,
+              "reason": null
+            },
+            {
+              "id": "legR-raise-90",
+              "label": "Leg R raise 90°",
+              "passed": true,
+              "p95": 1.7866785294873702,
+              "max": 9.545932265111103,
+              "reason": null
+            },
+            {
+              "id": "squat",
+              "label": "Squat (thighs 60° + calves 60°)",
+              "passed": false,
+              "p95": 2.2981455370326556,
+              "max": 17.96122943039954,
+              "reason": null
+            },
+            {
+              "id": "spine-twist-45",
+              "label": "Spine twist 45°",
+              "passed": true,
+              "p95": 1.2525401534542633,
+              "max": 5.005048296329922,
+              "reason": null
+            },
+            {
+              "id": "spine-bend-30",
+              "label": "Spine bend 30°",
+              "passed": true,
+              "p95": 1.1622180158589135,
+              "max": 4.545046332296618,
+              "reason": null
+            },
+            {
+              "id": "elbowL-bend-120",
+              "label": "Elbow L bend 120°",
+              "passed": true,
+              "p95": 1.5036064935385243,
+              "max": 4.9548411094203795,
+              "reason": null
+            },
+            {
+              "id": "elbowR-bend-120",
+              "label": "Elbow R bend 120°",
+              "passed": true,
+              "p95": 1.4405289457071841,
+              "max": 6.715230045158566,
+              "reason": null
+            },
+            {
+              "id": "kneeL-bend-90",
+              "label": "Knee L bend 90°",
+              "passed": true,
+              "p95": 1.5681703017030537,
+              "max": 8.298508996793196,
+              "reason": null
+            }
+          ]
         }
       },
       "compare": {
@@ -318,7 +586,7 @@
         "generatedRig": "Standard 64: 64 joints",
         "mapping": "23/23 roles mapped (100%)",
         "testRig": {
-          "score": 85,
+          "score": 83,
           "passed": true,
           "tests": [
             {
@@ -343,8 +611,8 @@
               "id": "joints-inside",
               "label": "Joints inside mesh volume",
               "max": 15,
-              "points": 14.3,
-              "passed": true,
+              "points": 12.9,
+              "passed": false,
               "severity": "Medium",
               "fix": "Move joints inside the mesh (check Neck/Head first)."
             },
@@ -396,6 +664,15 @@
           ],
           "issues": [
             {
+              "id": "joints-inside",
+              "label": "Joints inside mesh volume",
+              "max": 15,
+              "points": 12.9,
+              "passed": false,
+              "severity": "Medium",
+              "fix": "Move joints inside the mesh (check Neck/Head first)."
+            },
+            {
               "id": "stretch-max",
               "label": "Pose deformation stretch (max)",
               "max": 15,
@@ -405,24 +682,286 @@
               "fix": "Isolated vertices stretch — usually added neck/core verts or props weighted to the wrong bone."
             }
           ],
-          "issueCount": 1,
+          "issueCount": 2,
           "severity": {
             "Critical": 0,
             "High": 0,
-            "Medium": 0,
+            "Medium": 1,
             "Low": 1
           },
           "selfDefined": true
         },
+        "testRigMeasured": {
+          "weightMaxDev": 0,
+          "unweightedFrac": 0,
+          "jointsInsideFrac": 0.859375,
+          "jointsInsideDetail": {
+            "frac": 0.859375,
+            "inside": 55,
+            "total": 64,
+            "unmeasured": false,
+            "reason": null
+          },
+          "feetMinY": 0,
+          "symmetryDiff": 0,
+          "neckVertsNear": 306,
+          "headVertsNear": 117,
+          "stretchP95": 1.2685359068581676,
+          "stretchMax": 9.799375478731035,
+          "stretchEdge": {
+            "p95": 1,
+            "max": 22.84588477020802,
+            "n": 9180
+          },
+          "stretchSamples": 13251,
+          "poseChecks": {
+            "passed": 13,
+            "total": 14,
+            "results": [
+              {
+                "id": "head-yaw-90",
+                "label": "Head yaw 90°",
+                "passed": true,
+                "p95": 1,
+                "max": 5.057056042991501,
+                "reason": null
+              },
+              {
+                "id": "head-pitch-30",
+                "label": "Head pitch 30°",
+                "passed": true,
+                "p95": 1,
+                "max": 2.369107763385,
+                "reason": null
+              },
+              {
+                "id": "armL-raise-120",
+                "label": "Arm L raise 120°",
+                "passed": true,
+                "p95": 1.141327041834985,
+                "max": 3.698787187658829,
+                "reason": null
+              },
+              {
+                "id": "armR-raise-120",
+                "label": "Arm R raise 120°",
+                "passed": true,
+                "p95": 1.184601451570613,
+                "max": 6.754234330140751,
+                "reason": null
+              },
+              {
+                "id": "armL-forward-90",
+                "label": "Arm L forward 90°",
+                "passed": true,
+                "p95": 1.1280539887303067,
+                "max": 5.056043030936585,
+                "reason": null
+              },
+              {
+                "id": "armR-forward-90",
+                "label": "Arm R forward 90°",
+                "passed": true,
+                "p95": 1.1544248318707,
+                "max": 5.613264586682753,
+                "reason": null
+              },
+              {
+                "id": "legL-raise-90",
+                "label": "Leg L raise 90°",
+                "passed": true,
+                "p95": 1,
+                "max": 6.754059376643583,
+                "reason": null
+              },
+              {
+                "id": "legR-raise-90",
+                "label": "Leg R raise 90°",
+                "passed": true,
+                "p95": 1,
+                "max": 6.712690282232163,
+                "reason": null
+              },
+              {
+                "id": "squat",
+                "label": "Squat (thighs 60° + calves 60°)",
+                "passed": false,
+                "p95": 2.5287118806850906,
+                "max": 11.180740115464298,
+                "reason": null
+              },
+              {
+                "id": "spine-twist-45",
+                "label": "Spine twist 45°",
+                "passed": true,
+                "p95": 1.1657714956398468,
+                "max": 4.070564656007603,
+                "reason": null
+              },
+              {
+                "id": "spine-bend-30",
+                "label": "Spine bend 30°",
+                "passed": true,
+                "p95": 1.1467386870707739,
+                "max": 2.972949656644044,
+                "reason": null
+              },
+              {
+                "id": "elbowL-bend-120",
+                "label": "Elbow L bend 120°",
+                "passed": true,
+                "p95": 1.3702224000824386,
+                "max": 12.010165744042592,
+                "reason": null
+              },
+              {
+                "id": "elbowR-bend-120",
+                "label": "Elbow R bend 120°",
+                "passed": true,
+                "p95": 1.3494366011468861,
+                "max": 8.211791408001586,
+                "reason": null
+              },
+              {
+                "id": "kneeL-bend-90",
+                "label": "Knee L bend 90°",
+                "passed": true,
+                "p95": 1.7814682199174723,
+                "max": 10.214223326603564,
+                "reason": null
+              }
+            ]
+          },
+          "skinSource": "nearest-bone",
+          "unmeasured": []
+        },
         "stretch": {
           "p95": 1,
           "max": 22.84588477020802,
-          "n": 15423
+          "n": 9180
         },
         "instability": {
           "p95": 1.2685359068581676,
           "max": 9.799375478731035,
           "n": 13251
+        },
+        "poseChecks": {
+          "passed": 13,
+          "total": 14,
+          "results": [
+            {
+              "id": "head-yaw-90",
+              "label": "Head yaw 90°",
+              "passed": true,
+              "p95": 1,
+              "max": 5.057056042991501,
+              "reason": null
+            },
+            {
+              "id": "head-pitch-30",
+              "label": "Head pitch 30°",
+              "passed": true,
+              "p95": 1,
+              "max": 2.369107763385,
+              "reason": null
+            },
+            {
+              "id": "armL-raise-120",
+              "label": "Arm L raise 120°",
+              "passed": true,
+              "p95": 1.141327041834985,
+              "max": 3.698787187658829,
+              "reason": null
+            },
+            {
+              "id": "armR-raise-120",
+              "label": "Arm R raise 120°",
+              "passed": true,
+              "p95": 1.184601451570613,
+              "max": 6.754234330140751,
+              "reason": null
+            },
+            {
+              "id": "armL-forward-90",
+              "label": "Arm L forward 90°",
+              "passed": true,
+              "p95": 1.1280539887303067,
+              "max": 5.056043030936585,
+              "reason": null
+            },
+            {
+              "id": "armR-forward-90",
+              "label": "Arm R forward 90°",
+              "passed": true,
+              "p95": 1.1544248318707,
+              "max": 5.613264586682753,
+              "reason": null
+            },
+            {
+              "id": "legL-raise-90",
+              "label": "Leg L raise 90°",
+              "passed": true,
+              "p95": 1,
+              "max": 6.754059376643583,
+              "reason": null
+            },
+            {
+              "id": "legR-raise-90",
+              "label": "Leg R raise 90°",
+              "passed": true,
+              "p95": 1,
+              "max": 6.712690282232163,
+              "reason": null
+            },
+            {
+              "id": "squat",
+              "label": "Squat (thighs 60° + calves 60°)",
+              "passed": false,
+              "p95": 2.5287118806850906,
+              "max": 11.180740115464298,
+              "reason": null
+            },
+            {
+              "id": "spine-twist-45",
+              "label": "Spine twist 45°",
+              "passed": true,
+              "p95": 1.1657714956398468,
+              "max": 4.070564656007603,
+              "reason": null
+            },
+            {
+              "id": "spine-bend-30",
+              "label": "Spine bend 30°",
+              "passed": true,
+              "p95": 1.1467386870707739,
+              "max": 2.972949656644044,
+              "reason": null
+            },
+            {
+              "id": "elbowL-bend-120",
+              "label": "Elbow L bend 120°",
+              "passed": true,
+              "p95": 1.3702224000824386,
+              "max": 12.010165744042592,
+              "reason": null
+            },
+            {
+              "id": "elbowR-bend-120",
+              "label": "Elbow R bend 120°",
+              "passed": true,
+              "p95": 1.3494366011468861,
+              "max": 8.211791408001586,
+              "reason": null
+            },
+            {
+              "id": "kneeL-bend-90",
+              "label": "Knee L bend 90°",
+              "passed": true,
+              "p95": 1.7814682199174723,
+              "max": 10.214223326603564,
+              "reason": null
+            }
+          ]
         }
       },
       "compare": {
@@ -437,10 +976,10 @@
           "match": true
         },
         "testRig": {
-          "clone": "85/100 PASS",
+          "clone": "83/100 PASS",
           "real": "FAIL 68/100",
           "match": false,
-          "why": "DIVERGENCE (measured, not a bug in the comparison): the clone scores the GENERATED rig (my nearest-bone 2-bone inverse-distance skinning), which is smoother than 3DLabTools own auto-skin on this chibi orc — neighbor-instability max 9.80x vs the real tool 110x, p95 1.27 vs ~1.45. The real 68/100 FAIL was driven by THEIR skinning on the added neck/core verts, not by the skeleton (64 joints + 23/23 mapping both match). Forcing the clone score to 68 would mean punishing a smoother rig. The clone Test Rig therefore reports its own measurement honestly; see docs/PHASES.md Phase 6. NOTE (H3 fix, 2026-11-29): the clone score was 92/100 (max 6.13x, p95 1.04) before the rig-geometry fix, when Neck01=Neck02, Chest=UpperChest and all foot/finger/twist joints were collapsed onto single points; splitting them to anatomical positions changed nearest-bone skinning under the 2-joint test pose, so the honest re-measurement is 85/100 — still PASS, skeleton and mapping unchanged."
+          "why": "DIVERGENCE (measured, not a bug in the comparison): the clone scores the GENERATED rig (my nearest-bone 2-bone inverse-distance skinning), which is smoother than 3DLabTools own auto-skin on this chibi orc — neighbor-instability max 9.80x vs the real tool 110x, p95 1.27 vs ~1.45. The real 68/100 FAIL was driven by THEIR skinning on the added neck/core verts, not by the skeleton (64 joints + 23/23 mapping both match). Forcing the clone score to 68 would mean punishing a smoother rig. The clone Test Rig therefore reports its own measurement honestly; see docs/PHASES.md Phase 6. NOTE (H3 fix, 2026-11-29): the clone score was 92/100 (max 6.13x, p95 1.04) before the rig-geometry fix, when Neck01=Neck02, Chest=UpperChest and all foot/finger/twist joints were collapsed onto single points; splitting them to anatomical positions changed nearest-bone skinning under the 2-joint test pose, so the honest re-measurement is 83/100 — still PASS, skeleton and mapping unchanged. NOTE (round 4, 2026-11-29): joints-inside is now ray-cast (55/64 inside) instead of the old hardcoded 0.95, and symmetry is measured (0.0000) instead of hardcoded 0. Pose checks (round 4): clone 13/14 vs real 2/14 — same cause: the real tool's 2/14 was driven by its own auto-skin tearing under poses, while the clone's nearest-bone skin stays smooth; the clone reports its own measurement, not 2/14."
         },
         "stretch": {
           "clone": {

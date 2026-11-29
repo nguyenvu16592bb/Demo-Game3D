@@ -13,7 +13,8 @@ import { Viewer } from '../js/viewer.js';
 import { loadCharacterFile } from '../js/import.js';
 import { GLTFExporter } from 'three/addons/exporters/GLTFExporter.js';
 import { retopologize, measureDeviation } from '../js/retopology.js';
-import { detectRiggedModel, RETOPOLOGY_RIGGED_WARNING, RETOPOLOGY_READY_STATUS } from '../js/skinned.js';
+import { detectRiggedModel } from '../js/skinned.js';
+import { t, applyI18n, getLang, setLang } from './i18n.js';
 
 const $ = (id) => document.getElementById(id);
 let viewer = null, model = null, stats = null;
@@ -21,6 +22,9 @@ let merged = null; // { positions: Float32Array, indices: Uint32Array }
 let resultMesh = null, resultData = null, resultDev = null, resultMs = 0;
 let currentView = 'original'; // 'original' | 'result'
 let wireframe = false;
+let lang = getLang();
+let lastRigged = false;
+const fmtN = (n) => Number(n).toLocaleString(lang === 'vi' ? 'vi-VN' : 'en-US');
 
 function toast(msg) {
   const el = $('toast');
@@ -96,11 +100,11 @@ function applyView() {
 }
 
 function renderSource() {
-  if (!stats) { $('source-info').textContent = 'Chưa nhập mô hình nào.'; return; }
+  if (!stats) { $('source-info').textContent = t(lang, 'retopoSourceEmpty'); return; }
   $('source-info').innerHTML =
     `<b>${stats.name}</b><br>` +
-    `${(stats.size / 1024).toFixed(0)} KB · ${stats.meshes} mesh · ${stats.tris.toLocaleString('vi-VN')} tris · ${stats.verts.toLocaleString('vi-VN')} verts<br>` +
-    `Cao ${stats.height.toFixed(2)} m · ${stats.jointCount} bones (rig không được giữ lại khi remesh)`;
+    `${t(lang, 'retopoSourceLine1', { size: (stats.size / 1024).toFixed(0), meshes: stats.meshes, tris: fmtN(stats.tris), verts: fmtN(stats.verts) })}<br>` +
+    `${t(lang, 'retopoSourceLine2', { h: stats.height.toFixed(2), bones: stats.jointCount })}`;
 }
 
 function renderResults() {
@@ -108,21 +112,17 @@ function renderResults() {
   if (!resultData || !resultDev) { el.innerHTML = ''; return; }
   const mm = (v) => (v * 1000).toFixed(2);
   el.innerHTML =
-    `<h3 style="margin:10px 0 6px">KẾT QUẢ / RESULT</h3>` +
-    `<div>Tris: <b>${resultData.inputTris.toLocaleString('vi-VN')} → ${resultData.tris.toLocaleString('vi-VN')}</b> ` +
-    `(≈ ${resultData.quadsApprox.toLocaleString('vi-VN')} quad, mục tiêu ${resultData.targetQuads.toLocaleString('vi-VN')})</div>` +
-    `<div>Verts: ${resultData.inputVerts.toLocaleString('vi-VN')} → ${resultData.verts.toLocaleString('vi-VN')} · ` +
-    `lượt gộp cạnh: ${resultData.collapses.toLocaleString('vi-VN')} · ${(resultMs / 1000).toFixed(1)}s</div>` +
-    `<div>Lệch hình dạng (point-to-triangle, Hausdorff-ish): trung bình <b>${mm(resultDev.mean)} mm</b> · ` +
-    `p95 ${mm(resultDev.p95)} mm · tối đa ${mm(resultDev.max)} mm</div>` +
-    `<div>Chiều ngược (đỉnh gốc → mặt mới, phản ánh chi tiết đã mất): trung bình ${mm(resultDev.reverseMean)} mm · ` +
-    `tối đa ${mm(resultDev.reverseMax)} mm</div>` +
-    `<p class="muted">Xấp xỉ Alpha — hãy xem kỹ kết quả trước khi dùng. Không phải QuadriFlow; lưới ra là lưới tam giác đã giảm.</p>`;
+    `<h3 style="margin:10px 0 6px">${t(lang, 'retopoResultsTitle')}</h3>` +
+    `<div>${t(lang, 'retopoResultsTris', { a: fmtN(resultData.inputTris), b: fmtN(resultData.tris), q: fmtN(resultData.quadsApprox), t: fmtN(resultData.targetQuads) })}</div>` +
+    `<div>${t(lang, 'retopoResultsVerts', { a: fmtN(resultData.inputVerts), b: fmtN(resultData.verts), c: fmtN(resultData.collapses), s: (resultMs / 1000).toFixed(1) })}</div>` +
+    `<div>${t(lang, 'retopoResultsDev', { mean: mm(resultDev.mean), p95: mm(resultDev.p95), max: mm(resultDev.max) })}</div>` +
+    `<div>${t(lang, 'retopoResultsReverse', { mean: mm(resultDev.reverseMean), max: mm(resultDev.reverseMax) })}</div>` +
+    `<p class="muted">${t(lang, 'retopoResultsNote')}</p>`;
 }
 
 async function doImport(file) {
   try {
-    setStatus('Đang nhập…', false);
+    setStatus(t(lang, 'retopoImporting'), false);
     const res = await loadCharacterFile(file);
     model = res.object; stats = res.stats;
     merged = mergeStaticGeometry(model);
@@ -151,22 +151,23 @@ async function doImport(file) {
       animationCount: stats.animations.length,
     });
     if (rig.isRigged) {
-      $('optimize-hint').textContent = RETOPOLOGY_RIGGED_WARNING;
+      $('optimize-hint').textContent = t(lang, 'retopoRiggedWarning');
     } else {
-      $('optimize-hint').textContent = 'Đặt số quad mục tiêu rồi bấm “Tối ưu lưới”.';
+      $('optimize-hint').textContent = t(lang, 'retopoOptimizeHintSet');
     }
+    lastRigged = rig.isRigged;
     renderSource();
     renderResults();
     setSteps(1);
     if (rig.isRigged) {
-      setStatus(RETOPOLOGY_READY_STATUS, true);
+      setStatus(t(lang, 'retopoReadyStatus'), true);
     } else {
-      setStatus(`${stats.name} — ${stats.tris.toLocaleString('vi-VN')} tris`, true);
+      setStatus(`${stats.name} — ${fmtN(stats.tris)} tris`, true);
     }
     applyView();
   } catch (err) {
-    setStatus('Không nhập được file', false);
-    toast('Không mở được file: ' + err.message);
+    setStatus(t(lang, 'retopoImportFailed'), false);
+    toast(t(lang, 'openFailed', { msg: err.message }));
   }
 }
 
@@ -175,8 +176,8 @@ async function doOptimize() {
   const targetQuads = Math.max(100, Math.min(50000, parseInt($('input-target-quads').value, 10) || 1000));
   const surface = $('sel-surface').value;
   $('btn-optimize').disabled = true;
-  $('btn-optimize').textContent = 'Đang tối ưu…';
-  setStatus('Đang tối ưu lưới…', false);
+  $('btn-optimize').textContent = t(lang, 'retopoOptimizing');
+  setStatus(t(lang, 'retopoOptimizingStatus'), false);
   // Let the UI paint the busy state before the synchronous remesh runs.
   await new Promise((r) => setTimeout(r, 30));
   try {
@@ -200,16 +201,16 @@ async function doOptimize() {
     $('btn-export').style.display = '';
     renderResults();
     setSteps(3);
-    setStatus(`Xong: ${out.tris.toLocaleString('vi-VN')} tris (≈ ${out.quadsApprox} quad) — lệch TB ${(dev.mean * 1000).toFixed(2)} mm`, true);
+    setStatus(t(lang, 'retopoDoneStatus', { tris: fmtN(out.tris), quads: out.quadsApprox, dev: (dev.mean * 1000).toFixed(2) }), true);
     fitTo(resultMesh);
     applyView();
-    toast('Đã tối ưu xong — xem trước kết quả và kiểm tra kỹ trước khi xuất.');
+    toast(t(lang, 'retopoDoneToast'));
   } catch (err) {
-    setStatus('Tối ưu thất bại', false);
-    toast('Không tối ưu được: ' + err.message);
+    setStatus(t(lang, 'retopoOptimizeFailed'), false);
+    toast(t(lang, 'retopoOptimizeFailedMsg', { msg: err.message }));
   } finally {
     $('btn-optimize').disabled = false;
-    $('btn-optimize').textContent = 'Tối ưu lưới';
+    $('btn-optimize').textContent = t(lang, 'retopoOptimize');
   }
 }
 
@@ -227,9 +228,9 @@ async function doExport() {
     a.download = resultMesh.name + '.glb';
     a.click();
     setTimeout(() => URL.revokeObjectURL(a.href), 5000);
-    toast('Đã xuất GLB kết quả.');
+    toast(t(lang, 'retopoExported'));
   } catch (err) {
-    toast('Không xuất được GLB: ' + err.message);
+    toast(t(lang, 'retopoExportFailed', { msg: err.message }));
   } finally {
     $('btn-export').disabled = false;
   }
@@ -247,9 +248,23 @@ function init() {
     if (f) doImport(f);
     e.target.value = '';
   });
-  $('btn-help').onclick = () => toast('Kéo để xoay · Cuộn để thu phóng · Kéo chuột phải để di chuyển.');
+  $('btn-help').onclick = () => toast(t(lang, 'orbitHint'));
   $('btn-what').onclick = () => $('what-box').classList.toggle('open');
-  $('btn-lang').onclick = () => toast('Giao diện chính là tiếng Việt; bản EN đang làm dở.');
+  $('btn-lang').onclick = () => {
+    lang = setLang(lang === 'vi' ? 'en' : 'vi');
+    applyI18n(lang);
+    $('btn-lang').textContent = lang === 'vi' ? 'VI / EN' : 'EN / VI';
+    if (stats) {
+      renderSource();
+      renderResults();
+      $('optimize-hint').textContent = lastRigged
+        ? t(lang, 'retopoRiggedWarning') : t(lang, 'retopoOptimizeHintSet');
+      if (!resultData) {
+        setStatus(lastRigged ? t(lang, 'retopoReadyStatus') : `${stats.name} — ${fmtN(stats.tris)} tris`, true);
+      }
+    }
+  };
+  $('btn-signin').onclick = () => alert(t(lang, 'signinDemo'));
   $('btn-optimize').onclick = doOptimize;
   $('btn-export').onclick = doExport;
   $('input-target-quads').onchange = () => { if (model) setSteps(2); };
@@ -265,5 +280,7 @@ function init() {
     if (document.fullscreenElement) document.exitFullscreen();
     else el.requestFullscreen?.();
   };
+  applyI18n(lang);
+  $('btn-lang').textContent = lang === 'vi' ? 'VI / EN' : 'EN / VI';
 }
 document.addEventListener('DOMContentLoaded', init);

@@ -1,0 +1,96 @@
+{
+  "generatedAt": "2026-11-29T01:32:07.426Z",
+  "note": "Phase 5D: Model Validator, Model Metadata, 3D File Validator. Bộ check/metadata là của bản clone (không phải của 3DLabTools gốc — 20 tool gốc đang \"Sắp ra mắt\"). Sanity trên file nv2 thật trong ~/workspace/nhanvat23, chỉ đọc, không copy vào repo. File rigged (nhanvat2_Rigged.glb) được CHẤP NHẬN với cảnh báo skin/binding (theo quyết định user 2026-11-29), không bị từ chối.",
+  "results": {
+    "file1": {
+      "file": "nhanvat2_1.glb",
+      "size": 2438360,
+      "sha256": "fdcbc7bca62a462797cc905331bee9fd8385416176e9011d43383c0febf666dd",
+      "verdict": "Đạt",
+      "passes": 10,
+      "warnings": 0,
+      "errors": 0,
+      "generator": "Tripo",
+      "counts": {
+        "scenes": 1,
+        "nodes": 1,
+        "meshes": 1,
+        "materials": 1,
+        "textures": 3,
+        "images": 3,
+        "animations": 0,
+        "skins": 0,
+        "joints": 0,
+        "accessors": 4,
+        "bufferViews": 7,
+        "buffers": 1
+      },
+      "triangles": 50000,
+      "nanValues": 0,
+      "degenerateTris": 0,
+      "skin": null
+    },
+    "file2": {
+      "file": "nhanvat2_Rigged.glb",
+      "size": 3198116,
+      "sha256": "aa5e7d61ac18c193d5dcc5a79686e8b54ce95633377396f3931ebe79a8b5faee",
+      "verdict": "Cần xem lại",
+      "passes": 9,
+      "warnings": 1,
+      "errors": 0,
+      "generator": "Khronos glTF Blender I/O v4.2.57",
+      "counts": {
+        "scenes": 1,
+        "nodes": 23,
+        "meshes": 1,
+        "materials": 1,
+        "textures": 3,
+        "images": 3,
+        "animations": 0,
+        "skins": 1,
+        "joints": 21,
+        "accessors": 7,
+        "bufferViews": 10,
+        "buffers": 1
+      },
+      "triangles": 50000,
+      "nanValues": 0,
+      "degenerateTris": 0,
+      "skin": {
+        "vertexCount": 37637,
+        "unweightedVerts": 0,
+        "overOneVerts": 0,
+        "invalidJoints": 0,
+        "maxInfluences": 2
+      }
+    },
+    "file3": {
+      "file": "nhanvat2_NeckFix.glb",
+      "size": 2519632,
+      "sha256": "561f08b554116eb1f99c758ca3f308d3197755e8801459610930921769080616",
+      "verdict": "Đạt",
+      "passes": 10,
+      "warnings": 0,
+      "errors": 0,
+      "generator": "Khronos glTF Blender I/O v4.2.57",
+      "counts": {
+        "scenes": 1,
+        "nodes": 1,
+        "meshes": 1,
+        "materials": 2,
+        "textures": 3,
+        "images": 3,
+        "animations": 0,
+        "skins": 0,
+        "joints": 0,
+        "accessors": 8,
+        "bufferViews": 11,
+        "buffers": 1
+      },
+      "triangles": 52016,
+      "nanValues": 0,
+      "degenerateTris": 0,
+      "skin": null
+    }
+  }
+}

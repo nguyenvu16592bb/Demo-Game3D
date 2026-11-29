@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Texture Optimizer — Demo-Game3D</title>
+<title data-i18n="texPageTitle">Texture Optimizer — Demo-Game3D</title>
 <link rel="stylesheet" href="../css/main.css">
 <script type="importmap">
 { "imports": {
@@ -15,110 +15,110 @@
 <body>
 <header class="top">
   <div class="logo">Demo<span>-Game3D</span></div>
-  <h1>Texture Optimizer</h1>
-  <button id="btn-flow" title="Quy trình 4 bước">?</button>
-  <button id="btn-what">Công cụ này làm gì</button>
-  <span id="char-status" class="status bad">Chưa tải mô hình</span>
-  <button id="btn-import" class="primary">Import Model</button>
+  <h1 data-i18n="texHeading">Texture Optimizer</h1>
+  <button id="btn-flow" data-i18n-title="texFlowTitle" title="Quy trình 4 bước">?</button>
+  <button id="btn-what" data-i18n="whatDoes">Công cụ này làm gì</button>
+  <span id="char-status" class="status bad" data-i18n="texStatusEmpty">Chưa tải mô hình</span>
+  <button id="btn-import" class="primary" data-i18n="importModel">Import Model</button>
   <button id="btn-lang">VI / EN</button>
-  <button onclick="alert('Bản clone demo — không cần đăng nhập.')">Đăng nhập</button>
-  <button id="btn-upload">Tải lên</button>
+  <button id="btn-signin" data-i18n="signIn">Đăng nhập</button>
+  <button id="btn-upload" data-i18n="upload">Tải lên</button>
   <input type="file" id="file-input" accept=".glb" hidden>
   <div id="what-box">
-    <p>Đo UV và texture của GLB (tĩnh hoặc đã rig — file rigged chỉ xử lý hình học/UV, không giữ skin/binding), tạo UV còn thiếu, bake bản đồ, thu nhỏ và nén texture rồi xuất.</p>
-    <p class="muted">Hãy nhập một GLB. Texture Optimizer đo UV và texture của nó, đề xuất những gì cần sửa và thực hiện ngay trên trình duyệt. Up to 100 MB. UV generation and baking up to 500,000 triangles. GLB (tĩnh hoặc đã rig — file rigged chỉ xử lý hình học/UV, không giữ skin/binding).</p>
-    <p class="muted">Baking có thể thay đổi diện mạo. UV và texture được tối ưu trong trình duyệt. Bản đồ bake trong bản clone này là xấp xỉ (AO: curvature proxy; Normal: pháp tuyến mặt) — không phải ray-traced bake.</p>
+    <p data-i18n="texWhat1">Đo UV và texture của GLB (tĩnh hoặc đã rig — file rigged chỉ xử lý hình học/UV, không giữ skin/binding), tạo UV còn thiếu, bake bản đồ, thu nhỏ và nén texture rồi xuất.</p>
+    <p class="muted" data-i18n="texWhat2">Hãy nhập một GLB. Texture Optimizer đo UV và texture của nó, đề xuất những gì cần sửa và thực hiện ngay trên trình duyệt. Up to 100 MB. UV generation and baking up to 500,000 triangles. GLB (tĩnh hoặc đã rig — file rigged chỉ xử lý hình học/UV, không giữ skin/binding).</p>
+    <p class="muted" data-i18n="texWhat3">Baking có thể thay đổi diện mạo. UV và texture được tối ưu trong trình duyệt. Bản đồ bake trong bản clone này là xấp xỉ (AO: curvature proxy; Normal: pháp tuyến mặt) — không phải ray-traced bake.</p>
   </div>
 </header>
 <div class="layout viewer-layout">
   <div class="left-col">
     <nav class="side">
-      <a href="3d-viewer.html">Trình xem <span class="tag">Viewer</span></a>
-      <a href="analyzer.html">Phân tích</a>
-      <a href="mesh-cleaner.html">Làm sạch</a>
-      <a href="retopology.html">Retopology</a>
-      <a href="lod.html">LOD</a>
-      <a href="texture.html" class="active">Texture <span class="tag">●</span></a>
-      <a href="animation.html">Hoạt ảnh</a>
-      <a href="landscape.html">Cảnh quan</a>
+      <a href="3d-viewer.html"><span data-i18n="navViewerFull">Trình xem 3D</span> <span class="tag">Viewer</span></a>
+      <a href="analyzer.html" data-i18n="navAnalyzer">Phân tích</a>
+      <a href="mesh-cleaner.html" data-i18n="navCleaner">Làm sạch</a>
+      <a href="retopology.html" data-i18n="navRetopo">Retopology</a>
+      <a href="lod.html" data-i18n="navLod">LOD</a>
+      <a href="texture.html" class="active"><span data-i18n="navTexture">Texture</span> <span class="tag">●</span></a>
+      <a href="animation.html" data-i18n="navAnimation">Hoạt ảnh</a>
+      <a href="landscape.html" data-i18n="navLandscape">Cảnh quan</a>
       <a href="../index.html">← Tất cả công cụ</a>
     </nav>
     <aside class="packs">
-      <h2>UV, BAKE VÀ TEXTURE</h2>
-      <p>Hãy nhập một GLB. Texture Optimizer đo UV và texture của nó, đề xuất những gì cần sửa và thực hiện ngay trên trình duyệt. Up to 100 MB. UV generation and baking up to 500,000 triangles. GLB (tĩnh hoặc đã rig — file rigged chỉ xử lý hình học/UV, không giữ skin/binding).</p>
-      <p class="muted">Đo UV và texture của GLB (tĩnh hoặc đã rig — file rigged chỉ xử lý hình học/UV, không giữ skin/binding), tạo UV còn thiếu, bake bản đồ, thu nhỏ và nén texture rồi xuất.</p>
-      <section><h3 style="font-size:12px;color:var(--muted)">TỐI ƯU TEXTURE</h3>
-        <label>Kích thước tối đa <select id="sel-maxdim" style="width:100%">
+      <h2 data-i18n="texPanelTitle">UV, BAKE VÀ TEXTURE</h2>
+      <p data-i18n="texPanelIntro">Hãy nhập một GLB. Texture Optimizer đo UV và texture của nó, đề xuất những gì cần sửa và thực hiện ngay trên trình duyệt. Up to 100 MB. UV generation and baking up to 500,000 triangles. GLB (tĩnh hoặc đã rig — file rigged chỉ xử lý hình học/UV, không giữ skin/binding).</p>
+      <p class="muted" data-i18n="texPanelNote">Đo UV và texture của GLB (tĩnh hoặc đã rig — file rigged chỉ xử lý hình học/UV, không giữ skin/binding), tạo UV còn thiếu, bake bản đồ, thu nhỏ và nén texture rồi xuất.</p>
+      <section><h3 style="font-size:12px;color:var(--muted)" data-i18n="texOptTitle">TỐI ƯU TEXTURE</h3>
+        <label><span data-i18n="texMaxDim">Kích thước tối đa</span> <select id="sel-maxdim" style="width:100%">
           <option value="512" selected>512 px</option>
           <option value="1024">1024 px</option>
-          <option value="2048">2048 px (giữ nguyên 1024)</option>
-          <option value="4096">Không thu nhỏ</option>
+          <option value="2048" data-i18n="texMaxDimKeep">2048 px (giữ nguyên 1024)</option>
+          <option value="4096" data-i18n="texMaxDimNone">Không thu nhỏ</option>
         </select></label><br>
-        <label>Định dạng đích <select id="sel-format" style="width:100%">
+        <label><span data-i18n="texFormat">Định dạng đích</span> <select id="sel-format" style="width:100%">
           <option value="webp" selected>WebP</option>
           <option value="jpg">JPG</option>
           <option value="png">PNG</option>
         </select></label><br>
-        <label>Chất lượng <input type="range" id="opt-quality" min="0.5" max="1" step="0.05" value="0.85"> <span id="quality-val">0.85</span></label>
+        <label><span data-i18n="texQuality">Chất lượng</span> <input type="range" id="opt-quality" min="0.5" max="1" step="0.05" value="0.85"> <span id="quality-val">0.85</span></label>
       </section>
-      <section><h3 style="font-size:12px;color:var(--muted)">UV VÀ BAKE</h3>
-        <label><input type="checkbox" id="opt-genuv" checked> Tạo UV còn thiếu (box projection)</label><br>
-        <label><input type="checkbox" id="opt-bake-ao"> Bake AO (xấp xỉ)</label><br>
-        <label><input type="checkbox" id="opt-bake-normal"> Bake Normal (xấp xỉ)</label><br>
-        <p class="muted">Baking có thể thay đổi diện mạo. Bản đồ bake là xấp xỉ, không phải ray-traced.</p>
+      <section><h3 style="font-size:12px;color:var(--muted)" data-i18n="texUvBakeTitle">UV VÀ BAKE</h3>
+        <label><input type="checkbox" id="opt-genuv" checked> <span data-i18n="texGenUv">Tạo UV còn thiếu (box projection)</span></label><br>
+        <label><input type="checkbox" id="opt-bake-ao"> <span data-i18n="texBakeAo">Bake AO (xấp xỉ)</span></label><br>
+        <label><input type="checkbox" id="opt-bake-normal"> <span data-i18n="texBakeNormal">Bake Normal (xấp xỉ)</span></label><br>
+        <p class="muted" data-i18n="texBakeNote">Baking có thể thay đổi diện mạo. Bản đồ bake là xấp xỉ, không phải ray-traced.</p>
       </section>
       <div class="actions">
-        <button id="btn-apply" class="primary" disabled>Áp dụng tối ưu</button>
-        <button id="btn-export" class="primary" disabled>Xuất GLB đã tối ưu</button>
+        <button id="btn-apply" class="primary" disabled data-i18n="texApply">Áp dụng tối ưu</button>
+        <button id="btn-export" class="primary" disabled data-i18n="texExport">Xuất GLB đã tối ưu</button>
       </div>
-      <p class="muted">Nút Xuất chỉ bật sau khi đã áp dụng tối ưu. GLB · Được xử lý trong trình duyệt của bạn. Không có gì được tải lên.</p>
+      <p class="muted" data-i18n="texExportNote">Nút Xuất chỉ bật sau khi đã áp dụng tối ưu. GLB · Được xử lý trong trình duyệt của bạn. Không có gì được tải lên.</p>
     </aside>
   </div>
   <main class="workspace">
     <div id="viewport">
       <div class="toolbar">
-        <button id="btn-orig" class="on">Bản gốc</button>
-        <button id="btn-opt" disabled>Đã tối ưu</button>
+        <button id="btn-orig" class="on" data-i18n="texViewOriginal">Bản gốc</button>
+        <button id="btn-opt" disabled data-i18n="texViewOptimized">Đã tối ưu</button>
         <span style="flex:1"></span>
-        <label style="align-self:center;background:rgba(38,42,51,.92);padding:6px 9px;border-radius:8px;font-size:13px"><input type="checkbox" id="opt-wire"> Khung dây</label>
-        <button id="btn-reset-view">Đặt lại camera</button>
+        <label style="align-self:center;background:rgba(38,42,51,.92);padding:6px 9px;border-radius:8px;font-size:13px"><input type="checkbox" id="opt-wire"> <span data-i18n="texWire">Khung dây</span></label>
+        <button id="btn-reset-view" data-i18n="resetCamera">Đặt lại camera</button>
       </div>
       <div id="empty-state">
-        <h2>Nhập một GLB (tĩnh hoặc đã rig) để đo UV và texture của nó rồi tối ưu, kèm kết quả đã đo.</h2>
-        <button id="btn-import2" class="primary">Import Model</button>
-        <p><a href="https://3dlabtools.com/resources">Mở từ Tài nguyên</a></p>
-        <p class="muted">GLB · Được xử lý trong trình duyệt của bạn. Không có gì được tải lên.</p>
+        <h2 data-i18n="texEmptyTitle">Nhập một GLB (tĩnh hoặc đã rig) để đo UV và texture của nó rồi tối ưu, kèm kết quả đã đo.</h2>
+        <button id="btn-import2" class="primary" data-i18n="importModel">Import Model</button>
+        <p><a href="https://3dlabtools.com/resources" data-i18n="texEmptyResources">Mở từ Tài nguyên</a></p>
+        <p class="muted" data-i18n="texEmptyFormats">GLB · Được xử lý trong trình duyệt của bạn. Không có gì được tải lên.</p>
       </div>
     </div>
     <div>
-      <h3 style="margin:4px 0">Các bước quy trình / Workflow steps</h3>
+      <h3 style="margin:4px 0" data-i18n="texStepsTitle">Các bước quy trình</h3>
       <div id="steps">
-        <span class="step active">1. Import a GLB</span>
-        <span class="step">2. Review UV and texture</span>
-        <span class="step">3. Apply optimization</span>
-        <span class="step">4. Export optimized GLB</span>
+        <span class="step active" data-i18n="texStep1">1. Import a GLB</span>
+        <span class="step" data-i18n="texStep2">2. Review UV and texture</span>
+        <span class="step" data-i18n="texStep3">3. Apply optimization</span>
+        <span class="step" data-i18n="texStep4">4. Export optimized GLB</span>
       </div>
-      <p class="muted" id="next-label">Tiếp theo: nhập một GLB (tĩnh hoặc đã rig).</p>
+      <p class="muted" id="next-label" data-i18n="texNext1">Tiếp theo: nhập một GLB (tĩnh hoặc đã rig).</p>
     </div>
-    <p class="muted">Quay quanh: kéo · Di chuyển: kéo chuột phải · Thu phóng: cuộn</p>
+    <p class="muted" data-i18n="orbitHintShort">Quay quanh: kéo · Di chuyển: kéo chuột phải · Thu phóng: cuộn</p>
   </main>
   <aside class="state">
-    <h2>KẾT QUẢ / RESULTS</h2>
+    <h2 data-i18n="texResultsTitle">KẾT QUẢ</h2>
     <div id="tex-results">
-      <p class="muted">UV, bản đồ đã bake, số liệu texture và kết quả kiểm chứng sẽ xuất hiện ở đây khi mô hình được tải.</p>
+      <p class="muted" data-i18n="texResultsEmpty">UV, bản đồ đã bake, số liệu texture và kết quả kiểm chứng sẽ xuất hiện ở đây khi mô hình được tải.</p>
     </div>
   </aside>
 </div>
 <dialog id="flow-dialog">
-  <h3>Texture Optimizer — quy trình 4 bước</h3>
+  <h3 data-i18n="texFlowHeading">Texture Optimizer — quy trình 4 bước</h3>
   <ol>
-    <li><b>Import a GLB</b> — nhập một GLB (tĩnh hoặc đã rig — file rigged chỉ xử lý UV/texture, không giữ skin/binding; tối đa 100 MB).</li>
-    <li><b>Review UV and texture</b> — xem UV (tràn [0,1]? texel density?), danh sách texture thật (tên, MIME, dung lượng, kích thước) và đề xuất sửa.</li>
-    <li><b>Apply optimization</b> — tạo UV còn thiếu (box projection), thu nhỏ + nén texture (PNG / JPG / WebP), bake AO + Normal (xấp xỉ).</li>
-    <li><b>Export optimized GLB</b> — tải xuống GLB đã tối ưu (nút chỉ bật sau bước 3).</li>
+    <li data-i18n="texFlow1">Import a GLB — nhập một GLB (tĩnh hoặc đã rig — file rigged chỉ xử lý UV/texture, không giữ skin/binding; tối đa 100 MB).</li>
+    <li data-i18n="texFlow2">Review UV and texture — xem UV (tràn [0,1]? texel density?), danh sách texture thật (tên, MIME, dung lượng, kích thước) và đề xuất sửa.</li>
+    <li data-i18n="texFlow3">Apply optimization — tạo UV còn thiếu (box projection), thu nhỏ + nén texture (PNG / JPG / WebP), bake AO + Normal (xấp xỉ).</li>
+    <li data-i18n="texFlow4">Export optimized GLB — tải xuống GLB đã tối ưu (nút chỉ bật sau bước 3).</li>
   </ol>
-  <p class="muted">Baking có thể thay đổi diện mạo. UV và texture được tối ưu trong trình duyệt.</p>
-  <div class="actions"><button id="btn-close-flow" class="primary">Đóng</button></div>
+  <p class="muted" data-i18n="texFlowNote">Baking có thể thay đổi diện mạo. UV và texture được tối ưu trong trình duyệt.</p>
+  <div class="actions"><button id="btn-close-flow" class="primary" data-i18n="close">Đóng</button></div>
 </dialog>
 <div id="toast"></div>
 <script type="module" src="../js/texture-app.js"></script>

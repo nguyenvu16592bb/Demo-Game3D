@@ -1,10 +1,111 @@
 <!DOCTYPE html>
 <html lang="vi">
-<head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Texture Converter — Demo-Game3D</title><link rel="stylesheet" href="../css/main.css"></head>
-<body><div class="home">
-<div class="logo">Demo<span>-Game3D</span></div>
-<h1>Texture Converter <span class="badge soon">Sắp ra mắt</span></h1>
-<p>DANH MỤC — chỉ có tên trên trang gốc, không mô tả. Sắp ra mắt — chưa làm trong bản clone.</p>
-<p><a href="../index.html">← Tất cả công cụ</a></p>
-</div></body></html>
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Texture Converter — Demo-Game3D</title>
+<link rel="stylesheet" href="../css/main.css">
+</head>
+<body>
+<header class="top">
+  <div class="logo">Demo<span>-Game3D</span></div>
+  <h1>Texture Converter</h1>
+  <button id="btn-flow" title="Quy trình các bước">?</button>
+  <button id="btn-what">Công cụ này làm gì</button>
+  <span id="char-status" class="status bad">Chưa chọn ảnh</span>
+  <button id="btn-import" class="primary">Chọn ảnh</button>
+  <button id="btn-upload">Tải lên</button>
+  <input type="file" id="file-input" accept=".png,.jpg,.jpeg,.webp" multiple hidden>
+  <div id="what-box">
+    <h3>Texture Converter làm gì — 4 bước</h3>
+    <ol>
+      <li>Chọn một hoặc nhiều ảnh PNG / JPG / WebP.</li>
+      <li>Chọn định dạng đích (PNG / JPG / WebP), resize và chất lượng.</li>
+      <li>Chuyển đổi tất cả trong trình duyệt bằng canvas.</li>
+      <li>Tải từng ảnh đã chuyển xuống (không đóng gói ZIP).</li>
+    </ol>
+    <p class="muted">Trình duyệt KHÔNG đóng gói ZIP — mỗi ảnh tải xuống riêng. JPG không giữ kênh alpha: ảnh PNG/WebP có vùng trong suốt chuyển sang JPG sẽ mất alpha (nền đen).</p>
+  </div>
+</header>
+<div class="layout viewer-layout">
+  <div class="left-col">
+    <nav class="side">
+      <a href="3d-viewer.html">Trình xem 3D</a>
+      <a href="analyzer.html">Phân tích</a>
+      <a href="mesh-cleaner.html">Làm sạch</a>
+      <a href="retopology.html">Retopology</a>
+      <a href="lod.html">LOD</a>
+      <a href="texture.html">Texture</a>
+      <a href="animation.html">Hoạt ảnh</a>
+      <a href="landscape.html">Cảnh quan</a>
+      <a href="../index.html">← Tất cả công cụ</a>
+    </nav>
+    <aside id="scene-panel">
+      <h2>CHUYỂN ĐỊNH DẠNG ẢNH</h2>
+      <p class="muted">Chọn nhiều ảnh cùng lúc, chuyển PNG ↔ JPG ↔ WebP, tùy chọn resize. Tối đa 100 MB tổng.</p>
+      <section><h3>ĐỊNH DẠNG ĐÍCH</h3>
+        <label><input type="radio" name="target" value="png"> PNG (giữ alpha, file lớn)</label><br>
+        <label><input type="radio" name="target" value="jpg"> JPG (nhỏ, mất alpha)</label><br>
+        <label><input type="radio" name="target" value="webp" checked> WebP (nhỏ, giữ alpha)</label>
+      </section>
+      <section><h3>KÍCH THƯỚC &amp; CHẤT LƯỢNG</h3>
+        <label>Resize (cạnh dài nhất) <select id="sel-maxdim" style="width:100%">
+          <option value="0" selected>Giữ nguyên kích thước</option>
+          <option value="4096">Tối đa 4096 px</option>
+          <option value="2048">Tối đa 2048 px</option>
+          <option value="1024">Tối đa 1024 px</option>
+          <option value="512">Tối đa 512 px</option>
+        </select></label><br>
+        <label>Chất lượng (JPG/WebP) <input type="range" id="opt-quality" min="0.5" max="1" step="0.05" value="0.85"> <span id="quality-val">0.85</span></label>
+      </section>
+      <p id="alpha-warn" class="warn" hidden></p>
+      <p class="muted">Trình duyệt KHÔNG đóng gói ZIP — mỗi ảnh tải xuống riêng (nút “Tải tất cả” tải lần lượt từng file). JPG không giữ kênh alpha.</p>
+      <div class="actions">
+        <button id="btn-convert" class="primary">Chuyển đổi tất cả</button>
+        <button id="btn-download-all" class="primary" disabled>Tải tất cả (từng file)</button>
+        <button id="btn-clear">Xóa hết</button>
+      </div>
+    </aside>
+  </div>
+  <main class="workspace">
+    <div>
+      <p id="img-summary" class="muted">Chưa chọn ảnh nào.</p>
+      <p class="muted">Chọn nhiều file cùng lúc được. <button id="btn-import2" class="primary">Chọn ảnh</button></p>
+      <table style="width:100%;font-size:13px;border-collapse:collapse">
+        <tr><th align="left">Tên file</th><th align="left">Kích thước</th><th align="left">Dung lượng</th><th align="left">Sau resize</th><th align="left">Trạng thái</th><th align="left">File xuất</th><th align="left"></th></tr>
+        <tbody id="img-list"><tr><td colspan="7" class="muted">Chưa chọn ảnh nào. Chọn nhiều file cùng lúc được.</td></tr></tbody>
+      </table>
+    </div>
+    <div>
+      <h3 style="margin:4px 0">Các bước quy trình</h3>
+      <div id="steps">
+        <span class="step">1. Chọn ảnh</span>
+        <span class="step">2. Chọn định dạng đích</span>
+        <span class="step">3. Chuyển đổi tất cả</span>
+        <span class="step">4. Tải từng ảnh xuống</span>
+      </div>
+      <p class="muted" id="next-label"></p>
+    </div>
+  </main>
+  <aside class="state">
+    <h2>KẾT QUẢ</h2>
+    <p class="muted">Bảng danh sách ảnh và nút tải từng file nằm ở khung giữa.</p>
+    <p class="muted">Trình duyệt KHÔNG đóng gói ZIP — mỗi ảnh tải xuống riêng.</p>
+    <p class="muted">JPG không giữ kênh alpha; WebP và PNG giữ alpha.</p>
+  </aside>
+</div>
+<dialog id="flow-dialog">
+  <h3>Texture Converter — quy trình 4 bước</h3>
+  <ol>
+    <li>Chọn một hoặc nhiều ảnh PNG / JPG / WebP.</li>
+    <li>Chọn định dạng đích (PNG / JPG / WebP), resize và chất lượng.</li>
+    <li>Chuyển đổi tất cả trong trình duyệt bằng canvas.</li>
+    <li>Tải từng ảnh đã chuyển xuống (không đóng gói ZIP).</li>
+  </ol>
+  <p class="muted">Trình duyệt KHÔNG đóng gói ZIP — mỗi ảnh tải xuống riêng. JPG không giữ kênh alpha: ảnh PNG/WebP có vùng trong suốt chuyển sang JPG sẽ mất alpha (nền đen).</p>
+  <div class="actions"><button id="btn-close-flow" class="primary">Đóng</button></div>
+</dialog>
+<div id="toast"></div>
+<script type="module" src="../js/texture-converter-app.js"></script>
+</body>
+</html>

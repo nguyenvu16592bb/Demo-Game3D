@@ -1,10 +1,100 @@
 <!DOCTYPE html>
 <html lang="vi">
-<head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Model Validator — Demo-Game3D</title><link rel="stylesheet" href="../css/main.css"></head>
-<body><div class="home">
-<div class="logo">Demo<span>-Game3D</span></div>
-<h1>Model Validator <span class="badge soon">Sắp ra mắt</span></h1>
-<p>DANH MỤC — chỉ có tên trên trang gốc, không mô tả. Sắp ra mắt — chưa làm trong bản clone.</p>
-<p><a href="../index.html">← Tất cả công cụ</a></p>
-</div></body></html>
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Model Validator — Demo-Game3D</title>
+<link rel="stylesheet" href="../css/main.css">
+<script type="importmap">
+{ "imports": {
+  "three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js",
+  "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/"
+} }
+</script>
+<style>
+.check-table { width: 100%; border-collapse: collapse; font-size: 13px; margin: 10px 0; }
+.check-table th, .check-table td { border-bottom: 1px solid var(--border); padding: 6px 8px; text-align: left; vertical-align: top; }
+.check-table th { color: var(--muted); font-size: 12px; }
+.check-table code { word-break: break-all; font-size: 12px; }
+.verdict-ok { color: var(--ok); } .verdict-warn { color: var(--warn); } .verdict-bad { color: var(--bad); }
+.nav-group { font-size: 12px; color: var(--muted); padding: 10px 12px 2px; letter-spacing: .06em; }
+</style>
+</head>
+<body>
+<header class="top">
+  <div class="logo">Demo<span>-Game3D</span></div>
+  <h1>Model Validator</h1>
+  <button id="btn-help" title="Trợ giúp">?</button>
+  <button id="btn-what">Công cụ này làm gì</button>
+  <span id="char-status" class="status bad">Chưa tải mô hình</span>
+  <button id="btn-import" class="primary">Import Model</button>
+  <input type="file" id="file-input" accept=".glb,.gltf,.fbx,.obj,.stl" hidden>
+  <div id="what-box">
+    <p>Model Validator kiểm tra mô hình 3D ngay trong trình duyệt: cấu trúc file, NaN trong position, tam giác suy biến, thiếu normal/UV, đỉnh không có skin weight trên mesh rigged, texture tham chiếu bị thiếu và clip animation lỗi — rồi kết luận Đạt / Cần xem lại / Lỗi và xuất báo cáo JSON.</p>
+    <p class="muted">Bộ check này là của bản clone (tham khảo ý tưởng Analyzer), không phải bộ check gốc của 3DLabTools — tool gốc chưa công bố nên không có bộ check gốc để đối chiếu. File đã rig chỉ được kiểm tra hình học + skin weight, không sửa skeleton/binding. Mọi thứ xử lý local, không tải lên đâu cả. GLB · glTF · FBX · OBJ · STL, tối đa 100 MB.</p>
+  </div>
+</header>
+<div class="layout viewer-layout">
+  <div class="left-col">
+    <nav class="side">
+      <a href="3d-viewer.html">Trình xem 3D</a>
+      <a href="analyzer.html">Phân tích</a>
+      <a href="mesh-cleaner.html">Làm sạch</a>
+      <a href="retopology.html">Retopology</a>
+      <a href="lod.html">LOD</a>
+      <a href="texture.html">Texture</a>
+      <a href="animation.html">Hoạt ảnh</a>
+      <a href="landscape.html">Cảnh quan</a>
+      <div class="nav-group">VÒNG 5 — CÔNG CỤ MỚI</div>
+      <a href="model-validator.html" class="active">Model Validator <span class="tag">●</span></a>
+      <a href="model-metadata.html">Model Metadata</a>
+      <a href="file-validator.html">3D File Validator</a>
+      <a href="../index.html">← Tất cả công cụ</a>
+    </nav>
+    <aside id="scene-panel">
+      <h2>KIỂM TRA MÔ HÌNH</h2>
+      <p class="muted">Nhập một mô hình, bấm “Chạy kiểm tra” để chạy bộ check, rồi xuất báo cáo JSON.</p>
+      <section><h3>BỘ CHECK (BẢN CLONE)</h3>
+        <p class="muted">Cấu trúc file hợp lệ · NaN trong position · Tam giác suy biến · Thiếu normal / UV · Đỉnh rigged không có skin weight · Texture tham chiếu bị thiếu · Clip animation lỗi.</p>
+      </section>
+      <div class="actions">
+        <button id="btn-run" class="primary" disabled>Chạy kiểm tra</button>
+        <button id="btn-export" class="primary" disabled>Xuất báo cáo JSON</button>
+      </div>
+      <p class="muted">Verdict: Đạt (0 lỗi, 0 cảnh báo) · Cần xem lại (có cảnh báo) · Lỗi (có lỗi). Nút Xuất chỉ bật sau khi có kết quả.</p>
+    </aside>
+  </div>
+  <main class="workspace">
+    <div id="viewport">
+      <div class="toolbar">
+        <button id="btn-reset-view">Đặt lại camera</button>
+      </div>
+      <div id="empty-state">
+        <h2>Chưa tải mô hình</h2>
+        <p>Nhập một mô hình để kiểm tra, hoặc kéo-thả file vào viewport.</p>
+        <button id="btn-import2" class="primary">Import Model</button>
+        <p class="muted">GLB · glTF · FBX · OBJ · STL · Tối đa 100 MB · File chỉ ở trong trình duyệt của bạn.</p>
+      </div>
+    </div>
+    <div>
+      <h3 style="margin:4px 0">Các bước quy trình</h3>
+      <div id="steps">
+        <span class="step active">1. Nhập mô hình</span>
+        <span class="step">2. Chạy kiểm tra</span>
+        <span class="step">3. Xuất báo cáo</span>
+      </div>
+      <p class="muted" id="next-label">Tiếp theo: nhập một mô hình (GLB / glTF / FBX / OBJ / STL).</p>
+    </div>
+    <p class="muted">Quay quanh: kéo · Di chuyển: kéo chuột phải · Thu phóng: cuộn</p>
+  </main>
+  <aside class="state">
+    <h2>KẾT QUẢ KIỂM TRA</h2>
+    <div id="val-results">
+      <p class="muted">Số lỗi, cảnh báo, pass và verdict sẽ xuất hiện ở đây khi mô hình được tải và kiểm tra.</p>
+    </div>
+  </aside>
+</div>
+<div id="toast"></div>
+<script type="module" src="../js/model-validator-app.js"></script>
+</body>
+</html>

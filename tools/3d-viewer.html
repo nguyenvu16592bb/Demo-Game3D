@@ -3,8 +3,9 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Trình xem 3D — Demo-Game3D 3D Viewer</title>
-<link rel="stylesheet" href="../css/main.css">
+<title data-i18n="vxTitle">Trình xem 3D trực tuyến – Xem mô hình GLB, glTF &amp; FBX</title>
+<meta name="description" content="Xem và kiểm tra mô hình 3D trực tiếp trên trình duyệt. Mở tệp GLB, glTF và FBX với cây cảnh, vật liệu, hoạt ảnh, kích thước và nhiều hơn nữa.">
+<link rel="stylesheet" href="../css/viewer-exact.css">
 <script type="importmap">
 { "imports": {
   "three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js",
@@ -13,166 +14,241 @@
 </script>
 </head>
 <body>
-<header class="top">
-  <div class="logo">Demo<span>-Game3D</span></div>
-  <span id="crumb">Trình xem 3D / Chưa tải mô hình</span>
-  <button id="btn-help" title="Trợ giúp">?</button>
-  <button id="btn-what">Công cụ này làm gì</button>
-  <button id="btn-import" class="primary">Import Model</button>
-  <button id="btn-my-models">Mô hình của tôi</button>
-  <button id="btn-save" disabled>Lưu</button>
-  <button id="btn-close-panel" title="Ẩn/hiện panel cảnh">×</button>
-  <button id="btn-lang">VI / EN</button>
-  <button onclick="alert('Bản clone demo — không cần đăng nhập.')">Đăng nhập</button>
-  <button id="btn-upload">Tải lên</button>
-  <input type="file" id="file-input" accept=".glb,.gltf,.fbx" hidden>
-  <div id="what-box">
-    <h3>Trình xem 3D làm gì — 4 bước</h3>
-    <ol>
-      <li><b>Nhập mô hình</b> — GLB · glTF · FBX, file chỉ ở trên máy của bạn.</li>
-      <li><b>Kiểm tra và chỉnh sửa</b> — hình học, vật liệu, lưới, texture, hoạt ảnh; căn giữa, đặt xuống mặt đất, xoay, đo, chú thích.</li>
-      <li><b>Xem trước hoạt ảnh</b> — phát clip trong mô hình (nếu có).</li>
-      <li><b>Tải xuống GLB gốc</b> — tải lại đúng file gốc đã nhập.</li>
-    </ol>
-    <p class="muted">Ghi chú: nút Đo lường và Chia sẻ/Embed không thấy khi chưa có model (chưa quan sát được) nên bản clone không bịa thêm — xem docs/PHASES.md.</p>
-  </div>
+<header class="vx-header">
+  <div class="vx-logo">3DLab<em>Tools</em></div>
+  <span class="vx-crumb-sep">/</span>
+  <span class="vx-crumb" data-i18n="vxCrumb">Trình xem 3D</span>
+  <button id="vx-btn-help" class="vx-btn-icon" title="Công cụ này làm gì" data-i18n-title="vxWhatBtn">?</button>
+  <button id="vx-btn-what" class="vx-btn-ghost" data-i18n="vxWhatBtn">Công cụ này làm gì</button>
+  <span id="vx-status" class="vx-status" data-i18n="vxStatusEmpty">Chưa tải mô hình</span>
+  <span class="vx-spacer"></span>
+  <button id="vx-btn-import" class="vx-btn-primary" data-i18n="vxImport">Import Model</button>
+  <button id="vx-btn-my-models" class="vx-btn" data-i18n="vxMyModels">Mô hình của tôi</button>
+  <button id="vx-btn-save" class="vx-btn" disabled data-i18n="vxSave">Lưu</button>
+  <button id="vx-btn-upload" class="vx-btn" data-i18n="vxUpload">Tải lên</button>
+  <button id="vx-btn-account" class="vx-btn" data-i18n="vxAccount">Tài khoản</button>
+  <button id="vx-btn-lang" class="vx-btn">VI / EN</button>
+  <input type="file" id="vx-file-input" accept=".glb,.gltf,.fbx" hidden>
 </header>
-<div class="layout viewer-layout">
-  <div class="left-col">
-    <nav class="side">
-      <a href="3d-viewer.html" class="active">Trình xem <span class="tag">●</span></a>
-      <a href="analyzer.html">Phân tích</a>
-      <a href="mesh-cleaner.html">Làm sạch</a>
-      <a href="retopology.html">Retopology</a>
-      <a href="lod.html">LOD</a>
-      <a href="texture.html">Texture</a>
-      <a href="animation.html">Hoạt ảnh</a>
-      <a href="landscape.html">Cảnh quan</a>
-    </nav>
-    <aside id="scene-panel">
-      <h2>CẢNH / SCENE</h2>
-      <section><h3>CAMERA</h3>
-        <div class="btn-row">
-          <button data-cam="front">Front</button><button data-cam="back">Back</button>
-          <button data-cam="left">Left</button><button data-cam="right">Right</button>
-          <button data-cam="top">Top</button><button data-cam="bottom">Bottom</button>
-          <button data-cam="iso">Iso</button>
-        </div>
-      </section>
-      <section><h3>CHẾ ĐỘ XEM</h3>
-        <label><input type="checkbox" id="opt-autorotate"> Tự xoay</label><br>
-        <label><input type="checkbox" id="opt-grid" checked> Lưới</label><br>
-        <label><input type="checkbox" id="opt-axes"> Trục</label><br>
-        <label><input type="checkbox" id="opt-shadows" checked> Bóng đổ</label><br>
-        <label>Phép chiếu <select id="sel-projection"><option>Phối cảnh</option></select></label><br>
-        <label>FOV <input type="range" id="fov" min="20" max="120" value="45"> <span id="fov-val">45°</span></label>
-      </section>
-      <section><h3>CHÚ THÍCH</h3>
-        <button id="btn-add-note">+</button>
-        <ul id="notes-list"><li class="muted">Chưa có chú thích nào</li></ul>
-      </section>
-      <section><h3>ÁNH SÁNG</h3>
-        <label>Đèn chính <input type="range" id="light-key" min="0" max="5" step="0.1" value="1.8"> <span id="light-key-val">1.8</span></label><br>
-        <label>Đèn phụ <input type="range" id="light-fill" min="0" max="5" step="0.1" value="1.2"> <span id="light-fill-val">1.2</span></label><br>
-        <label>Đèn viền <input type="range" id="light-rim" min="0" max="5" step="0.1" value="2.0"> <span id="light-rim-val">2.0</span></label><br>
-        <label>Ánh sáng môi trường <input type="range" id="light-ambient" min="0" max="2" step="0.1" value="0.5"> <span id="light-ambient-val">0.5</span></label><br>
-        <label>Nhiệt độ màu <input type="range" id="light-temp" min="3000" max="10000" step="100" value="6500"> <span id="light-temp-val">6500K</span></label><br>
-        <button id="btn-adv-light">Ánh sáng nâng cao</button>
-        <div id="adv-light" hidden>
-          <label>Màu đèn chính <input type="color" id="col-key" value="#ffffff"></label><br>
-          <label>Màu đèn phụ <input type="color" id="col-fill" value="#ffffff"></label><br>
-          <label>Màu đèn viền <input type="color" id="col-rim" value="#ffffff"></label>
-        </div>
-      </section>
-      <section><h3>MÀU NỀN</h3>
-        <div class="btn-row">
-          <button data-bg="#000000">Đen</button><button data-bg="#1a1d24">Tối</button>
-          <button data-bg="#808080">Xám</button><button data-bg="#e0e0e0">Sáng</button>
-          <button data-bg="#ffffff">Trắng</button><button data-bg="#d3d3d3">Xám sáng</button>
-        </div>
-        <label>Tùy chỉnh <input type="color" id="bg-custom" value="#1a1d24"></label><br>
-        <button id="btn-reset-bg">Khôi phục màu nền mặc định</button>
-      </section>
-      <section><h3>GIAO DIỆN</h3>
-        <select id="sel-theme"><option value="dark">Tối</option><option value="light">Sáng</option><option value="system">Hệ thống</option></select>
-        <button id="btn-reset-layout">Đặt lại bố cục</button>
-      </section>
-      <details><summary>Camera nâng cao</summary>
-        <label>Gần <input type="number" id="cam-near" value="0.01" step="0.01"></label><br>
-        <label>Xa <input type="number" id="cam-far" value="1000"></label><br>
-        <label>Thu phóng <input type="number" id="cam-zoom" value="1.00" step="0.01" min="0.01" max="100"></label><br>
-        <label>Lề khi vừa khít <input type="number" id="fit-margin" value="1.15" step="0.05" min="1" max="3">x</label><br>
-        <button id="btn-reset-cam">Đặt lại camera</button>
+<dialog id="vx-what-dialog" class="vx-dialog">
+  <h3 data-i18n="vxWhatTitle">Trình xem 3D làm gì</h3>
+  <p data-i18n="vxWhatIntro">Xem và kiểm tra mô hình GLB, glTF và FBX ngay trên trình duyệt: cảnh, vật liệu, hoạt ảnh và kích thước.</p>
+  <ul>
+    <li data-i18n="vxWhat1">Xem GLB, glTF và FBX</li>
+    <li data-i18n="vxWhat2">Cây phân cấp của cảnh</li>
+    <li data-i18n="vxWhat3">Vật liệu và texture</li>
+    <li data-i18n="vxWhat4">Phát hoạt ảnh</li>
+    <li data-i18n="vxWhat5">Kích thước mô hình</li>
+    <li data-i18n="vxWhat6">Điều khiển camera</li>
+    <li data-i18n="vxWhat7">Chú thích</li>
+  </ul>
+  <p class="vx-muted vx-small" data-i18n="vxWhatNote">Tệp cục bộ nằm lại trong trình duyệt của bạn — không tải lên máy chủ.</p>
+  <div class="vx-row" style="justify-content:flex-end"><button id="vx-what-close" class="vx-btn" data-i18n="vxClose">Đóng</button></div>
+</dialog>
+
+<div class="vx-main">
+  <nav class="vx-nav" aria-label="Công cụ">
+    <a href="3d-viewer.html" class="vx-active" data-i18n="navViewer">Trình xem</a>
+    <a href="analyzer.html" data-i18n="navAnalyzer">Phân tích</a>
+    <a href="mesh-cleaner.html" data-i18n="navCleaner">Làm sạch</a>
+    <a href="retopology.html" data-i18n="navRetopo">Retopology</a>
+    <a href="lod.html" data-i18n="navLod">LOD</a>
+    <a href="texture.html" data-i18n="navTexture">Texture</a>
+    <a href="animation.html" data-i18n="navAnimation">Hoạt ảnh</a>
+    <a href="landscape.html" data-i18n="navLandscape">Cảnh quan</a>
+  </nav>
+
+  <aside class="vx-panel vx-panel-left" aria-label="Cảnh">
+    <h2 data-i18n="vxSceneHeading">Cảnh</h2>
+    <section>
+      <h3 data-i18n="vxCameraHeading">Camera</h3>
+      <p class="vx-muted vx-small" data-i18n="vxCamPresetNote">Camera cài sẵn</p>
+      <div class="vx-seg" id="vx-cam-presets">
+        <button class="vx-btn" data-vx-cam="front" data-needs-model disabled>Front</button>
+        <button class="vx-btn" data-vx-cam="back" data-needs-model disabled>Back</button>
+        <button class="vx-btn" data-vx-cam="left" data-needs-model disabled>Left</button>
+        <button class="vx-btn" data-vx-cam="right" data-needs-model disabled>Right</button>
+        <button class="vx-btn" data-vx-cam="top" data-needs-model disabled>Top</button>
+        <button class="vx-btn" data-vx-cam="bottom" data-needs-model disabled>Bottom</button>
+        <button class="vx-btn" data-vx-cam="iso" data-needs-model disabled>Iso</button>
+      </div>
+    </section>
+    <section>
+      <h3 data-i18n="vxViewModeHeading">Chế độ xem</h3>
+      <label class="vx-check"><input type="checkbox" id="vx-opt-autorotate"> <span data-i18n="vxAutorotate">Tự xoay</span></label>
+      <label class="vx-check"><input type="checkbox" id="vx-opt-grid" checked> <span data-i18n="vxGrid">Lưới</span></label>
+      <label class="vx-check"><input type="checkbox" id="vx-opt-axes"> <span data-i18n="vxAxes">Trục</span></label>
+      <label class="vx-check"><input type="checkbox" id="vx-opt-shadows" checked> <span data-i18n="vxShadows">Bóng đổ</span></label>
+    </section>
+    <section>
+      <h3 data-i18n="vxProjection">Phép chiếu</h3>
+      <div class="vx-seg" id="vx-projection">
+        <button class="vx-btn vx-on" data-vx-proj="persp" data-i18n="vxProjPersp">Phối cảnh</button>
+        <button class="vx-btn" data-vx-proj="ortho" data-i18n="vxProjOrtho">Chiếu trực giao</button>
+      </div>
+    </section>
+    <section>
+      <h3 data-i18n="vxFov">Góc nhìn (FOV)</h3>
+      <div class="vx-field">
+        <input type="range" id="vx-fov" min="20" max="120" step="1" value="50">
+        <span class="vx-range-val" id="vx-fov-val">50°</span>
+      </div>
+      <div class="vx-range-ends"><span>20°</span><span>120°</span></div>
+      <div class="vx-row" style="margin-top:8px">
+        <button id="vx-btn-fit" class="vx-btn" data-needs-model disabled data-i18n="vxFit">Vừa khít mô hình</button>
+        <button id="vx-btn-fit-sel" class="vx-btn" data-needs-model disabled data-i18n="vxFitSel">Vừa khít vùng chọn</button>
+      </div>
+      <details class="vx-adv" style="margin-top:8px">
+        <summary data-i18n="vxAdvanced">Nâng cao</summary>
+        <div class="vx-field"><label for="vx-cam-near" data-i18n="vxCamNear">Gần</label><input type="number" id="vx-cam-near" value="0.01" step="0.01" min="0.001"></div>
+        <div class="vx-field"><label for="vx-cam-far" data-i18n="vxCamFar">Xa</label><input type="number" id="vx-cam-far" value="1000" step="10" min="10"></div>
+        <div class="vx-field"><label for="vx-cam-zoom" data-i18n="vxCamZoom">Thu phóng</label><input type="number" id="vx-cam-zoom" value="1.00" step="0.01" min="0.01" max="100"></div>
+        <div class="vx-field"><label for="vx-fit-margin" data-i18n="vxFitMargin">Lề khi vừa khít</label><input type="number" id="vx-fit-margin" value="1.15" step="0.05" min="1" max="3"><span class="vx-muted">×</span></div>
       </details>
-    </aside>
-  </div>
-  <main class="workspace">
-    <div id="viewport">
-      <div class="hint">Kéo để xoay · Cuộn để thu phóng · Kéo chuột phải để di chuyển
-        <span style="float:right"><button id="btn-undo" disabled>↩ Undo</button> <button id="btn-redo" disabled>↪ Redo</button></span>
+    </section>
+    <section>
+      <h3 data-i18n="vxUiHeading">Giao diện</h3>
+      <p class="vx-muted vx-small" data-i18n="vxShadingLabel">Đổ bóng</p>
+      <div class="vx-seg" id="vx-shading">
+        <button class="vx-btn vx-on" data-vx-shading="smooth" data-i18n="vxShadingSmooth">Mượt</button>
+        <button class="vx-btn" data-vx-shading="flat" data-needs-model disabled data-i18n="vxShadingFlat">Phẳng</button>
+        <button class="vx-btn" data-vx-shading="wire" data-needs-model disabled data-i18n="vxShadingWire">Khung dây</button>
       </div>
-      <button id="btn-scene-settings">Cài đặt cảnh ⚙</button>
-      <div id="scene-settings" hidden>
-        <h3>Môi trường</h3>
-        <div class="btn-row">
-          <button data-env="studio">Cảnh Studio</button><button data-env="studio-bg">Nền Studio</button>
-          <button data-env="japan-garden">Vườn Nhật</button><button data-env="sunset">Hoàng hôn</button>
-          <button data-env="beach">Bờ biển</button><button data-env="mountain-sunrise">Bình minh trên Núi</button>
-          <button data-env="room">Căn phòng</button><button data-env="white-room">Phòng Trắng</button>
+      <p class="vx-muted vx-small" style="margin-top:10px" data-i18n="vxBgLabel">Nền</p>
+      <div class="vx-seg" id="vx-bg">
+        <button class="vx-btn vx-on" data-vx-bg="dark" data-i18n="vxBgDark">Tối</button>
+        <button class="vx-btn" data-vx-bg="light" data-i18n="vxBgLight">Sáng</button>
+        <button class="vx-btn" data-vx-bg="transparent" data-i18n="vxBgTransparent">Trong suốt</button>
+      </div>
+    </section>
+    <section>
+      <h3 data-i18n="vxLightsHeading">Ánh sáng</h3>
+      <div class="vx-field"><label for="vx-exposure" data-i18n="vxExposure">Độ phơi sáng</label>
+        <input type="range" id="vx-exposure" min="0.2" max="3" step="0.05" value="1">
+        <span class="vx-range-val" id="vx-exposure-val">1.0</span>
+      </div>
+      <div class="vx-range-ends"><span>0.2</span><span>3</span></div>
+      <div class="vx-field"><label for="vx-key-light" data-i18n="vxKeyLight">Đèn chính</label>
+        <input type="range" id="vx-key-light" min="0" max="5" step="0.1" value="3">
+        <span class="vx-range-val" id="vx-key-light-val">3.0</span>
+      </div>
+      <details class="vx-adv">
+        <summary data-i18n="vxAdvanced">Nâng cao</summary>
+        <div class="vx-field"><label for="vx-fill-light" data-i18n="vxFillLight">Đèn phụ</label>
+          <input type="range" id="vx-fill-light" min="0" max="5" step="0.1" value="1.2">
+          <span class="vx-range-val" id="vx-fill-light-val">1.2</span>
         </div>
-        <button id="btn-clear-env">Xóa môi trường</button>
-        <label>Nền <select id="sel-env-bg"><option>Màu</option><option>Trong suốt</option></select></label><br>
-        <label>Màu nền <input type="color" id="env-bg-color" value="#1a1d24"></label><br>
-        <label>Màu môi trường <input type="color" id="env-color" value="#ffffff"></label><br>
-        <label>Độ phơi sáng <input type="range" id="exposure" min="0.1" max="3" step="0.05" value="1"> <span id="exposure-val">1.00</span></label><br>
-        <button id="btn-reset-env">Đặt lại môi trường</button>
+        <div class="vx-field"><label for="vx-rim-light" data-i18n="vxRimLight">Đèn viền</label>
+          <input type="range" id="vx-rim-light" min="0" max="5" step="0.1" value="2">
+          <span class="vx-range-val" id="vx-rim-light-val">2.0</span>
+        </div>
+        <div class="vx-field"><label for="vx-ambient-light" data-i18n="vxAmbientLight">Môi trường</label>
+          <input type="range" id="vx-ambient-light" min="0" max="2" step="0.1" value="0.5">
+          <span class="vx-range-val" id="vx-ambient-light-val">0.5</span>
+        </div>
+        <div class="vx-field"><label for="vx-temp" data-i18n="vxTemp">Nhiệt độ màu</label>
+          <input type="range" id="vx-temp" min="3000" max="10000" step="100" value="6500">
+          <span class="vx-range-val" id="vx-temp-val">6500K</span>
+        </div>
+      </details>
+    </section>
+    <section>
+      <h3 data-i18n="vxNotesHeading">Chú thích</h3>
+      <button id="vx-btn-add-note" class="vx-btn-icon" data-needs-model disabled title="Thêm chú thích" data-i18n-title="vxAddNoteTitle">+</button>
+      <ul id="vx-notes-list" class="vx-list"><li class="vx-muted" data-i18n="vxNoNotes">Chưa có chú thích nào</li></ul>
+    </section>
+    <p class="vx-note" data-i18n="vxRebuiltNote">Bản dựng lại theo giao diện Trình xem 3D đã lưu — xem docs/VIEWER-EXACT.md.</p>
+  </aside>
+
+  <main class="vx-workspace">
+    <div id="vx-viewport" class="vx-viewport">
+      <div id="vx-empty" class="vx-empty">
+        <h2 data-i18n="vxEmptyTitle">Chưa tải mô hình</h2>
+        <p data-i18n="vxEmptyBody">Nhập một mô hình để kiểm tra, chỉnh sửa và chia sẻ, hoặc mở một mô hình từ Mô hình của tôi.</p>
+        <div class="vx-row">
+          <button id="vx-btn-import2" class="vx-btn-primary" data-i18n="vxEmptyImport">Nhập mô hình</button>
+          <button id="vx-btn-resources" class="vx-btn" data-i18n="vxEmptyResources">Mở từ Tài nguyên</button>
+        </div>
+        <p class="vx-muted vx-small" data-i18n="vxEmptyFormats">GLB · glTF · FBX · Tệp cục bộ nằm lại trong trình duyệt của bạn</p>
       </div>
-      <div id="empty-state">
-        <h2>Chưa tải mô hình</h2>
-        <p>Nhập một mô hình để kiểm tra, chỉnh sửa và chia sẻ, hoặc mở một mô hình từ Mô hình của tôi.</p>
-        <button id="btn-import2" class="primary">Nhập mô hình</button>
-        <p><a href="https://3dlabtools.com/resources">Mở từ Tài nguyên</a></p>
-        <p class="muted">GLB · glTF · FBX · Tệp cục bộ nằm lại trong trình duyệt của bạn.</p>
+      <div id="vx-drop-hint" class="vx-drop-hint" data-i18n="vxDropHint">Thả file GLB / glTF / FBX vào đây</div>
+      <button id="vx-btn-scene-settings" class="vx-btn vx-scene-settings-btn" data-i18n="vxSceneSettings">Cài đặt cảnh</button>
+      <div id="vx-scene-popover" class="vx-popover" hidden>
+        <h3 data-i18n="vxSceneSettings">Cài đặt cảnh</h3>
+        <p class="vx-muted vx-small" data-i18n="vxEnvNote">Môi trường (đổi màu nền + độ phơi sáng)</p>
+        <div class="vx-seg" id="vx-env-presets">
+          <button class="vx-btn" data-vx-env="studio" data-i18n="vxEnvStudio">Cảnh Studio</button>
+          <button class="vx-btn" data-vx-env="garden" data-i18n="vxEnvGarden">Vườn Nhật</button>
+          <button class="vx-btn" data-vx-env="sunset" data-i18n="vxEnvSunset">Hoàng hôn</button>
+          <button class="vx-btn" data-vx-env="beach" data-i18n="vxEnvBeach">Bờ biển</button>
+          <button class="vx-btn" data-vx-env="mountain" data-i18n="vxEnvMountain">Bình minh trên Núi</button>
+          <button class="vx-btn" data-vx-env="room" data-i18n="vxEnvRoom">Căn phòng</button>
+          <button class="vx-btn" data-vx-env="white" data-i18n="vxEnvWhite">Phòng Trắng</button>
+        </div>
+        <div class="vx-field"><label for="vx-bg-color" data-i18n="vxBgColor">Màu nền</label><input type="color" id="vx-bg-color" value="#080b0f"></div>
+        <div class="vx-field"><label for="vx-env-exposure" data-i18n="vxExposure">Độ phơi sáng</label>
+          <input type="range" id="vx-env-exposure" min="0.2" max="3" step="0.05" value="1">
+          <span class="vx-range-val" id="vx-env-exposure-val">1.0</span>
+        </div>
+        <div class="vx-row" style="justify-content:flex-end"><button id="vx-env-close" class="vx-btn" data-i18n="vxClose">Đóng</button></div>
       </div>
-      <div class="toolbar bottom">
-        <select id="nav-mode"><option>Quay quanh</option><option>Di chuyển</option><option>Thu phóng</option></select>
-        <button id="tb-reset">Đặt lại camera</button>
-        <button id="tb-fit">Vừa khít</button>
-        <button id="tb-grid" class="on">Lưới</button>
-        <button id="tb-autorotate">Tự xoay</button>
-        <button id="tb-add-note">Thêm chú thích</button>
-        <select id="sel-display"><option value="material">Vật liệu</option><option value="solid">Khối đặc</option><option value="matcap">Matcap</option><option value="uv">Kiểm tra UV</option><option value="normals">Pháp tuyến</option></select>
-        <button id="tb-screenshot">Chụp ảnh màn hình</button>
-        <button id="tb-fullscreen">Toàn màn hình</button>
+      <div class="vx-toolbar">
+        <select id="vx-nav-mode" aria-label="Chế độ điều hướng">
+          <option value="orbit" data-i18n="vxNavOrbit">Quay quanh</option>
+          <option value="pan" data-i18n="vxNavPan">Di chuyển</option>
+          <option value="zoom" data-i18n="vxNavZoom">Thu phóng</option>
+        </select>
+        <button id="vx-tb-first" class="vx-btn" data-needs-model disabled data-i18n="vxFirstPerson">Góc nhìn thứ nhất</button>
+        <button id="vx-tb-third" class="vx-btn" data-needs-model disabled data-i18n="vxThirdPerson">Góc nhìn thứ ba</button>
+        <button id="vx-tb-screenshot" class="vx-btn" data-i18n="vxScreenshot">Chụp ảnh màn hình</button>
+        <button id="vx-tb-fullscreen" class="vx-btn" data-i18n="vxFullscreen">Toàn màn hình</button>
+        <span class="vx-hint" data-i18n="vxOrbitHint">Kéo để xoay · Cuộn để thu phóng · Kéo chuột phải để di chuyển</span>
       </div>
     </div>
-    <div class="anim-strip">
-      <b>HOẠT ẢNH <span id="anim-count">0</span></b>
-      <span id="anim-list">Không có hoạt ảnh — Mô hình này không có đoạn hoạt ảnh nào.</span>
-      <span id="anim-controls"></span>
+    <div class="vx-anim-strip" aria-label="Hoạt ảnh">
+      <b data-i18n="vxAnimHeading">Hoạt ảnh</b>
+      <span class="vx-count" id="vx-anim-count">0</span>
+      <span id="vx-anim-empty" class="vx-muted" data-i18n="vxAnimEmpty">Không có hoạt ảnh</span>
+      <span id="vx-anim-empty-detail" class="vx-muted vx-small" data-i18n="vxAnimEmptyDetail">Mô hình này không có đoạn hoạt ảnh nào.</span>
+      <span id="vx-anim-list" class="vx-row vx-grow" hidden></span>
+      <span id="vx-anim-controls" class="vx-row" hidden>
+        <button id="vx-anim-play" class="vx-btn" disabled data-i18n="vxPlay">Phát</button>
+        <input type="range" id="vx-anim-time" min="0" max="1" step="0.01" value="0" disabled>
+        <span class="vx-range-val" id="vx-anim-time-val">0:00 / 0:00</span>
+        <label class="vx-check"><input type="checkbox" id="vx-anim-loop" checked> <span data-i18n="vxLoop">Lặp lại</span></label>
+        <select id="vx-anim-speed" disabled>
+          <option value="0.25">0.25×</option><option value="0.5">0.5×</option>
+          <option value="1" selected>1×</option><option value="1.5">1.5×</option><option value="2">2×</option>
+        </select>
+      </span>
     </div>
   </main>
-  <aside class="state">
-    <h2>MÔ HÌNH / MODEL</h2>
-    <p id="model-empty">Chưa tải mô hình.</p>
-    <p class="muted">Chọn một đối tượng để kiểm tra.</p>
-    <ul id="obj-tree" class="bones"></ul>
-    <div id="obj-info"></div>
-    <details id="model-props"><summary>THUỘC TÍNH MÔ HÌNH</summary>
-      <div class="actions">
-        <button id="btn-center" disabled>Căn giữa mô hình</button>
-        <button id="btn-ground" disabled>Đặt xuống mặt đất</button>
-        <button id="btn-reset-pos" disabled>Đặt lại vị trí mô hình</button>
-        <button id="btn-refresh-size" disabled>KÍCH THƯỚC / Làm mới kích thước</button>
+
+  <aside class="vx-panel vx-panel-right" aria-label="Mô hình">
+    <h2 data-i18n="vxModelHeading">Mô hình</h2>
+    <p id="vx-model-empty" data-i18n="vxModelEmpty">Chưa tải mô hình.</p>
+    <p class="vx-muted" data-i18n="vxSelectHint">Chọn một đối tượng để kiểm tra</p>
+    <ul id="vx-obj-tree" class="vx-list"></ul>
+    <div id="vx-obj-info"></div>
+    <section>
+      <h3 data-i18n="vxModelProps">Thuộc tính mô hình</h3>
+      <div class="vx-row">
+        <button id="vx-btn-center" class="vx-btn" data-needs-model disabled data-i18n="vxCenter">Căn giữa mô hình</button>
+        <button id="vx-btn-ground" class="vx-btn" data-needs-model disabled data-i18n="vxGround">Đặt xuống mặt đất</button>
       </div>
-      <p id="size-info">Không có kích thước</p>
-      <label>Đơn vị <select id="sel-unit"><option value="m">mét (m)</option><option value="cm">cm</option><option value="mm">mm</option></select></label><br>
-      <button id="btn-download" disabled>Tải xuống GLB gốc</button>
-    </details>
-    <div class="actions" style="margin-top:10px"><button id="btn-download2" disabled>Tải xuống</button></div>
+      <p id="vx-model-stats" class="vx-muted vx-small"></p>
+    </section>
+    <section>
+      <h3 data-i18n="vxSizeHeading">Kích thước</h3>
+      <p id="vx-size-info" class="vx-muted" data-i18n="vxNoSize">Không có kích thước</p>
+      <div class="vx-field"><label for="vx-unit" data-i18n="vxUnit">Đơn vị</label>
+        <select id="vx-unit"><option value="m" selected data-i18n="vxUnitM">mét (m)</option><option value="cm">cm</option><option value="mm">mm</option></select>
+      </div>
+    </section>
+    <button id="vx-btn-download" class="vx-btn" data-needs-model disabled data-i18n="vxDownload">Tải xuống</button>
   </aside>
 </div>
-<div id="toast"></div>
-<script type="module" src="../js/viewer-app.js"></script>
+<div id="vx-toast" class="vx-toast" role="status"></div>
+<script type="module" src="../js/viewer-exact.js"></script>
 </body>
 </html>

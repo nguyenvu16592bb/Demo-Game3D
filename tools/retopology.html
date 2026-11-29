@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Auto Retopology Alpha — Công cụ 3D thử nghiệm — Demo-Game3D</title>
+<title data-i18n="retopoPageTitle">Auto Retopology Alpha — Công cụ 3D thử nghiệm — Demo-Game3D</title>
 <link rel="stylesheet" href="../css/main.css">
 <script type="importmap">
 { "imports": {
@@ -15,97 +15,97 @@
 <body>
 <header class="top">
   <div class="logo">Demo<span>-Game3D</span></div>
-  <h1>Auto Retopology Alpha – Công cụ 3D thử nghiệm</h1>
-  <button id="btn-help" title="Trợ giúp">?</button>
-  <button id="btn-what">Công cụ này làm gì</button>
-  <span id="char-status" class="status bad">Chưa nhập mô hình nào</span>
-  <button id="btn-import" class="primary">Import Model</button>
+  <h1 data-i18n="retopoHeading">Auto Retopology Alpha – Công cụ 3D thử nghiệm</h1>
+  <button id="btn-help" data-i18n-title="help" title="Trợ giúp">?</button>
+  <button id="btn-what" data-i18n="whatDoes">Công cụ này làm gì</button>
+  <span id="char-status" class="status bad" data-i18n="retopoStatusEmpty">Chưa nhập mô hình nào</span>
+  <button id="btn-import" class="primary" data-i18n="retopoImport">Import Model</button>
   <button id="btn-lang">VI / EN</button>
-  <button onclick="alert('Bản clone demo — không cần đăng nhập.')">Đăng nhập / Sign in</button>
-  <button id="btn-upload">Tải lên</button>
+  <button id="btn-signin" data-i18n="signIn">Đăng nhập</button>
+  <button id="btn-upload" data-i18n="upload">Tải lên</button>
   <input type="file" id="file-input" accept=".glb,.gltf,.fbx" hidden>
   <div id="what-box">
-    <h3>Auto Retopology Alpha làm gì — 4 bước</h3>
+    <h3 data-i18n="retopoWhatTitle">Auto Retopology Alpha làm gì — 4 bước</h3>
     <ol>
-      <li><b>Nhập mô hình</b> — GLB · glTF nhúng · FBX; chỉ hình học tĩnh, file chỉ ở trên máy của bạn.</li>
-      <li><b>Đặt số quad mục tiêu</b> — và chọn loại bề mặt (Hữu cơ / Bề mặt cứng).</li>
-      <li><b>Tối ưu lưới</b> — dựng lại lưới nhẹ hơn, gọn hơn, trong khi giữ nguyên hình dạng.</li>
-      <li><b>Xem trước kết quả</b> — so sánh Gốc / Kết quả / Wireframe, kiểm tra lệch hình dạng rồi mới xuất GLB.</li>
+      <li data-i18n="retopoWhat1">Nhập mô hình — GLB · glTF nhúng · FBX; chỉ hình học tĩnh, file chỉ ở trên máy của bạn.</li>
+      <li data-i18n="retopoWhat2">Đặt số quad mục tiêu — và chọn loại bề mặt (Hữu cơ / Bề mặt cứng).</li>
+      <li data-i18n="retopoWhat3">Tối ưu lưới — dựng lại lưới nhẹ hơn, gọn hơn, trong khi giữ nguyên hình dạng.</li>
+      <li data-i18n="retopoWhat4">Xem trước kết quả — so sánh Gốc / Kết quả / Wireframe, kiểm tra lệch hình dạng rồi mới xuất GLB.</li>
     </ol>
-    <p class="muted">Bản Alpha, chưa sẵn sàng cho production: kết quả cần xem lại cẩn thận. Bản clone này dùng phép xấp xỉ gộp cạnh (edge-collapse decimation) chạy ngay trong trình duyệt — KHÔNG phải QuadriFlow, lưới ra là lưới tam giác đã giảm với số tris ≈ 2 × số quad mục tiêu. Skin/bones/animation không được giữ lại.</p>
+    <p class="muted" data-i18n="retopoWhatNote">Bản Alpha, chưa sẵn sàng cho production: kết quả cần xem lại cẩn thận. Bản clone này dùng phép xấp xỉ gộp cạnh (edge-collapse decimation) chạy ngay trong trình duyệt — KHÔNG phải QuadriFlow, lưới ra là lưới tam giác đã giảm với số tris ≈ 2 × số quad mục tiêu. Skin/bones/animation không được giữ lại.</p>
   </div>
 </header>
 <div class="layout">
   <nav class="side">
-    <a href="3d-viewer.html">Trình xem <span class="tag">Viewer</span></a>
-    <a href="analyzer.html">Phân tích</a>
-    <a href="mesh-cleaner.html">Làm sạch</a>
-    <a href="retopology.html" class="active">Retopology <span class="tag">Alpha</span></a>
-    <a href="lod.html">LOD</a>
-    <a href="texture.html">Texture</a>
-    <a href="animation.html">Hoạt ảnh</a>
-    <a href="landscape.html">Cảnh quan</a>
-    <a href="../index.html">← Tất cả công cụ</a>
+    <a href="3d-viewer.html"><span data-i18n="navViewerFull">Trình xem 3D</span> <span class="tag">Viewer</span></a>
+    <a href="analyzer.html" data-i18n="navAnalyzer">Phân tích</a>
+    <a href="mesh-cleaner.html" data-i18n="navCleaner">Làm sạch</a>
+    <a href="retopology.html" class="active"><span data-i18n="navRetopo">Retopology</span> <span class="tag">Alpha</span></a>
+    <a href="lod.html" data-i18n="navLod">LOD</a>
+    <a href="texture.html" data-i18n="navTexture">Texture</a>
+    <a href="animation.html" data-i18n="navAnimation">Hoạt ảnh</a>
+    <a href="landscape.html" data-i18n="navLandscape">Cảnh quan</a>
+    <a href="../index.html" data-i18n="allTools">← Tất cả công cụ</a>
   </nav>
   <main class="workspace">
     <div id="viewport">
       <div class="toolbar">
-        <span class="muted" style="align-self:center">Dựng lại mô hình với topology gọn và nhẹ hơn.</span>
-        <button id="tb-reset">Đặt lại camera</button>
-        <button id="tb-fit">Vừa khít mô hình</button>
-        <button id="tb-grid" class="on">Lưới</button>
-        <button id="tb-fullscreen">Toàn màn hình</button>
+        <span class="muted" style="align-self:center" data-i18n="retopoToolbarNote">Dựng lại mô hình với topology gọn và nhẹ hơn.</span>
+        <button id="tb-reset" data-i18n="resetCamera">Đặt lại camera</button>
+        <button id="tb-fit" data-i18n="fitModel">Vừa khít mô hình</button>
+        <button id="tb-grid" class="on" data-i18n="grid">Lưới</button>
+        <button id="tb-fullscreen" data-i18n="fullscreen">Toàn màn hình</button>
       </div>
       <div id="empty-state">
-        <h2>Dựng lại mô hình với topology gọn và nhẹ hơn.</h2>
-        <p>Nhập một mô hình để dựng lại lưới với topology gọn và nhẹ hơn trong khi giữ nguyên hình dạng.</p>
-        <button id="btn-import2" class="primary">Import Model</button>
-        <p><a href="https://3dlabtools.com/resources">Mở từ Tài nguyên / Resources</a></p>
-        <p class="muted">GLB · glTF nhúng · FBX · Chỉ hình học tĩnh · Tệp cục bộ nằm lại trong trình duyệt của bạn.</p>
+        <h2 data-i18n="retopoToolbarNote">Dựng lại mô hình với topology gọn và nhẹ hơn.</h2>
+        <p data-i18n="retopoEmptyBody">Nhập một mô hình để dựng lại lưới với topology gọn và nhẹ hơn trong khi giữ nguyên hình dạng.</p>
+        <button id="btn-import2" class="primary" data-i18n="retopoImport">Import Model</button>
+        <p><a href="https://3dlabtools.com/resources" data-i18n="retopoEmptyResources">Mở từ Tài nguyên</a></p>
+        <p class="muted" data-i18n="retopoEmptyFormats">GLB · glTF nhúng · FBX · Chỉ hình học tĩnh · Tệp cục bộ nằm lại trong trình duyệt của bạn.</p>
       </div>
     </div>
-    <p class="muted">Quay quanh: kéo · Di chuyển: kéo chuột phải · Thu phóng: cuộn</p>
+    <p class="muted" data-i18n="orbitHintShort">Quay quanh: kéo · Di chuyển: kéo chuột phải · Thu phóng: cuộn</p>
     <div class="actions">
-      <span class="muted" style="align-self:center">Xem trước / Preview:</span>
-      <button id="preview-original" disabled>Gốc / Original</button>
-      <button id="preview-result" disabled>Kết quả / Result</button>
+      <span class="muted" style="align-self:center" data-i18n="retopoPreviewLabel">Xem trước:</span>
+      <button id="preview-original" disabled data-i18n="retopoPreviewOriginal">Gốc</button>
+      <button id="preview-result" disabled data-i18n="retopoPreviewResult">Kết quả</button>
       <button id="preview-wireframe" disabled>Wireframe</button>
     </div>
     <div>
-      <h3 style="margin:4px 0">Các bước / Workflow</h3>
+      <h3 style="margin:4px 0" data-i18n="retopoStepsTitle">Các bước</h3>
       <div id="steps">
-        <span class="step" id="step-import">1. Import GLB/FBX</span>
-        <span class="step" id="step-target">2. Đặt số quad mục tiêu</span>
-        <span class="step" id="step-optimize">3. Tối ưu lưới</span>
-        <span class="step" id="step-preview">4. Xem trước kết quả</span>
+        <span class="step" id="step-import" data-i18n="retopoStep1">1. Import GLB/FBX</span>
+        <span class="step" id="step-target" data-i18n="retopoStep2">2. Đặt số quad mục tiêu</span>
+        <span class="step" id="step-optimize" data-i18n="retopoStep3">3. Tối ưu lưới</span>
+        <span class="step" id="step-preview" data-i18n="retopoStep4">4. Xem trước kết quả</span>
       </div>
     </div>
     <div id="results"></div>
   </main>
   <aside class="state">
     <h2>RETOPOLOGY</h2>
-    <p>Dựng lại lưới với topology gọn và nhẹ hơn trong khi giữ nguyên hình dạng.</p>
+    <p data-i18n="retopoPanelIntro">Dựng lại lưới với topology gọn và nhẹ hơn trong khi giữ nguyên hình dạng.</p>
     <div class="actions">
-      <button id="btn-optimize" class="primary" disabled style="flex:1">Tối ưu lưới</button>
+      <button id="btn-optimize" class="primary" disabled style="flex:1" data-i18n="retopoOptimize">Tối ưu lưới</button>
     </div>
-    <p class="muted" id="optimize-hint">Import a model to begin.</p>
-    <h3 style="font-size:13px;margin:14px 0 8px">TÙY CHỌN NÂNG CAO / ADVANCED</h3>
-    <label>Số quad mục tiêu<br>
+    <p class="muted" id="optimize-hint" data-i18n="retopoOptimizeHint">Import a model to begin.</p>
+    <h3 style="font-size:13px;margin:14px 0 8px" data-i18n="retopoAdvanced">TÙY CHỌN NÂNG CAO</h3>
+    <label><span data-i18n="retopoTargetQuads">Số quad mục tiêu</span><br>
       <input type="number" id="input-target-quads" value="1000" min="100" max="50000" step="100" disabled style="width:100%">
     </label><br><br>
-    <label>Loại bề mặt<br>
+    <label><span data-i18n="retopoSurface">Loại bề mặt</span><br>
       <select id="sel-surface" disabled style="width:100%">
-        <option value="organic" selected>Hữu cơ</option>
-        <option value="hard">Bề mặt cứng</option>
+        <option value="organic" selected data-i18n="retopoSurfaceOrganic">Hữu cơ</option>
+        <option value="hard" data-i18n="retopoSurfaceHard">Bề mặt cứng</option>
       </select>
     </label>
-    <p class="muted">Mục tiêu chỉ mang tính xấp xỉ. Bề mặt cứng thay đổi cách engine xử lý các đặc điểm.</p>
-    <p class="muted"><b>Trước khi bạn dựa vào kết quả:</b> hãy xem lại cẩn thận — đây là bản Alpha, chưa sẵn sàng cho production. Chỉ remesh hình học tĩnh, ngay trong trình duyệt; file không rời khỏi máy của bạn. Bản clone này là phép xấp xỉ gộp cạnh, không phải QuadriFlow.</p>
+    <p class="muted" data-i18n="retopoTargetNote">Mục tiêu chỉ mang tính xấp xỉ. Bề mặt cứng thay đổi cách engine xử lý các đặc điểm.</p>
+    <p class="muted" data-i18n="retopoWarnNote">Trước khi bạn dựa vào kết quả: hãy xem lại cẩn thận — đây là bản Alpha, chưa sẵn sàng cho production. Chỉ remesh hình học tĩnh, ngay trong trình duyệt; file không rời khỏi máy của bạn. Bản clone này là phép xấp xỉ gộp cạnh, không phải QuadriFlow.</p>
     <div class="actions" style="margin-top:10px">
-      <button id="btn-export" class="primary" disabled style="display:none;flex:1">Xuất GLB</button>
+      <button id="btn-export" class="primary" disabled style="display:none;flex:1" data-i18n="retopoExport">Xuất GLB</button>
     </div>
-    <h2 style="margin-top:18px">NGUỒN / SOURCE</h2>
-    <p id="source-info">Chưa nhập mô hình nào.</p>
+    <h2 style="margin-top:18px" data-i18n="retopoSourceTitle">NGUỒN</h2>
+    <p id="source-info" data-i18n="retopoSourceEmpty">Chưa nhập mô hình nào.</p>
   </aside>
 </div>
 <div id="toast"></div>

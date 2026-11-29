@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Phân tích mô hình 3D — Demo-Game3D Analyzer</title>
+<title data-i18n="anlzPageTitle">Phân tích mô hình 3D — Demo-Game3D Analyzer</title>
 <link rel="stylesheet" href="../css/main.css">
 <script type="importmap">
 { "imports": {
@@ -15,77 +15,77 @@
 <body>
 <header class="top">
   <div class="logo">Demo<span>-Game3D</span></div>
-  <h1>Phân tích mô hình 3D / Analyzer</h1>
-  <button id="btn-what">Công cụ này làm gì</button>
-  <span id="char-status" class="status bad">Chưa tải mô hình</span>
-  <button id="btn-import" class="primary">Nhập mô hình / Import Model</button>
+  <h1 data-i18n="anlzHeading">Phân tích mô hình 3D</h1>
+  <button id="btn-what" data-i18n="whatDoes">Công cụ này làm gì</button>
+  <span id="char-status" class="status bad" data-i18n="anlzStatusEmpty">Chưa tải mô hình</span>
+  <button id="btn-import" class="primary" data-i18n="anlzImport">Nhập mô hình</button>
   <button id="btn-lang">VI / EN</button>
-  <button onclick="alert('Bản clone demo — không cần đăng nhập.')">Đăng nhập / Sign in</button>
-  <button id="btn-upload">Tải lên / Upload</button>
+  <button id="btn-signin" data-i18n="signIn">Đăng nhập</button>
+  <button id="btn-upload" data-i18n="upload">Tải lên</button>
   <input type="file" id="file-input" accept=".glb,.gltf,.fbx" hidden>
 </header>
 <div class="layout viewer-layout">
   <div class="left-col">
     <nav class="side">
-      <a href="3d-viewer.html">Trình xem 3D <span class="tag">Viewer</span></a>
-      <a href="analyzer.html" class="active">Phân tích <span class="tag">●</span></a>
-      <a href="mesh-cleaner.html">Làm sạch</a>
-      <a href="retopology.html">Retopology</a>
-      <a href="lod.html">LOD</a>
-      <a href="texture.html">Texture</a>
-      <a href="animation.html">Hoạt ảnh</a>
-      <a href="landscape.html">Cảnh quan</a>
-      <a href="../index.html">← Tất cả công cụ</a>
+      <a href="3d-viewer.html"><span data-i18n="navViewerFull">Trình xem 3D</span> <span class="tag">Viewer</span></a>
+      <a href="analyzer.html" class="active"><span data-i18n="navAnalyzer">Phân tích</span> <span class="tag">●</span></a>
+      <a href="mesh-cleaner.html" data-i18n="navCleaner">Làm sạch</a>
+      <a href="retopology.html" data-i18n="navRetopo">Retopology</a>
+      <a href="lod.html" data-i18n="navLod">LOD</a>
+      <a href="texture.html" data-i18n="navTexture">Texture</a>
+      <a href="animation.html" data-i18n="navAnimation">Hoạt ảnh</a>
+      <a href="landscape.html" data-i18n="navLandscape">Cảnh quan</a>
+      <a href="../index.html" data-i18n="allTools">← Tất cả công cụ</a>
     </nav>
     <aside class="packs" id="left-panel">
-      <h2>TÓM TẮT PHÂN TÍCH</h2>
-      <p class="muted">Kiểm tra thông tin mô hình và mức sẵn sàng trên thiết bị. Nhập GLB hoặc FBX để bắt đầu.</p>
-      <div id="summary"><p class="muted">Chưa có mô hình nào.</p></div>
-      <h2 style="margin-top:14px">HỒ SƠ MỨC SẴN SÀNG</h2>
-      <label class="muted">Hồ sơ / Profile
+      <h2 data-i18n="anlzSummaryTitle">TÓM TẮT PHÂN TÍCH</h2>
+      <p class="muted" data-i18n="anlzSummaryIntro">Kiểm tra thông tin mô hình và mức sẵn sàng trên thiết bị. Nhập GLB hoặc FBX để bắt đầu.</p>
+      <div id="summary"><p class="muted" data-i18n="anlzSummaryEmpty">Chưa có mô hình nào.</p></div>
+      <h2 style="margin-top:14px" data-i18n="anlzReadinessTitle">HỒ SƠ MỨC SẴN SÀNG</h2>
+      <label class="muted"><span data-i18n="anlzProfileLabel">Hồ sơ</span>
         <select id="profile-select" style="width:100%;margin-top:4px">
           <option value="web" selected>Web Ready</option>
           <option value="game">Game Ready</option>
           <option value="dcc">DCC Ready</option>
         </select>
       </label>
-      <div id="readiness" style="margin-top:10px"><p class="muted">Chọn hồ sơ rồi nhập mô hình để xem điểm sẵn sàng.</p></div>
+      <div id="readiness" style="margin-top:10px"><p class="muted" data-i18n="anlzReadinessEmpty">Chọn hồ sơ rồi nhập mô hình để xem điểm sẵn sàng.</p></div>
     </aside>
   </div>
   <main class="workspace">
     <div id="viewport">
       <div class="toolbar">
-        <span class="muted" style="align-self:center">Kiểm tra hình học, vật liệu, texture và mức sẵn sàng sản xuất.</span>
-        <button id="tb-reset">Đặt lại camera</button>
-        <button id="tb-fit">Vừa khít mô hình</button>
-        <button id="tb-grid" class="on">Lưới</button>
-        <button id="tb-axes" class="on">Trục</button>
-        <button id="tb-skeleton">Bộ xương</button>
+        <span class="muted" style="align-self:center" data-i18n="anlzToolbarNote">Kiểm tra hình học, vật liệu, texture và mức sẵn sàng sản xuất.</span>
+        <button id="tb-reset" data-i18n="resetCamera">Đặt lại camera</button>
+        <button id="tb-fit" data-i18n="fitModel">Vừa khít mô hình</button>
+        <button id="tb-grid" class="on" data-i18n="grid">Lưới</button>
+        <button id="tb-axes" class="on" data-i18n="axes">Trục</button>
+        <button id="tb-skeleton" data-i18n="skeleton">Bộ xương</button>
         <button id="tb-display">Display: material</button>
       </div>
       <div id="empty-state">
-        <h2>Chưa tải mô hình</h2>
-        <p>Nhập một mô hình GLB hoặc FBX để kiểm tra hình học, vật liệu, texture và mức sẵn sàng.</p>
-        <button id="btn-import2" class="primary">Nhập mô hình</button>
-        <p class="muted">GLB · FBX · Được phân tích trong trình duyệt của bạn</p>
+        <h2 data-i18n="emptyTitle">Chưa tải mô hình</h2>
+        <p data-i18n="anlzEmptyBody">Nhập một mô hình GLB hoặc FBX để kiểm tra hình học, vật liệu, texture và mức sẵn sàng.</p>
+        <button id="btn-import2" class="primary" data-i18n="importModel">Nhập mô hình</button>
+        <p class="muted" data-i18n="anlzEmptyFormats">GLB · FBX · Được phân tích trong trình duyệt của bạn</p>
       </div>
     </div>
-    <p class="muted" id="viewport-foot">Mô hình gốc · Số liệu tính cả các bản sao lưới · Kích thước theo đơn vị mô hình</p>
+    <p class="muted" id="viewport-foot" data-i18n="anlzViewportFoot">Mô hình gốc · Số liệu tính cả các bản sao lưới · Kích thước theo đơn vị mô hình</p>
   </main>
   <aside class="state">
-    <h2>CHẨN ĐOÁN / DIAGNOSTICS</h2>
-    <div id="diagnostics"><p class="muted">Chưa có chẩn đoán.</p></div>
+    <h2 data-i18n="anlzDiagTitle">CHẨN ĐOÁN</h2>
+    <div id="diagnostics"><p class="muted" data-i18n="anlzDiagEmpty">Chưa có chẩn đoán.</p></div>
   </aside>
 </div>
 <dialog id="what-dialog">
-  <h3>Phân tích mô hình 3D làm gì — 3 bước</h3>
+  <h3 data-i18n="anlzWhatTitle">Phân tích mô hình 3D làm gì — 3 bước</h3>
   <ol>
-    <li><b>Nhập GLB / FBX</b> — file chỉ ở trên máy của bạn, được phân tích trong trình duyệt.</li>
-    <li><b>Kiểm tra số liệu</b> — đa giác, đỉnh, mesh, vật liệu, texture, kích thước và bounding box.</li>
-    <li><b>Xem mức sẵn sàng và vấn đề</b> — điểm Web / Game / DCC Ready kèm danh sách chẩn đoán theo mức độ.</li>
+    <li data-i18n="anlzWhat1">Nhập GLB / FBX — file chỉ ở trên máy của bạn, được phân tích trong trình duyệt.</li>
+    <li data-i18n="anlzWhat2">Kiểm tra số liệu — đa giác, đỉnh, mesh, vật liệu, texture, kích thước và bounding box.</li>
+    <li data-i18n="anlzWhat3">Xem mức sẵn sàng và vấn đề — điểm Web / Game / DCC Ready kèm danh sách chẩn đoán theo mức độ.</li>
   </ol>
-  <p class="muted">Số liệu đo sau khi nhập (measured-after-import) — bản clone không bịa số trước khi có file thật.</p>
-  <div class="actions"><button id="btn-close-what" class="primary">Đóng</button></div>
+  <p class="muted" data-i18n="anlzWhatNote">Số liệu đo sau khi nhập (measured-after-import) — bản clone không bịa số trước khi có file thật.</p>
+  <div class="actions"><button id="btn-close-what" class="primary" data-i18n="close">Đóng</button></div>
 </dialog>
 <div id="toast"></div>
 <script type="module" src="../js/analyzer-app.js"></script>

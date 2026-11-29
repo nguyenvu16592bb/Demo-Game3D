@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-11-29T00:20:06.887Z",
+  "generatedAt": "2026-11-29T01:31:21.682Z",
   "note": "Read-only test on real nv2 GLBs in ~/workspace/nhanvat23 (no files copied into the repo). Readiness scores use the clone's OWN self-defined formula (see the formula comment in js/analyzer.js) — NOT the real tool's formula, which 3DLabTools does not publish. Calibrated 2026-11-29 against the real Analyzer measurement on nhanvat2_Rigged.glb (real: Web 95 / Game 94 / DCC 96, 2 warnings: components 1,249, collapsed UV 13, open edges 23,072, tiny faces 552, non-manifold 0); clone now reports Web 95 / Game 95 / DCC 93 with exactly those 2 warnings. Verdict (H1, vòng 3): 0 issue → 'Sẵn sàng', ≥1 issue → 'Cần xem lại' — cả 3 file nv2 đều có issue nên đều 'Cần xem lại' ở cả 3 profile, khớp thật (rigged thật Web 95 / Game 94 / DCC 96 đều Needs Review). Topology definitions (shared-vertex components, collapsed UV eps 1e-8, tiny = area < 7% of mean face area) are the clone's own, documented in js/analyzer.js.",
   "results": {
     "nv2_1": {
@@ -25,6 +25,9 @@
         "collapsedUvFaces": 13,
         "uvFaces": 50000,
         "uvCoverage": 1,
+        "uvOverflowVerts": 0,
+        "uvVertsChecked": 37613,
+        "uvOverflowFrac": 0,
         "tinyFaces": 552,
         "medianFaceArea": 0.00002943104809856068,
         "meanFaceArea": 0.00004018393155890675,
@@ -90,6 +93,9 @@
         "collapsedUvFaces": 13,
         "uvFaces": 50000,
         "uvCoverage": 1,
+        "uvOverflowVerts": 0,
+        "uvVertsChecked": 37637,
+        "uvOverflowFrac": 0,
         "tinyFaces": 552,
         "medianFaceArea": 0.00002943104809856068,
         "meanFaceArea": 0.00004018393155890675,
@@ -145,6 +151,9 @@
         "collapsedUvFaces": 2029,
         "uvFaces": 52016,
         "uvCoverage": 1,
+        "uvOverflowVerts": 0,
+        "uvVertsChecked": 39753,
+        "uvOverflowFrac": 0,
         "tinyFaces": 616,
         "medianFaceArea": 0.000030880083904418084,
         "meanFaceArea": 0.000041782055786614715,

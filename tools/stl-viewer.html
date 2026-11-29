@@ -1,10 +1,100 @@
 <!DOCTYPE html>
 <html lang="vi">
-<head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
-<title>STL Viewer — Demo-Game3D</title><link rel="stylesheet" href="../css/main.css"></head>
-<body><div class="home">
-<div class="logo">Demo<span>-Game3D</span></div>
-<h1>STL Viewer <span class="badge soon">Sắp ra mắt</span></h1>
-<p>DANH MỤC — chỉ có tên trên trang gốc, không mô tả. Sắp ra mắt — chưa làm trong bản clone. Lưu ý: Trình xem 3D chỉ hỗ trợ GLB · glTF · FBX, STL là tool riêng.</p>
-<p><a href="../index.html">← Tất cả công cụ</a></p>
-</div></body></html>
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>STL Viewer — Demo-Game3D</title>
+<link rel="stylesheet" href="../css/main.css">
+<script type="importmap">
+{ "imports": {
+  "three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js",
+  "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/"
+} }
+</script>
+<style>
+.stat-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; font-size: 14px; }
+.stat-grid div { background: var(--panel2); border-radius: 8px; padding: 8px 10px; }
+.stat-grid b { display: block; font-size: 18px; }
+.stat-grid span { color: var(--muted); font-size: 12px; }
+</style>
+</head>
+<body>
+<header class="top">
+  <div class="logo">Demo<span>-Game3D</span></div>
+  <h1>STL Viewer</h1>
+  <button id="btn-what">Công cụ này làm gì</button>
+  <span id="char-status" class="status bad">Chưa tải mô hình</span>
+  <button id="btn-import" class="primary">Import Model</button>
+  <input type="file" id="file-input" accept=".stl" hidden>
+  <div id="what-box">
+    <p>Xem file .stl (ASCII hoặc binary) ngay trên trình duyệt: xoay, thu phóng, chế độ đặc/khung dây, thống kê và ước tính thể tích.</p>
+    <p class="muted">File .stl không có vật liệu hay texture — mô hình hiển thị bằng một màu duy nhất. Thể tích là ước tính từ lưới tam giác (giả thiết lưới kín); với lưới hở, con số chỉ mang tính tham khảo. Mọi xử lý chạy local trong trình duyệt, không tải lên máy chủ.</p>
+  </div>
+</header>
+<div class="layout viewer-layout">
+  <div class="left-col">
+    <nav class="side">
+      <a href="3d-viewer.html">Trình xem 3D <span class="tag">Viewer</span></a>
+      <a href="analyzer.html">Phân tích</a>
+      <a href="mesh-cleaner.html">Làm sạch</a>
+      <a href="retopology.html">Retopology</a>
+      <a href="lod.html">LOD</a>
+      <a href="texture.html">Texture</a>
+      <a href="animation.html">Hoạt ảnh</a>
+      <a href="landscape.html">Cảnh quan</a>
+      <a href="stl-viewer.html" class="active">STL Viewer</a>
+      <a href="../index.html">← Tất cả công cụ</a>
+    </nav>
+    <aside class="packs">
+      <h2>XEM STL</h2>
+      <p>Nhập một file .stl (ASCII hoặc binary) để xem ngay trên trình duyệt.</p>
+      <section><h3 style="font-size:12px;color:var(--muted)">HIỂN THỊ</h3>
+        <label><input type="radio" name="view-mode" id="mode-solid" checked> Đặc (solid)</label><br>
+        <label><input type="radio" name="view-mode" id="mode-wire"> Khung dây (wireframe)</label><br>
+        <label><input type="checkbox" id="opt-grid" checked> Lưới mặt đất</label><br>
+        <label><input type="checkbox" id="opt-rotate"> Tự xoay</label>
+      </section>
+      <section><h3 style="font-size:12px;color:var(--muted)">ĐỊNH DẠNG PHÁT HIỆN</h3>
+        <p id="stl-format" class="muted">Chưa tải file — STL Viewer tự nhận biết ASCII và binary khi tải.</p>
+      </section>
+      <div class="actions">
+        <button id="btn-reset-view">Đặt lại camera</button>
+      </div>
+    </aside>
+  </div>
+  <main class="workspace">
+    <div id="viewport">
+      <div class="toolbar">
+        <button id="btn-fit">Vừa khít mô hình</button>
+        <span style="flex:1"></span>
+        <button id="btn-mode">Khung dây</button>
+        <button id="btn-reset-view2">Đặt lại camera</button>
+      </div>
+      <div id="empty-state">
+        <h2>Nhập một file .stl để xem</h2>
+        <button id="btn-import2" class="primary">Import Model</button>
+        <p class="muted">.stl (ASCII / binary) · Được xử lý trong trình duyệt của bạn. Không có gì được tải lên.</p>
+      </div>
+    </div>
+    <div>
+      <h3 style="margin:4px 0">Các bước quy trình</h3>
+      <div id="steps">
+        <span class="step active">1. Import file .stl</span>
+        <span class="step">2. Xem và xoay mô hình</span>
+        <span class="step">3. Đọc thống kê và thể tích ước tính</span>
+      </div>
+      <p class="muted" id="next-label">Tiếp theo: nhập một file .stl.</p>
+    </div>
+    <p class="muted">Kéo để xoay · Cuộn để thu phóng · Kéo chuột phải để di chuyển</p>
+  </main>
+  <aside class="state">
+    <h2>THỐNG KÊ</h2>
+    <div id="results">
+      <p class="muted">Số tam giác, kích thước bao, thể tích ước tính và định dạng file sẽ xuất hiện ở đây khi mô hình được tải.</p>
+    </div>
+  </aside>
+</div>
+<div id="toast"></div>
+<script type="module" src="../js/stl-viewer-app.js"></script>
+</body>
+</html>

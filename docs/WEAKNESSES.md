@@ -35,6 +35,7 @@
 - **Gợi ý sửa:** Đổi luật verdict cho khớp quan sát: có bất kỳ issue nào (dù Medium) → "Cần xem lại"; chỉ "Sẵn sàng" khi 0 issue; hoặc nâng ngưỡng Sẵn sàng lên ≥97 + 0 issue. Thêm assert verdict vào `test-analyzer.js` cho cả 3 file nv2.
 
 ### H2. Test Rig trong trình duyệt: điểm gần như bịa — dùng hằng số thay vì đo thật
+- **Trạng thái: ĐÃ SỬA 2026-11-29 (vòng 4, H2+H5)** — xem `docs/TOOLS-ROUND4-H2H5.md`. Mới `js/testrig-measure.js` (pure, không THREE): `measureTestRig` đo thật cả 8 test trên plain data — skin weights từ attributes (hoặc nearest-bone khi skin null), joints-inside bằng ray casting point-in-mesh (3 tia +X/+Y/+Z, đa số 2/3, jitter ~0.1–0.3 mm chống đếm trùng cạnh chung), symmetry trên cả tên Mixamo lẫn tên rig tự sinh, stretch LBS thật (edge + neighbor-instability). `js/app.js onTestRig` bỏ hết hằng số, gọi module chung qua `collectTestRigInput()` (positions/indices/skin/bones thật từ `characterObj`); trình duyệt và Node đo cùng số: file2 **75/100** (joints 21/21), file3 **83/100** (joints ray-cast 55/64 — thay hardcode 0.95 nên điểm đổi 85 → 83, đã ghi rõ). Field nào không đo được trả `null` + UI ghi "Chưa đo được". Lệch còn lại: ray-cast nhạy với khớp nằm sát mặt mesh không kín (vd `Calcaneus_L` outside, `Calcaneus_R` inside).
 - **File:** `js/app.js:290-318` (`onTestRig`)
 - **Thật:** Test Rig thật chạy 14 pose check + đo stretch thật trên mesh/skin (NeckFix: 68/100 FAIL, 2/14 pose passed).
 - **Clone:** `onTestRig` (bản chạy trên điện thoại) dùng hằng số: `jointsInsideFrac: neck.usable ? 0.95 : 0.4`, `symmetryDiff: 0.02`, `weightMaxDev: 0` / `unweightedFrac: 0` (mặc định đúng với mọi file có skin), stretch ước từ `farFrac` (tỉ lệ đỉnh xa khớp). Chỉ `feetMinY` và `neckVertsNear` là đo thật. Điểm Test Rig user thấy trên điện thoại không phản ánh skin thật.
@@ -49,6 +50,7 @@
 - **Gợi ý sửa:** Sửa `parentOf`: `Head → Neck02` với standard64/advanced133 (hoặc theo profile), `ToeTip → Toe`; đặt vị trí riêng cho Talus/Calcaneus/MidFoot/Ball (dọc bàn chân 0.06H→0.02H), Neck01/Neck02 tách cao độ (0.80H/0.84H), ngón tay tách theo đốt; thêm assert: mọi parent phải tồn tại + không có 2 khớp khác vai trò nào trùng tọa độ (trừ Root/Pelvis).
 
 ### H4. Analyzer: thiếu toàn bộ bảng điểm hạng mục của tool thật (đặc biệt UV 75)
+- **Trạng thái: ĐÃ SỬA 2026-11-29 (vòng 4, H4)** — xem `docs/TOOLS-ROUND4-H4.md`. `js/analyzer.js` có `scoreCategories` (9 hạng mục đo được) + `countChecks` + `estimateDecodedBytes`; `js/analyzer-app.js` render panel "ĐIỂM THEO HẠNG MỤC" + dòng tổng kiểm tra; `measureTopology` thêm đo UV overflow (0 trên cả 3 file nv2); normals đo thật từ `geometry.attributes.normal` (0 thiếu / 0 không hợp lệ trên cả 3 file). Kết quả Web trên file rigged: Geometry **90** (khớp thật), UV **74** (thật 75, band 70–80), 7 hạng mục còn lại 100 (khớp thật); NeckFix UV 30 (2.029 collapsed — kiểm chứng tính nhạy). Counts của clone: rigged Web 16 đạt · 0 lỗi · 5 cảnh báo — định nghĩa đếm khác thật (38/0/2), đã ghi rõ trong code + UI + docs. Lệch còn lại: thật cho DCC Geometry 100, clone cho 90 ở mọi profile; UV lệch −1; bộ nhớ giải mã là ước tính (+7%).
 - **File:** `js/analyzer.js:353-445` (`scoreReadiness`), `js/analyzer-app.js:127-157` (`renderReadiness`)
 - **Thật:** Analyzer rigged file hiện điểm theo hạng mục (Web): Geometry 90, Materials 100, Textures 100, Performance 100, Normals 100, **UV 75**, Transforms 100, Hierarchy 100, Animation 100; **38 kiểm tra đạt**, 0 lỗi, 2 cảnh báo; bộ nhớ giải mã 2.15 MB; ~1 draw call; bộ nhớ texture ước tính 16 MB; bbox 0.7495 × 1.000 × 0.4582 m.
 - **Clone:** Chỉ hiện các check ngân sách tự định nghĩa (Triangles/Vertices/Meshes/Materials/File size/Texture size/Rig/Feet/Components/Collapsed UV/Topology). Không có điểm hạng mục nào (UV — hạng mục thấp nhất của thật — hoàn toàn không hiện), không đếm số check đạt, không có draw call, không có bộ nhớ giải mã / bộ nhớ texture ước tính (bytes texture = null, chỉ ghi chú trung thực).
@@ -56,6 +58,7 @@
 - **Gợi ý sửa:** Thêm panel hạng mục đo được: UV (từ collapsed UV faces + UV coverage + overflow → thang 0–100), Geometry (từ components/tiny/open/non-manifold), Normals (đỉnh thiếu normal / normal không hợp lệ), Performance (draw call = số mesh, decoded memory ước tính); ghi rõ thang hạng mục là tự định nghĩa.
 
 ### H5. Test Rig: không có pose check nào — thật có 14 pose check
+- **Trạng thái: ĐÃ SỬA 2026-11-29 (vòng 4, H2+H5)** — xem `docs/TOOLS-ROUND4-H2H5.md`. `js/testrig-measure.js` định nghĩa đủ **14 pose** (`POSES`: head-yaw-90, head-pitch-30, armL/R-raise-120, armL/R-forward-90, legL/R-raise-90, squat, spine-twist-45, spine-bend-30, elbowL/R-bend-120, kneeL-bend-90), resolve theo ROLE qua mapping/name fallback, mỗi pose chạy LBS + neighbor-instability, pass khi p95 ≤ 2.0 và max ≤ 20. `scoreTestRig` vẫn 8 test (pose báo riêng, không cộng điểm). UI hiện "Kiểm tra tư thế: X/14 passed". Đo trên nv2: file2 **13/14**, file3 **13/14** (chỉ squat fail, p95 2.30/2.53) — báo đúng số đo, KHÔNG ép về 2/14 của thật (cùng nguyên nhân skin như lệch 83 vs 68: skin nearest-bone của clone mượt hơn skin tự động của tool thật).
 - **File:** `js/testrig.js` (8 test tĩnh), `js/app.js:290-318`
 - **Thật:** Test Rig NeckFix: **68/100 FAIL**, "kiểm tra tư thế chỉ **2/14 passed**", lỗi ghi rõ: vị trí chân trái, influences vượt chuỗi giải phẫu, skin transfer cần xem lại.
 - **Clone:** 8 test tĩnh (weights, unweighted, joints-inside, feet, symmetry, neck-geometry, stretch p95/max), không pose check nào. Điểm NeckFix clone **92/100 PASS** vs thật **68/100 FAIL** (lệch đã biết, đã ghi trong `docs/PHASES.md` và `test/test-nv2.json` — giữ lại, không ép điểm).
@@ -95,18 +98,17 @@
 - **Gợi ý sửa:** Xuất cả track `m` thành position track (`.position` Y offset tương đối); viết quaternion track bằng cách nhân với rotation gốc thay vì thay thế; thêm test round-trip: export → parse lại → so số track/thời lượng với preview.
 
 ### M4. Viewer: 8 preset môi trường chỉ là màu nền phẳng, không phải ánh sáng môi trường
-- **File:** `js/viewer-app.js:249-258` (`ENVS`: mỗi preset = `[màu nền, exposure]`)
+- **File:** `js/viewer-exact.js:97-106` (`ENV_PRESETS`: mỗi preset = `{bg, exposure}`; handler `:795-801`) — trang Viewer cũ (`js/viewer-app.js`) đã bị thay bằng bản exact ngày 2026-11-29, tham chiếu cũ đã sửa.
 - **Thật:** Preset môi trường thật (Studio Scene, Japanese Garden, Sunset, Beach, Mountain Dawn, Room, White Room) đổi ánh sáng/phản xạ môi trường; chỉ ghi tên preset ở lần quan sát 06:28, chưa đo hiệu ứng hình ảnh.
 - **Clone:** Bấm preset chỉ đổi `scene.background` (màu phẳng) + exposure; không có PMREM/environment map, không đổi ánh sáng thực.
-- **Bằng chứng:** `js/viewer-app.js:249-258` đọc trực tiếp; UI không ghi chú đây là xấp xỉ.
-- **Gợi ý sửa:** Ghi chú trong UI ("preset đổi màu nền + phơi sáng, chưa phải environment map thật") hoặc dùng `THREE.PMREMGenerator` + `RoomEnvironment` cho preset Studio; các preset cảnh khác giữ màu nền + ghi chú.
+- **Bằng chứng:** `js/viewer-exact.js:97-106` đọc trực tiếp. UI popover nay đã ghi "(đổi màu nền + độ phơi sáng)" nên người dùng thấy rõ đây là xấp xỉ màu nền, nhưng vẫn chưa phải environment map thật.
+- **Gợi ý sửa:** Dùng `THREE.PMREMGenerator` + `RoomEnvironment` cho preset Studio; các preset cảnh khác giữ màu nền + ghi chú.
 
-### M5. i18n chỉ là mặt tiền: EN gần như không dịch, 6/7 trang bấm nút ngôn ngữ chỉ hiện toast
-- **File:** `js/i18n.js` (38 dòng, ~35 key), `js/app.js` (chỉ dùng `t()` cho `next/notLoaded/noSkeleton/notRun`), `js/viewer-app.js:213`, `js/analyzer-app.js`, `js/cleaner-app.js`, `js/lod-app.js:346`, `js/retopology-app.js:252` (nút lang chỉ toast "bản EN đang làm dở")
+### M5. i18n chỉ là mặt tiền: EN gần như không dịch, 6/7 trang bấm nút ngôn ngữ chỉ hiện toast — ✅ ĐÃ SỬA 2026-11-29 (vòng 4 — M5, xem `docs/TOOLS-ROUND4-M5.md`)
+- **File (trước khi sửa):** `js/i18n.js` (38 dòng, ~35 key), `js/app.js` (chỉ dùng `t()` cho `next/notLoaded/noSkeleton/notRun`), `js/viewer-app.js:213`, `js/analyzer-app.js`, `js/cleaner-app.js`, `js/lod-app.js:346`, `js/retopology-app.js:252` (nút lang chỉ toast "bản EN đang làm dở")
 - **Thật:** Site thật song ngữ VI/EN đầy đủ (đường dẫn `/vi/tools/...`, chuyển ngôn ngữ đổi toàn bộ UI).
-- **Clone:** Animation: bấm EN chỉ đổi vài nhãn, phần lớn UI vẫn tiếng Việt cứng. 6 tool còn lại: nút ngôn ngữ không làm gì ngoài toast.
-- **Bằng chứng:** Grep `bản EN đang làm dở` trúng 5 file app; `js/i18n.js` chỉ 35 key trong khi mỗi trang có hàng chục nhãn.
-- **Gợi ý sửa:** Hoặc dịch thật (mở rộng dictionary + render lại toàn bộ nhãn theo `state.lang` ở mọi trang), hoặc bỏ nút ngôn ngữ ở các trang chưa dịch và ghi rõ "chỉ tiếng Việt" — đừng để nút giả.
+- **Đã sửa:** Dictionary `js/i18n.js` mở rộng lên **689 key VI/EN** (0 thiếu, 0 rỗng); 8 trang (7 tool + trang chủ) gắn `data-i18n` (496 key HTML duy nhất); mọi chuỗi động qua `t()`; nút ngôn ngữ mọi trang đổi thật toàn bộ UI + render lại; grep `đang làm dở` / `Bản clone demo — giao diện tiếng Việt` ra 0. Test mới `test/test-i18n.js` **48 PASS / 0 FAIL**; các harness cũ vẫn PASS (phases 70, animation-recheck 86, analyzer 73, round3 105, viewer-exact 241 — xem `docs/TOOLS-ROUND4-M5.md`).
+- **Lưu ý:** Trang Viewer được thay bằng bản exact giữa chừng (08:11 cùng ngày) nên phần i18n Viewer làm lại trên `js/viewer-exact.js` + `tools/3d-viewer.html` mới (`vx*` keys, nút `#vx-btn-lang` mới); `js/viewer-app.js` đã xóa. 3 literal VI còn lại có chủ đích, ghi rõ trong `docs/TOOLS-ROUND4-M5.md` (annotationLabel pin test, so sánh verdict `'Sẵn sàng'`).
 
 ### M6. Tài liệu + trang chủ sai trạng thái: Retopology/LOD/Texture đã xong nhưng vẫn ghi "đang xây dựng"
 - **File:** `index.html:30,41,42` (card Retopology/LOD/Texture ghi "Bản clone: đang xây dựng"), `README.md:18,22-31` ("29 trang tool (9 Sẵn sàng, 20 Sắp ra mắt / placeholder)", danh sách `js/` thiếu `lod.js/texture-ops.js/retopology.js/mesh-geometry.js/analyzer.js/skinned.js`, "test-phases.js (53 assert)"), `docs/PHASES.md` (Phase 4 vẫn liệt kê clip cũ idle_relaxed/walk_casual + thời lượng cũ; mục Hạn chế vẫn ghi "tool placeholder (Retopology, LOD, Texture...)"; "test-phases 53 assert"), `docs/TOOLS-ROUND2.md` (số Analyzer file1 Web 97/Game 80/DCC 70 — nay là 92/75/73 sau hiệu chuẩn vòng 3)
@@ -183,11 +185,11 @@
 - **Gợi ý sửa:** Hạ ngưỡng hoặc bỏ ngưỡng xương (chỉ cần `skinnedMeshes > 0` + có bone); tăng mẫu neck check hoặc đo trên toàn bộ đỉnh khi < 50k; thêm check 100 MB ở Animation Tool như các tool khác.
 
 ### L4. Viewer: chụp ảnh màn hình có thể ra ảnh trắng
-- **File:** `js/viewer-app.js` (`tb-screenshot`: `toBlob` sau `render` nhưng không có `preserveDrawingBuffer`)
+- **File:** `js/viewer-exact.js:179` (renderer khởi tạo không có `preserveDrawingBuffer`), handler `:774-775` — trang Viewer cũ (`js/viewer-app.js`) đã bị thay bằng bản exact ngày 2026-11-29, tham chiếu cũ đã sửa.
 - **Thật:** Chưa quan sát được nút Screenshot khi có model (chỉ thấy ở toolbar).
-- **Clone:** `WebGLRenderer` không bật `preserveDrawingBuffer: true`; `toBlob` sau 1 lần render có thể trả về canvas trống trên một số trình duyệt.
-- **Bằng chứng:** `js/viewer.js` (renderer khởi tạo không có `preserveDrawingBuffer`); `js/viewer-app.js` (screenshot handler).
-- **Gợi ý sửa:** Bật `preserveDrawingBuffer: true` (đổi lấy chút hiệu năng) hoặc render lại ngay trong handler trước `toBlob` (đã render 1 lần — kiểm tra thực tế trên Chrome Android).
+- **Clone:** `WebGLRenderer` không bật `preserveDrawingBuffer: true`; handler render 1 lần ngay trước `toBlob` trong cùng task (`:774-775`) nên thường lấy được ảnh, nhưng không có gì đảm bảo trên mọi trình duyệt (canvas có thể bị clear giữa render và `toBlob` nếu task bị ngắt).
+- **Bằng chứng:** `js/viewer-exact.js:179` (renderer khởi tạo không có `preserveDrawingBuffer`); `js/viewer-exact.js:774-775` (screenshot handler).
+- **Gợi ý sửa:** Bật `preserveDrawingBuffer: true` (đổi lấy chút hiệu năng) hoặc giữ render-trước-toBlob như hiện tại và kiểm tra thực tế trên Chrome Android.
 
 ### L5. Định nghĩa "tiny face" đổi giữa vòng 3 nhưng docs chưa ghi
 - **File:** `js/analyzer.js:63-64,78` (nay: diện tích < **7% diện tích TRUNG BÌNH**), `js/analyzer-app.js:118` (UI ghi đúng 7% trung bình), `docs/TOOLS-ROUND2.md` + `docs/PHASES.md` (không nhắc)

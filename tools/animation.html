@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Hoạt ảnh — Demo-Game3D Animation Tool</title>
+<title data-i18n="animPageTitle">Hoạt ảnh — Demo-Game3D Animation Tool</title>
 <link rel="stylesheet" href="../css/main.css">
 <script type="importmap">
 { "imports": {
@@ -15,47 +15,47 @@
 <body>
 <header class="top">
   <div class="logo">Demo<span>-Game3D</span></div>
-  <h1>Hoạt ảnh / Animation</h1>
-  <button id="btn-what">Công cụ này làm gì</button>
-  <span id="char-status" class="status bad">Character not loaded</span>
-  <button id="btn-import" class="primary">Nhập nhân vật / Import Character</button>
-  <button id="btn-import-target">Nhập nhân vật mục tiêu</button>
+  <h1 data-i18n="animHeading">Hoạt ảnh</h1>
+  <button id="btn-what" data-i18n="whatDoes">Công cụ này làm gì</button>
+  <span id="char-status" class="status bad" data-i18n="notLoaded">Character not loaded</span>
+  <button id="btn-import" class="primary" data-i18n="importCharacter">Nhập nhân vật</button>
+  <button id="btn-import-target" data-i18n="importTarget">Nhập nhân vật mục tiêu</button>
   <button id="btn-lang">VI / EN</button>
-  <button onclick="alert('Clone demo — không cần đăng nhập.')">Đăng nhập / Sign in</button>
+  <button id="btn-signin" data-i18n="signIn">Đăng nhập</button>
   <input type="file" id="file-input" accept=".glb,.gltf,.fbx" hidden>
   <div id="what-box">
-    <p>Tải lên một nhân vật GLB, kiểm tra xem bộ xương có thể dùng được hay không, chọn hoạt ảnh và xem trước kết quả. Bạn có thể tải xuống tệp GLB đã được áp dụng hoạt ảnh.</p>
-    <p class="muted">Everything runs locally in your browser. No files are uploaded. Clips trong bản clone này là procedural (tự sinh), không phải file FBX gốc của 3DLabTools.</p>
+    <p data-i18n="animWhat1">Tải lên một nhân vật GLB, kiểm tra xem bộ xương có thể dùng được hay không, chọn hoạt ảnh và xem trước kết quả. Bạn có thể tải xuống tệp GLB đã được áp dụng hoạt ảnh.</p>
+    <p class="muted" data-i18n="animWhat2">Mọi thứ chạy cục bộ trong trình duyệt. Không có tệp nào được tải lên. Clip trong bản clone này là procedural (tự sinh), không phải file FBX gốc của 3DLabTools.</p>
   </div>
 </header>
 <div class="layout">
   <nav class="side">
-    <a href="3d-viewer.html">Trình xem 3D <span class="tag">Viewer</span></a>
-    <a href="analyzer.html">Phân tích mô hình 3D</a>
-    <a href="mesh-cleaner.html">Mesh Cleaner</a>
-    <a href="retopology.html">Auto Retopology</a>
-    <a href="lod.html">LOD Generator</a>
-    <a href="texture.html">Texture Optimizer</a>
-    <a href="animation.html" class="active">Hoạt ảnh <span class="tag">●</span></a>
-    <a href="landscape.html">Landscape Studio</a>
-    <a href="../index.html">← Tất cả công cụ</a>
+    <a href="3d-viewer.html"><span data-i18n="navViewerFull">Trình xem 3D</span> <span class="tag">Viewer</span></a>
+    <a href="analyzer.html" data-i18n="navAnalyzerFull">Phân tích mô hình 3D</a>
+    <a href="mesh-cleaner.html" data-i18n="navCleaner">Mesh Cleaner</a>
+    <a href="retopology.html" data-i18n="navRetopo">Auto Retopology</a>
+    <a href="lod.html" data-i18n="navLod">LOD Generator</a>
+    <a href="texture.html" data-i18n="navTexture">Texture Optimizer</a>
+    <a href="animation.html" class="active"><span data-i18n="navAnimation">Hoạt ảnh</span> <span class="tag">●</span></a>
+    <a href="landscape.html" data-i18n="navLandscape">Landscape Studio</a>
+    <a href="../index.html" data-i18n="allTools">← Tất cả công cụ</a>
   </nav>
   <aside class="packs">
     <div style="display:flex;align-items:center;justify-content:space-between;gap:8px">
-      <h2 style="margin:0">GÓI HOẠT ẢNH / ANIMATION PACKS</h2>
-      <button id="btn-upload-retarget-glb" title="Tải lên GLB hoạt ảnh đã retarget">Tải lên</button>
+      <h2 style="margin:0" data-i18n="animPacksHeading">GÓI HOẠT ẢNH</h2>
+      <button id="btn-upload-retarget-glb" data-i18n-title="animUploadRetargetTitle" data-i18n="upload">Tải lên</button>
     </div>
-    <label for="pack-search" style="display:block;margin:10px 0 4px">Duyệt các gói</label>
-    <input id="pack-search" placeholder="Tìm gói / Search packs" style="width:100%;margin-bottom:8px">
+    <label for="pack-search" style="display:block;margin:10px 0 4px" data-i18n="animBrowsePacks">Duyệt các gói</label>
+    <input id="pack-search" data-i18n-ph="searchPacks" placeholder="Tìm gói" style="width:100%;margin-bottom:8px">
     <div id="pack-list"></div>
-    <h2 style="margin-top:14px">Nguồn Tài nguyên hoạt ảnh</h2>
+    <h2 style="margin-top:14px" data-i18n="animResourceHeading">Nguồn Tài nguyên hoạt ảnh</h2>
     <form id="anim-resource-form">
-      <input id="anim-resource-slug" placeholder="Animation Resource slug" style="width:100%;margin-bottom:6px">
-      <button id="btn-open-resource" type="submit" disabled style="width:100%">Mở nguồn hoạt ảnh</button>
+      <input id="anim-resource-slug" data-i18n-ph="animResourceSlugPh" placeholder="Animation Resource slug" style="width:100%;margin-bottom:6px">
+      <button id="btn-open-resource" type="submit" disabled style="width:100%" data-i18n="animOpenResource">Mở nguồn hoạt ảnh</button>
     </form>
     <input type="file" id="retarget-glb-input" accept=".glb,.gltf" hidden>
-    <button id="btn-import-retarget-glb" style="width:100%;margin-top:6px">Nhập GLB hoạt ảnh đã retarget</button>
-    <p class="muted">GLB · FBX · Local files stay in your browser.</p>
+    <button id="btn-import-retarget-glb" style="width:100%;margin-top:6px" data-i18n="animImportRetargetGlb">Nhập GLB hoạt ảnh đã retarget</button>
+    <p class="muted" data-i18n="animFormatsNote">GLB · FBX · Local files stay in your browser.</p>
   </aside>
   <main class="workspace">
     <div class="viewport-tabs" role="tablist" aria-label="Viewport">
@@ -63,65 +63,65 @@
       <button role="tab" id="viewport-tab-animation" class="vp-tab" aria-selected="false">Animation</button>
       <button role="tab" id="viewport-tab-retarget" class="vp-tab" disabled aria-selected="false">Retarget</button>
     </div>
-    <p class="muted" id="viewport-tab-note">Available once the character has a usable rig.</p>
+    <p class="muted" id="viewport-tab-note" data-i18n="animViewportNote">Available once the character has a usable rig.</p>
     <div id="viewport">
       <div class="toolbar">
-        <span class="muted" style="align-self:center">Navigation: Orbit</span>
-        <button id="tb-reset">Đặt lại camera</button>
-        <button id="tb-fit">Vừa khít mô hình</button>
-        <button id="tb-grid" class="on">Lưới</button>
-        <button id="tb-axes" class="on">Trục</button>
-        <button id="tb-skeleton">Bộ xương</button>
+        <span class="muted" style="align-self:center" data-i18n="animNavOrbit">Navigation: Orbit</span>
+        <button id="tb-reset" data-i18n="resetCamera">Đặt lại camera</button>
+        <button id="tb-fit" data-i18n="fitModel">Vừa khít mô hình</button>
+        <button id="tb-grid" class="on" data-i18n="grid">Lưới</button>
+        <button id="tb-axes" class="on" data-i18n="axes">Trục</button>
+        <button id="tb-skeleton" data-i18n="skeleton">Bộ xương</button>
         <button id="tb-display">Display: material</button>
-        <button id="tb-fullscreen">Toàn màn hình</button>
+        <button id="tb-fullscreen" data-i18n="fullscreen">Toàn màn hình</button>
       </div>
     </div>
     <div>
       <h3 id="pack-title" style="margin:4px 0">—</h3>
       <div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:8px">
-        <input id="clip-search" placeholder="Tìm hoạt ảnh trong gói / Search animations in pack" style="flex:1;min-width:180px">
-        <button id="btn-select-all">Chọn tất cả / Select all</button>
-        <button id="btn-deselect">Bỏ chọn / Deselect</button>
+        <input id="clip-search" data-i18n-ph="searchAnims" placeholder="Tìm hoạt ảnh trong gói" style="flex:1;min-width:180px">
+        <button id="btn-select-all" data-i18n="selectAll">Chọn tất cả</button>
+        <button id="btn-deselect" data-i18n="deselect">Bỏ chọn</button>
       </div>
       <div id="clip-cards"></div>
     </div>
     <div class="playback">
-      <button id="btn-play">▶ Phát / Play</button>
-      <button id="btn-stop">■ Dừng / Stop</button>
+      <button id="btn-play" data-i18n="play">▶ Phát</button>
+      <button id="btn-stop" data-i18n="stop">■ Dừng</button>
       <input type="range" id="timeline" min="0" max="100" value="0">
       <span id="time-label">0.00 / 0.00s</span>
-      <label><input type="checkbox" id="opt-loop" checked> Lặp / Loop</label>
-      <label>Tốc độ <select id="speed-select">
+      <label><input type="checkbox" id="opt-loop" checked> <span data-i18n="loop">Lặp</span></label>
+      <label><span data-i18n="animSpeedLabel">Tốc độ</span> <select id="speed-select">
         <option value="0.25">0.25×</option><option value="0.5">0.5×</option>
         <option value="1" selected>1×</option><option value="1.5">1.5×</option><option value="2">2×</option>
       </select></label>
-      <button id="btn-replay">Phát lại / Replay</button>
+      <button id="btn-replay" data-i18n="replay">Phát lại</button>
     </div>
     <div class="actions">
-      <button id="btn-gen-retarget" class="primary" disabled>Generate Retarget</button>
-      <button id="btn-apply-selected" disabled>Apply Selected</button>
-      <button id="btn-export-glb" class="primary" disabled>Tải GLB đã áp dụng hoạt ảnh</button>
-      <button id="btn-export-manifest" disabled>Tải manifest JSON</button>
+      <button id="btn-gen-retarget" class="primary" disabled data-i18n="generateRetarget">Generate Retarget</button>
+      <button id="btn-apply-selected" disabled data-i18n="applySelected">Apply Selected</button>
+      <button id="btn-export-glb" class="primary" disabled data-i18n="animExportGlb">Tải GLB đã áp dụng hoạt ảnh</button>
+      <button id="btn-export-manifest" disabled data-i18n="exportManifest">Tải manifest JSON</button>
     </div>
     <div id="retarget-results"></div>
     <div>
-      <h3 style="margin:4px 0">Các bước quy trình / Workflow steps</h3>
+      <h3 style="margin:4px 0" data-i18n="animWorkflowTitle">Các bước quy trình</h3>
       <div id="steps"></div>
       <p class="muted" id="next-label">Tiếp theo: Select a character or an animation</p>
-      <button id="btn-workflow">Xem quy trình / Workflow</button>
+      <button id="btn-workflow" data-i18n="animWorkflowBtn">Xem quy trình</button>
     </div>
   </main>
   <aside class="state">
-    <h2>TRẠNG THÁI HIỆN TẠI / CURRENT STATE</h2>
+    <h2 data-i18n="animStateTitle">TRẠNG THÁI HIỆN TẠI</h2>
     <div class="insp-tabs">
-      <button class="insp-tab active" data-tab="details">Details</button>
-      <button class="insp-tab" data-tab="rig">Rig</button>
-      <button class="insp-tab" data-tab="validation">Validation</button>
+      <button class="insp-tab active" data-tab="details" data-i18n="details">Details</button>
+      <button class="insp-tab" data-tab="rig" data-i18n="rig">Rig</button>
+      <button class="insp-tab" data-tab="validation" data-i18n="validation">Validation</button>
     </div>
     <div id="panel-details" class="insp-panel active"></div>
     <div id="panel-rig" class="insp-panel">
       <div style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:8px">
-        <input id="bone-search" placeholder="Tìm xương… / Search bone…" style="flex:1;min-width:120px">
+        <input id="bone-search" data-i18n-ph="searchBone" placeholder="Tìm xương…" style="flex:1;min-width:120px">
         <select id="rig-profile-select">
           <option value="basic35">Basic 35</option>
           <option value="standard64" selected>Standard 64</option>
@@ -129,61 +129,61 @@
         </select>
       </div>
       <div class="actions" style="margin-bottom:8px">
-        <button id="btn-gen-rig">Tạo bộ xương &amp; Skin</button>
-        <button id="btn-test-rig">Test Rig</button>
-        <button id="btn-accept-rig" hidden>Vẫn chấp nhận bộ xương</button>
+        <button id="btn-gen-rig" data-i18n="generateRig">Tạo bộ xương &amp; Skin</button>
+        <button id="btn-test-rig" data-i18n="testRig">Test Rig</button>
+        <button id="btn-accept-rig" hidden data-i18n="acceptRigBtn">Vẫn chấp nhận bộ xương</button>
       </div>
       <div id="rig-dynamic"></div>
     </div>
     <div id="panel-validation" class="insp-panel"></div>
-    <p class="muted" style="margin-top:12px">Retarget tab: available once the character has a usable rig.</p>
+    <p class="muted" style="margin-top:12px" data-i18n="animRetargetNote">Retarget tab: available once the character has a usable rig.</p>
   </aside>
 </div>
 <dialog id="workflow-dialog">
-  <h3>Đang xử lý — Nhân vật → Bộ xương → Hoạt ảnh → Retarget → Xuất</h3>
+  <h3 data-i18n="animWfTitle">Đang xử lý — Nhân vật → Bộ xương → Hoạt ảnh → Retarget → Xuất</h3>
   <ol id="wf-flow">
-    <li>Import character</li>
-    <li>Check skeleton</li>
-    <li>Choose animation</li>
-    <li>Apply and export</li>
+    <li data-i18n="animWfFlow1">Import character</li>
+    <li data-i18n="animWfFlow2">Check skeleton</li>
+    <li data-i18n="animWfFlow3">Choose animation</li>
+    <li data-i18n="animWfFlow4">Apply and export</li>
   </ol>
   <div id="wf-steps">
     <div class="wf-step-row" data-step="character">
       <button class="wf-step" data-step="character">1. Character : Pending</button>
-      <span class="muted">Nhân vật — Import a character</span>
+      <span class="muted" data-i18n="animWfRowChar">Nhân vật — Import a character</span>
       <span class="wf-status" data-status="character">Pending</span>
     </div>
     <div class="wf-step-row" data-step="rig">
       <button class="wf-step" data-step="rig" disabled>2. Rig : Pending</button>
-      <span class="muted">Rig — Waiting for character</span>
+      <span class="muted" data-i18n="animWfRowRig">Rig — Waiting for character</span>
       <span class="wf-status" data-status="rig">Pending</span>
     </div>
     <div class="wf-step-row" data-step="animation">
       <button class="wf-step" data-step="animation" disabled>3. Animation : Pending</button>
-      <span class="muted">Hoạt ảnh — Waiting for rig</span>
+      <span class="muted" data-i18n="animWfRowAnim">Hoạt ảnh — Waiting for rig</span>
       <span class="wf-status" data-status="animation">Pending</span>
     </div>
     <div class="wf-step-row" data-step="retarget">
       <button class="wf-step" data-step="retarget" disabled>4. Retarget : Pending</button>
-      <span class="muted">Retarget — Waiting for animation</span>
+      <span class="muted" data-i18n="animWfRowRetarget">Retarget — Waiting for animation</span>
       <span class="wf-status" data-status="retarget">Pending</span>
     </div>
     <div class="wf-step-row" data-step="export">
       <button class="wf-step" data-step="export" disabled>5. Export : Pending</button>
-      <span class="muted">Xuất — Available after Apply</span>
+      <span class="muted" data-i18n="animWfRowExport">Xuất — Available after Apply</span>
       <span class="wf-status" data-status="export">Pending</span>
     </div>
   </div>
   <div class="actions">
-    <button id="btn-close-workflow" class="primary">Đóng / Close</button>
+    <button id="btn-close-workflow" class="primary" data-i18n="close">Đóng</button>
   </div>
 </dialog>
 <dialog id="review-dialog">
-  <h3>Confirm retarget review</h3>
-  <p>Kết quả REVIEW cần bạn xem thực tế toàn bộ clip trên mesh đích (foot contact, tư thế kết thúc, shoulder distortion) rồi mới Accept &amp; Apply. Kết quả FAIL không được đưa vào export.</p>
+  <h3 data-i18n="animReviewTitle">Confirm retarget review</h3>
+  <p data-i18n="animReviewBody">Kết quả REVIEW cần bạn xem thực tế toàn bộ clip trên mesh đích (foot contact, tư thế kết thúc, shoulder distortion) rồi mới Accept &amp; Apply. Kết quả FAIL không được đưa vào export.</p>
   <div class="actions">
-    <button id="btn-confirm-review" class="primary">Đã xem — Accept &amp; Apply</button>
-    <button id="btn-cancel-review">Hủy</button>
+    <button id="btn-confirm-review" class="primary" data-i18n="animReviewConfirm">Đã xem — Accept &amp; Apply</button>
+    <button id="btn-cancel-review" data-i18n="cancel">Hủy</button>
   </div>
 </dialog>
 <div id="toast"></div>

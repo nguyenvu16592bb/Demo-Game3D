@@ -1,0 +1,93 @@
+{
+  "generatedAt": "2026-11-29T01:32:05.445Z",
+  "note": "Phase 5B harness. Read-only test on real nv2 GLBs in ~/workspace/nhanvat23 (no files copied into the repo). The 7 new tools are original designs (no real 3DLabTools UI exists for them — all 20 were \"Sắp ra mắt\"); approximations are labelled in the UI and docs (draw-call/memory estimates, STL volume estimate, texture decompressed-size estimate).",
+  "tools": [
+    "gltf-viewer",
+    "obj-viewer",
+    "stl-viewer",
+    "glb-inspector",
+    "model-statistics",
+    "material-inspector",
+    "texture-inspector"
+  ],
+  "results": {
+    "file1": {
+      "file": "nhanvat2_1.glb",
+      "fileBytes": 2438360,
+      "tris": 50000,
+      "verts": 37613,
+      "scenes": 1,
+      "nodes": 1,
+      "meshes": 1,
+      "materials": 1,
+      "textures": 3,
+      "images": 3,
+      "animations": 0,
+      "skins": 0,
+      "accessors": 4,
+      "bufferViews": 7,
+      "buffers": 1,
+      "samplers": 1,
+      "cameras": 0,
+      "extensionsUsed": [
+        "KHR_materials_specular"
+      ],
+      "treeRoots": 1,
+      "treeOrphans": 0,
+      "drawCalls": 1,
+      "estMemBytes": 1803616
+    },
+    "file2": {
+      "file": "nhanvat2_Rigged.glb",
+      "fileBytes": 3198116,
+      "tris": 50000,
+      "verts": 37637,
+      "scenes": 1,
+      "nodes": 23,
+      "meshes": 1,
+      "materials": 1,
+      "textures": 3,
+      "images": 3,
+      "animations": 0,
+      "skins": 1,
+      "accessors": 7,
+      "bufferViews": 10,
+      "buffers": 1,
+      "samplers": 1,
+      "cameras": 0,
+      "extensionsUsed": [
+        "KHR_materials_specular"
+      ],
+      "treeRoots": 1,
+      "treeOrphans": 0,
+      "drawCalls": 1,
+      "estMemBytes": 1804384
+    },
+    "file3": {
+      "file": "nhanvat2_NeckFix.glb",
+      "fileBytes": 2519632,
+      "tris": 52016,
+      "verts": 39753,
+      "scenes": 1,
+      "nodes": 1,
+      "meshes": 1,
+      "materials": 2,
+      "textures": 3,
+      "images": 3,
+      "animations": 0,
+      "skins": 0,
+      "accessors": 8,
+      "bufferViews": 11,
+      "buffers": 1,
+      "samplers": 1,
+      "cameras": 0,
+      "extensionsUsed": [
+        "KHR_materials_specular"
+      ],
+      "treeRoots": 1,
+      "treeOrphans": 0,
+      "drawCalls": 1,
+      "estMemBytes": 1896288
+    }
+  }
+}

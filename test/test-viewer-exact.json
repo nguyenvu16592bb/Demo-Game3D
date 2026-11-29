@@ -1,0 +1,16 @@
+{
+  "pass": 241,
+  "fail": 0,
+  "failures": [],
+  "files": [
+    "tools/3d-viewer.html",
+    "css/viewer-exact.css",
+    "js/viewer-exact.js",
+    "test/test-viewer-exact.js"
+  ],
+  "nv2": [
+    "nhanvat2_1.glb",
+    "nhanvat2_Rigged.glb",
+    "nhanvat2_NeckFix.glb"
+  ]
+}

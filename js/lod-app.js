@@ -20,9 +20,10 @@ import { clone as cloneSkinned } from 'three/addons/utils/SkeletonUtils.js';
 import { Viewer } from '../js/viewer.js';
 import { loadCharacterFile } from '../js/import.js';
 import { generateLODs, suggestLevels, formatBytes, estimateGLBSize } from '../js/lod.js';
-import { isSkinnedStats, LOD_RIGGED_WARNING } from '../js/skinned.js';
+import { isSkinnedStats } from '../js/skinned.js';
 import { stripSkinToStatic } from '../js/static-export.js';
 import { downloadBlob } from '../js/export.js';
+import { t, applyI18n, getLang, setLang } from './i18n.js';
 
 const $ = (id) => document.getElementById(id);
 const MAX_BYTES = 100 * 1024 * 1024; // "Up to 100 MB"
@@ -34,6 +35,8 @@ let lodGroups = {}; // name -> { group, levels, totals }
 let currentView = 'original';
 let generating = false;
 let isSkinnedFile = false; // true when the imported GLB has a skin/skeleton
+let lang = getLang();
+const fmtN = (n) => Number(n).toLocaleString(lang === 'vi' ? 'vi-VN' : 'en-US');
 
 function toast(msg) {
   const el = $('toast');
@@ -97,20 +100,42 @@ function buildDecimatedGeometry(input, keep) {
   return { geometry: geo, triangles: lv.triangles, vertices: lv.vertices };
 }
 
+// Re-render every dynamic string (crumb, asset panel, hint, suggestion,
+// results table, export label) after a language switch.
+function refreshDynamicTexts() {
+  if (!original) return;
+  $('crumb').textContent = t(lang, 'lodCrumb', { name: original.stats.name });
+  renderAsset(original.stats);
+  $('btn-export').textContent = isSkinnedFile ? t(lang, 'exportGlbStatic') : t(lang, 'exportGlb');
+  if (isSkinnedFile) {
+    $('results-hint').className = 'warn';
+    $('results-hint').textContent = t(lang, 'lodRiggedWarning');
+  } else if (!Object.keys(lodGroups).length) {
+    $('results-hint').className = 'muted';
+    $('results-hint').textContent = t(lang, 'lodNoLevels');
+  }
+  const suggested = suggestLevels({ triangles: original.stats.tris, sizeBytes: original.stats.size });
+  $('suggestion-text').textContent = t(lang, 'lodSuggested', {
+    tris: fmtN(original.stats.tris),
+    levels: suggested.map((l) => `${l.name} ${Math.round(l.keep * 100)}%`).join(' · '),
+  });
+  if (Object.keys(lodGroups).length) renderResults();
+}
+
 // ---------- import ----------
 async function onFile(file) {
   if (!file) return;
   isSkinnedFile = false;
   if (!/\.glb$/i.test(file.name)) {
-    toast('Chỉ nhận file .glb.');
+    toast(t(lang, 'lodOnlyGlb'));
     return;
   }
   if (file.size > MAX_BYTES) {
-    toast(`File quá lớn (${formatBytes(file.size)}) — tối đa 100 MB.`);
+    toast(t(lang, 'fileTooBig100', { size: formatBytes(file.size) }));
     return;
   }
   try {
-    setStatus('Đang tải…', false);
+    setStatus(t(lang, 'lodLoading'), false);
     const res = await loadCharacterFile(file);
     original = res;
     lodGroups = {};
@@ -121,12 +146,11 @@ async function onFile(file) {
     // the export button says so, and exportCurrent strips skin/bones
     // via stripSkinToStatic. Warn clearly; keep every button enabled.
     isSkinnedFile = isSkinnedStats(res.stats);
-    $('crumb').textContent = `LOD Generator / ${res.stats.name}`;
     renderAsset(res.stats);
-    $('btn-export').textContent = isSkinnedFile ? 'Xuất GLB tĩnh' : 'Xuất GLB';
+    $('btn-export').textContent = isSkinnedFile ? t(lang, 'exportGlbStatic') : t(lang, 'exportGlb');
     viewer.setObject(res.object);
     $('empty-state').style.display = 'none';
-    setStatus(`Đã tải: ${res.stats.name}`, true);
+    setStatus(t(lang, 'lodLoaded', { name: res.stats.name }), true);
     // Enable the flow: sliders + generate.
     LEVEL_NAMES.forEach((_, i) => { $(`lod-keep-${i + 1}`).disabled = false; });
     $('btn-generate').disabled = false;
@@ -135,26 +159,17 @@ async function onFile(file) {
     $('results-table').hidden = true;
     $('results-stale').hidden = true;
     $('results-hint').hidden = false;
-    if (isSkinnedFile) {
-      $('results-hint').className = 'warn';
-      $('results-hint').textContent = LOD_RIGGED_WARNING;
-    } else {
-      $('results-hint').className = 'muted';
-      $('results-hint').textContent = 'Chưa tạo mức LOD nào — chỉnh mức giảm rồi bấm “Tạo các mức LOD”.';
-    }
     // Suggested levels for this model size.
     const suggested = suggestLevels({ triangles: res.stats.tris, sizeBytes: res.stats.size });
     $('suggestion').hidden = false;
-    $('suggestion-text').textContent =
-      `Đề xuất theo kích thước mô hình (${res.stats.tris.toLocaleString('vi-VN')} tris): ` +
-      suggested.map((l) => `${l.name} ${Math.round(l.keep * 100)}%`).join(' · ') + '.';
     applySuggestion(suggested);
+    refreshDynamicTexts();
     updateViewButtons();
-    toast(`Đã nhập ${res.stats.name} — ${res.stats.tris.toLocaleString('vi-VN')} tris.`);
+    toast(t(lang, 'lodImported', { name: res.stats.name, tris: fmtN(res.stats.tris) }));
   } catch (e) {
     console.error(e);
-    setStatus('Lỗi tải file', false);
-    toast(`Không đọc được file: ${e.message}`);
+    setStatus(t(lang, 'lodLoadError'), false);
+    toast(t(lang, 'lodReadFailed', { msg: e.message }));
   }
 }
 
@@ -163,12 +178,11 @@ function renderAsset(stats) {
   $('asset-info').hidden = false;
   $('asset-info').innerHTML =
     `<b>${stats.name}</b><br>` +
-    `Kích thước: ${formatBytes(stats.size)}<br>` +
-    `Tam giác: ${stats.tris.toLocaleString('vi-VN')} · Đỉnh: ${stats.verts.toLocaleString('vi-VN')}<br>` +
-    `Lưới: ${stats.meshes}${stats.skinnedMeshes ? ` (skinned ${stats.skinnedMeshes})` : ''} · ` +
-    `Cao: ${stats.height.toFixed(2)} m` +
-    (stats.jointCount ? `<br>Xương: ${stats.jointCount}` : '') +
-    (isSkinnedFile ? `<br><span class="warn">${LOD_RIGGED_WARNING}</span>` : '');
+    `${t(lang, 'lodAssetSize', { size: formatBytes(stats.size) })}<br>` +
+    `${t(lang, 'lodAssetTris', { tris: fmtN(stats.tris), verts: fmtN(stats.verts) })}<br>` +
+    `${t(lang, 'lodAssetMeshes', { meshes: stats.meshes, skinned: stats.skinnedMeshes ? ` (skinned ${stats.skinnedMeshes})` : '', h: stats.height.toFixed(2) })}` +
+    (stats.jointCount ? `<br>${t(lang, 'lodAssetBones', { n: stats.jointCount })}` : '') +
+    (isSkinnedFile ? `<br><span class="warn">${t(lang, 'lodRiggedWarning')}</span>` : '');
 }
 
 // ---------- generate ----------
@@ -178,7 +192,7 @@ async function generateAll() {
   $('btn-generate').disabled = true;
   $('btn-generate-all').disabled = true;
   $('btn-export').disabled = true;
-  setStatus('Đang tạo LOD…', false);
+  setStatus(t(lang, 'lodGenerating'), false);
   // Let the UI paint before the (synchronous, seconds-long) decimation.
   await new Promise((r) => setTimeout(r, 30));
   try {
@@ -211,12 +225,12 @@ async function generateAll() {
     $('btn-generate-all').disabled = false;
     $('btn-export').disabled = false;
     updateViewButtons();
-    setStatus(`Đã tạo ${levels.length} mức LOD`, true);
-    toast('Đã tạo LOD1 / LOD2 / LOD3 — bấm các nút Bản gốc / LOD để so sánh.');
+    setStatus(t(lang, 'lodGenerated', { n: levels.length }), true);
+    toast(t(lang, 'lodCreatedToast'));
   } catch (e) {
     console.error(e);
-    toast(`Tạo LOD thất bại: ${e.message}`);
-    setStatus('Tạo LOD thất bại', false);
+    toast(t(lang, 'lodGenerateFailedMsg', { msg: e.message }));
+    setStatus(t(lang, 'lodGenerateFailed'), false);
   } finally {
     generating = false;
     $('btn-generate').disabled = false;
@@ -230,24 +244,23 @@ function renderResults() {
   table.hidden = false;
   const orig = original.stats;
   const rows = [
-    `<tr><td><b>Bản gốc</b></td><td>100%</td><td>${orig.tris.toLocaleString('vi-VN')}</td>` +
-    `<td>${orig.verts.toLocaleString('vi-VN')}</td><td>—</td><td>${formatBytes(orig.size)}</td></tr>`,
+    `<tr><td><b>${t(lang, 'lodTableOriginal')}</b></td><td>100%</td><td>${fmtN(orig.tris)}</td>` +
+    `<td>${fmtN(orig.verts)}</td><td>—</td><td>${formatBytes(orig.size)}</td></tr>`,
   ];
   for (const name of LEVEL_NAMES) {
-    const t = lodGroups[name].totals;
-    const keptPct = orig.tris ? (100 * t.tris / orig.tris) : 0;
-    rows.push(`<tr><td><b>${name}</b></td><td>${Math.round(t.keep * 100)}%</td>` +
-      `<td>${t.tris.toLocaleString('vi-VN')}</td><td>${t.verts.toLocaleString('vi-VN')}</td>` +
-      `<td>−${(100 - keptPct).toFixed(1)}%</td><td>~${formatBytes(t.estBytes)}</td></tr>`);
+    const tt = lodGroups[name].totals;
+    const keptPct = orig.tris ? (100 * tt.tris / orig.tris) : 0;
+    rows.push(`<tr><td><b>${name}</b></td><td>${Math.round(tt.keep * 100)}%</td>` +
+      `<td>${fmtN(tt.tris)}</td><td>${fmtN(tt.verts)}</td>` +
+      `<td>−${(100 - keptPct).toFixed(1)}%</td><td>~${formatBytes(tt.estBytes)}</td></tr>`);
   }
   table.innerHTML =
     `<table style="width:100%;font-size:13px;border-collapse:collapse">` +
-    `<tr><th style="text-align:left">Mức</th><th style="text-align:left">Giữ</th><th style="text-align:left">Tris</th>` +
-    `<th style="text-align:left">Đỉnh</th><th style="text-align:left">Giảm</th><th style="text-align:left">Ước tính</th></tr>` +
+    `<tr><th style="text-align:left">${t(lang, 'lodTableLevel')}</th><th style="text-align:left">${t(lang, 'lodTableKeep')}</th><th style="text-align:left">Tris</th>` +
+    `<th style="text-align:left">${t(lang, 'lodTableVerts')}</th><th style="text-align:left">${t(lang, 'lodTableReduction')}</th><th style="text-align:left">${t(lang, 'lodTableEstimate')}</th></tr>` +
     rows.join('') + `</table>` +
-    `<p class="muted">Kích thước là ước tính (vị trí + pháp tuyến + UV + chỉ số); file xuất thực tế đo sau khi xuất. ` +
-    `LOD được tính theo phần trăm so với lưới gốc.</p>` +
-    (isSkinnedFile ? `<p class="warn">${LOD_RIGGED_WARNING}</p>` : '');
+    `<p class="muted">${t(lang, 'lodTableNote')}</p>` +
+    (isSkinnedFile ? `<p class="warn">${t(lang, 'lodRiggedWarning')}</p>` : '');
 }
 
 // ---------- preview toggle / export ----------
@@ -277,15 +290,15 @@ async function exportCurrent() {
   const filename = level === 'original' ? `${base}-original${suffix}.glb` : `${base}-${level}${suffix}.glb`;
   try {
     $('btn-export').disabled = true;
-    toast('Đang xuất GLB…');
+    toast(t(lang, 'lodExporting'));
     const exporter = new GLTFExporter();
     const result = await exporter.parseAsync(exportGroup, { binary: true });
     const blob = new Blob([result], { type: 'model/gltf-binary' });
     downloadBlob(blob, filename);
-    toast(`Đã xuất ${filename} (${formatBytes(blob.size)}).`);
+    toast(t(lang, 'lodExported', { file: filename, size: formatBytes(blob.size) }));
   } catch (e) {
     console.error(e);
-    toast(`Xuất thất bại: ${e.message}`);
+    toast(t(lang, 'lodExportFailed', { msg: e.message }));
   } finally {
     $('btn-export').disabled = false;
   }
@@ -303,8 +316,13 @@ function init() {
     onFile(e.target.files[0]);
     e.target.value = '';
   });
-  $('btn-lang').onclick = () => toast('Giao diện chính là tiếng Việt; bản EN đang làm dở.');
-  $('btn-signin').onclick = () => alert('Bản clone demo — không cần đăng nhập.');
+  $('btn-lang').onclick = () => {
+    lang = setLang(lang === 'vi' ? 'en' : 'vi');
+    applyI18n(lang);
+    $('btn-lang').textContent = lang === 'vi' ? 'VI / EN' : 'EN / VI';
+    refreshDynamicTexts();
+  };
+  $('btn-signin').onclick = () => alert(t(lang, 'signinDemo'));
   $('btn-upload').onclick = () => $('file-input').click();
   $('btn-generate').onclick = generateAll;
   $('btn-generate-all').onclick = generateAll;
@@ -312,7 +330,7 @@ function init() {
   $('btn-suggest').onclick = () => {
     if (!original) return;
     applySuggestion(suggestLevels({ triangles: original.stats.tris, sizeBytes: original.stats.size }));
-    toast('Đã đặt mức giảm theo đề xuất.');
+    toast(t(lang, 'lodSuggestApplied'));
   };
   LEVEL_NAMES.forEach((_, i) => {
     $(`lod-keep-${i + 1}`).addEventListener('input', () => { sliderLabels(); markStale(); });
@@ -329,6 +347,8 @@ function init() {
     e.target.classList.toggle('on', on);
   };
   updateViewButtons();
+  applyI18n(lang);
+  $('btn-lang').textContent = lang === 'vi' ? 'VI / EN' : 'EN / VI';
 }
 
 init();
