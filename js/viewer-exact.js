@@ -122,7 +122,6 @@ export function kelvinToHex(kelvin) {
 
 // ---------- phần trình duyệt (dynamic import, không chạy dưới Node) ----------
 const $ = (id) => document.getElementById(id);
-const LOGIN_MSG = 'Please log in again';
 let toastTimer = null;
 function toast(msg) {
   const el = $('vx-toast');
@@ -665,8 +664,8 @@ async function initExact() {
   $('vx-btn-help').addEventListener('click', openWhat);
   $('vx-btn-what').addEventListener('click', openWhat);
   $('vx-what-close').addEventListener('click', () => $('vx-what-dialog').close());
-  $('vx-btn-my-models').addEventListener('click', () => toast(LOGIN_MSG));
-  $('vx-btn-resources').addEventListener('click', () => toast(LOGIN_MSG));
+  $('vx-btn-my-models').addEventListener('click', () => toast(t(lang, 'vxLoginAgain')));
+  $('vx-btn-resources').addEventListener('click', () => toast(t(lang, 'vxLoginAgain')));
   $('vx-btn-account').addEventListener('click', () => toast(t(lang, 'vxNeedLogin')));
   $('vx-btn-upload').addEventListener('click', () => toast(t(lang, 'vxNeedLoginUpload')));
   $('vx-btn-save').addEventListener('click', () => toast(t(lang, 'vxNeedLoginSave')));

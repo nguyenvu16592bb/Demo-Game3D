@@ -19,7 +19,7 @@
   <button id="btn-help" data-i18n-title="help" title="Trợ giúp">?</button>
   <button id="btn-what" data-i18n="whatDoes">Công cụ này làm gì</button>
   <span id="char-status" class="status bad" data-i18n="retopoStatusEmpty">Chưa nhập mô hình nào</span>
-  <button id="btn-import" class="primary" data-i18n="retopoImport">Import Model</button>
+  <button id="btn-import" class="primary" data-i18n="retopoImport">Nhập mô hình</button>
   <button id="btn-lang">VI / EN</button>
   <button id="btn-signin" data-i18n="signIn">Đăng nhập</button>
   <button id="btn-upload" data-i18n="upload">Tải lên</button>
@@ -30,7 +30,7 @@
       <li data-i18n="retopoWhat1">Nhập mô hình — GLB · glTF nhúng · FBX; chỉ hình học tĩnh, file chỉ ở trên máy của bạn.</li>
       <li data-i18n="retopoWhat2">Đặt số quad mục tiêu — và chọn loại bề mặt (Hữu cơ / Bề mặt cứng).</li>
       <li data-i18n="retopoWhat3">Tối ưu lưới — dựng lại lưới nhẹ hơn, gọn hơn, trong khi giữ nguyên hình dạng.</li>
-      <li data-i18n="retopoWhat4">Xem trước kết quả — so sánh Gốc / Kết quả / Wireframe, kiểm tra lệch hình dạng rồi mới xuất GLB.</li>
+      <li data-i18n="retopoWhat4">Xem trước kết quả — so sánh Gốc / Kết quả / Lưới dây, kiểm tra lệch hình dạng rồi mới xuất GLB.</li>
     </ol>
     <p class="muted" data-i18n="retopoWhatNote">Bản Alpha, chưa sẵn sàng cho production: kết quả cần xem lại cẩn thận. Bản clone này dùng phép xấp xỉ gộp cạnh (edge-collapse decimation) chạy ngay trong trình duyệt — KHÔNG phải QuadriFlow, lưới ra là lưới tam giác đã giảm với số tris ≈ 2 × số quad mục tiêu. Skin/bones/animation không được giữ lại.</p>
   </div>
@@ -59,7 +59,7 @@
       <div id="empty-state">
         <h2 data-i18n="retopoToolbarNote">Dựng lại mô hình với topology gọn và nhẹ hơn.</h2>
         <p data-i18n="retopoEmptyBody">Nhập một mô hình để dựng lại lưới với topology gọn và nhẹ hơn trong khi giữ nguyên hình dạng.</p>
-        <button id="btn-import2" class="primary" data-i18n="retopoImport">Import Model</button>
+        <button id="btn-import2" class="primary" data-i18n="retopoImport">Nhập mô hình</button>
         <p><a href="https://3dlabtools.com/resources" data-i18n="retopoEmptyResources">Mở từ Tài nguyên</a></p>
         <p class="muted" data-i18n="retopoEmptyFormats">GLB · glTF nhúng · FBX · Chỉ hình học tĩnh · Tệp cục bộ nằm lại trong trình duyệt của bạn.</p>
       </div>
@@ -69,12 +69,12 @@
       <span class="muted" style="align-self:center" data-i18n="retopoPreviewLabel">Xem trước:</span>
       <button id="preview-original" disabled data-i18n="retopoPreviewOriginal">Gốc</button>
       <button id="preview-result" disabled data-i18n="retopoPreviewResult">Kết quả</button>
-      <button id="preview-wireframe" disabled>Wireframe</button>
+      <button id="preview-wireframe" disabled data-i18n="retopoPreviewWireframe">Lưới dây</button>
     </div>
     <div>
       <h3 style="margin:4px 0" data-i18n="retopoStepsTitle">Các bước</h3>
       <div id="steps">
-        <span class="step" id="step-import" data-i18n="retopoStep1">1. Import GLB/FBX</span>
+        <span class="step" id="step-import" data-i18n="retopoStep1">1. Nhập GLB/FBX</span>
         <span class="step" id="step-target" data-i18n="retopoStep2">2. Đặt số quad mục tiêu</span>
         <span class="step" id="step-optimize" data-i18n="retopoStep3">3. Tối ưu lưới</span>
         <span class="step" id="step-preview" data-i18n="retopoStep4">4. Xem trước kết quả</span>
@@ -83,12 +83,12 @@
     <div id="results"></div>
   </main>
   <aside class="state">
-    <h2>RETOPOLOGY</h2>
+    <h2 data-i18n="retopoPanelTitle">DỰNG LẠI LƯỚI</h2>
     <p data-i18n="retopoPanelIntro">Dựng lại lưới với topology gọn và nhẹ hơn trong khi giữ nguyên hình dạng.</p>
     <div class="actions">
       <button id="btn-optimize" class="primary" disabled style="flex:1" data-i18n="retopoOptimize">Tối ưu lưới</button>
     </div>
-    <p class="muted" id="optimize-hint" data-i18n="retopoOptimizeHint">Import a model to begin.</p>
+    <p class="muted" id="optimize-hint" data-i18n="retopoOptimizeHint">Hãy nhập mô hình để bắt đầu.</p>
     <h3 style="font-size:13px;margin:14px 0 8px" data-i18n="retopoAdvanced">TÙY CHỌN NÂNG CAO</h3>
     <label><span data-i18n="retopoTargetQuads">Số quad mục tiêu</span><br>
       <input type="number" id="input-target-quads" value="1000" min="100" max="50000" step="100" disabled style="width:100%">

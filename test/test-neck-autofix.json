@@ -1,0 +1,88 @@
+{
+  "generatedAt": "2026-11-29T09:43:33.137Z",
+  "results": {
+    "nv2_1": {
+      "status": "ok",
+      "countsBefore": {
+        "neck": [
+          0,
+          0,
+          0
+        ],
+        "head": [
+          35,
+          0,
+          117
+        ]
+      },
+      "countsAfter": {
+        "neck": [
+          318,
+          268,
+          319
+        ],
+        "head": [
+          353,
+          331,
+          399
+        ]
+      },
+      "addedVerts": 1024,
+      "addedTris": 2016,
+      "rigJoints": 64
+    },
+    "nv2_1_sampled": {
+      "status": "ok",
+      "sampledVerts": 4180,
+      "countsAfter": {
+        "neck": [
+          318,
+          268,
+          319
+        ],
+        "head": [
+          326,
+          331,
+          303
+        ]
+      }
+    },
+    "neckFix": {
+      "status": "already-usable"
+    },
+    "rigged": {
+      "status": "already-rigged",
+      "hasSkin": true
+    },
+    "quadrupedSynthetic": {
+      "status": "not-upright",
+      "reason": "Không phải dạng người đứng thẳng: chiều cao Y 0.46m nhỏ hơn chiều dài/rộng (X 0.75m, Z 1.00m) — có thể là quadruped nằm ngang, không tự sửa được."
+    },
+    "exportRoundtrip": {
+      "exportedVerts": 1048,
+      "counts": {
+        "neck": {
+          "counts": [
+            318,
+            268,
+            319
+          ],
+          "max": 319,
+          "ok": true
+        },
+        "head": {
+          "counts": [
+            318,
+            331,
+            282
+          ],
+          "max": 331,
+          "ok": true
+        },
+        "usable": true,
+        "error": null,
+        "fix": null
+      }
+    }
+  }
+}

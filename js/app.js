@@ -8,11 +8,13 @@ import { scoreTestRig } from './testrig.js';
 import { measureTestRig } from './testrig-measure.js';
 import { autoGenRig, measureClipPeak, weightForFromSkin, weightForFromSegments } from './rig-autogen.js';
 import { generateRigAI } from './rig-ai.js';
+import { computeNeckAutofix } from './neck-autofix.js';
 import { importMocap, KEY_TO_ROLE, slugify, renameMocapClip, deleteMocapClip, duplicateMocapClip, searchMocapClips } from './mocap-import.js';
 import { parseBVH, bvhBoneToRole } from './mocap-bvh.js';
 import { trimClip, mirrorClip, reverseClip, setClipLoop, setClipSpeed, setRootMotion, blendClips, zeroHipsBob } from './clip-edit.js';
 import { landmarksToClip } from './mediapipe-map.js';
 import { loadPoseLandmarker, startCameraCapture, extractFromVideoFile } from './mediapipe-capture.js';
+import { classifyVideoError } from './videomocap-utils.js';
 import { scoreVideoSimilarity, fixRigWithMocap } from './video-similarity.js';
 import * as THREE from 'three';
 import { t, applyI18n } from './i18n.js';
@@ -346,6 +348,29 @@ function renderMocapLibrary() {
       wEl.className = 'dur';
       wEl.textContent = t(lang(), `mocap.warn.${w.code}`, { detail: w.detail }) || w.code;
       card.appendChild(wEl);
+    }
+    // Video-mocap receipt (M6 expansion): confidence + static-skipped +
+    // outlier-dropped + model/delegate actually used, so a slow or lossy
+    // extraction is visible on the card instead of silent.
+    if (c.extraction && c.sourceFile === 'video') {
+      const vs = document.createElement('span');
+      vs.className = 'dur';
+      vs.textContent = t(lang(), 'videomocap.videoStats', {
+        conf: Math.round((c.meanConfidence || 0) * 100),
+        skipped: c.skippedFrames || 0,
+        dropped: (c.outlierDropped || []).length,
+        model: c.extraction.model || '…',
+        delegate: c.extraction.delegate || '…',
+      });
+      card.appendChild(vs);
+    }
+    // Re-extract with the current UI settings (no need to pick the file
+    // again) — only for video clips whose source File is still held.
+    if (c.videoFile) {
+      const reBtn = document.createElement('button');
+      reBtn.textContent = t(lang(), 'videomocap.reextract');
+      reBtn.onclick = () => onMocapVideoReextract(c.id);
+      card.appendChild(reBtn);
     }
     // M6: "Kiểm tra giống video" — only video/camera clips carry the raw
     // landmark frames the check needs. The results panel (score, side-by-
@@ -748,16 +773,28 @@ function mocapClipId(prefix) {
   return state.mocapClips.some((c) => c.id === id) ? `${id}-2` : id;
 }
 
-function addLandmarkClip(frames, { source, name, smooth = true, videoURL = null } = {}) {
+function addLandmarkClip(frames, { source, name, smooth = true, smoothMode = null, videoURL = null, videoFile = null, videoSettings = null, extraction = null } = {}) {
   if (!frames || frames.length < 2) {
     toast(t(lang(), 'mocap.noPoseFrames'));
     return null;
   }
-  const clip = landmarksToClip(frames, { id: mocapClipId(`mocap-${source}`), name, fps: 15, source, smooth });
+  // Video/camera imports run the outlier filter (0.25 m — single-frame
+  // detector glitches) and the UI smoothing mode (default One Euro);
+  // direct callers keep the old defaults (moving-average, no filter).
+  const clip = landmarksToClip(frames, {
+    id: mocapClipId(`mocap-${source}`), name, fps: extraction ? extraction.fps : 15, source,
+    smooth, smoothMode, outlierThreshold: source === 'video' || source === 'camera' ? 0.25 : null,
+    extraction,
+  });
   // videoURL: a blob URL of the source video file (video clips only) — the
   // side-by-side view in the M6 check plays it next to the 3D character.
   // Session-only, like the clip itself; revoked when the clip is deleted.
   if (videoURL) clip.videoURL = videoURL;
+  // videoFile + videoSettings: kept so the clip can be re-extracted with
+  // different settings without picking the file again (the File object
+  // survives duplicateMocapClip's shallow copy).
+  if (videoFile) clip.videoFile = videoFile;
+  if (videoSettings) clip.videoSettings = videoSettings;
   state.mocapClips.push(clip);
   toast(t(lang(), 'mocap.saved', { name: clip.name, n: clip.frames, conf: Math.round(clip.meanConfidence * 100) }));
   renderSteps(); renderClips();
@@ -810,28 +847,177 @@ function onMocapRecStop() {
   status.textContent = clip ? '' : t(lang(), 'mocap.noPoseFrames');
 }
 
-async function onMocapVideoImport(files) {
-  const file = [...files][0];
-  if (!file) return;
-  const status = $('mocap-camera-status');
-  $('mocap-camera-box').hidden = false;
-  status.textContent = t(lang(), 'mocap.extracting', { file: file.name, pct: 0 });
+// Video-mocap extraction state (module scope — one run at a time).
+let videoExtractController = null; // AbortController for the running file
+let videoExtractRunning = false;
+
+function readVideoSettings() {
   // M6/Viggle "Trim video": the start/end inputs (seconds) limit the
-  // extracted segment; "Smooth Motion" (on by default) is the 3-frame
-  // moving average in landmarksToClip. Both are read here, before the
-  // extraction starts.
+  // extracted segment. Smoothing mode: One Euro (default) / moving average
+  // / off. fps default 10 (was 15 — ~50% fewer detect calls on weak GPUs).
+  // Model: auto (probe lite, upgrade to full when the GPU is fast) /
+  // lite / full / heavy. Static skip reuses the previous landmarks when
+  // the frame barely changed.
   const trimIn = parseFloat($('mocap-trim-in') ? $('mocap-trim-in').value : '') || 0;
   const trimOut = parseFloat($('mocap-trim-out') ? $('mocap-trim-out').value : '');
-  const smooth = $('mocap-smooth') ? $('mocap-smooth').checked : true;
+  const fpsSel = $('mocap-video-fps') ? parseInt($('mocap-video-fps').value, 10) : 10;
+  const model = $('mocap-video-model') ? $('mocap-video-model').value : 'auto';
+  const smoothMode = $('mocap-smooth-mode') ? $('mocap-smooth-mode').value : 'one-euro';
+  const skipStatic = $('mocap-skip-static') ? $('mocap-skip-static').checked : true;
+  return {
+    startTime: trimIn,
+    endTime: Number.isFinite(trimOut) ? trimOut : null,
+    fps: [5, 10, 15, 24].includes(fpsSel) ? fpsSel : 10,
+    model: ['auto', 'lite', 'full', 'heavy'].includes(model) ? model : 'auto',
+    smoothMode: ['one-euro', 'moving-average', 'none'].includes(smoothMode) ? smoothMode : 'one-euro',
+    skipStatic,
+  };
+}
+
+function videoStatusDetail(detail) {
+  const status = $('mocap-camera-status');
+  if (!status) return;
+  if (!detail) { status.textContent = ''; return; }
+  if (detail.stage === 'model') {
+    const pct = detail.modelFrac == null ? '…' : `${Math.round(detail.modelFrac * 100)}%`;
+    status.textContent = t(lang(), 'videomocap.loadingModel', { model: detail.model, pct });
+    return;
+  }
+  const eta = detail.etaSec == null ? '…' : `${Math.round(detail.etaSec)}s`;
+  const rate = (detail.ratePerSec || 0).toFixed(1);
+  status.textContent = t(lang(), 'videomocap.extractingDetail', {
+    file: detail.file, done: detail.sampled, total: detail.total,
+    rate, eta, model: detail.model || '…', delegate: detail.delegate || '…',
+    skipped: detail.skippedStatic || 0, failed: detail.seekFailed || 0,
+  });
+}
+
+function videoErrorText(err) {
+  const { code, detail } = classifyVideoError(err);
+  const msg = t(lang(), `videomocap.err.${code}`) || t(lang(), 'videomocap.err.UNKNOWN');
+  return detail ? `${msg} (${detail})` : msg;
+}
+
+async function extractOneVideo(file, settings, queueLabel) {
+  const controller = new AbortController();
+  videoExtractController = controller;
+  const status = $('mocap-camera-status');
+  $('mocap-camera-box').hidden = false;
+  const cancelBtn = $('btn-mocap-video-cancel');
+  if (cancelBtn) cancelBtn.hidden = false;
+  status.textContent = t(lang(), 'mocap.extracting', { file: file.name, pct: 0 });
   try {
-    const frames = await extractFromVideoFile(file, (frac) => {
-      status.textContent = t(lang(), 'mocap.extracting', { file: file.name, pct: Math.round(frac * 100) });
-    }, { startTime: trimIn, endTime: Number.isFinite(trimOut) ? trimOut : null });
+    const { frames, report } = await extractFromVideoFile(file, (frac, detail) => {
+      if (detail) videoStatusDetail({ ...detail, file: queueLabel ? `${queueLabel} ${file.name}` : file.name });
+      else status.textContent = t(lang(), 'mocap.extracting', { file: file.name, pct: Math.round(frac * 100) });
+    }, { ...settings, signal: controller.signal });
     const base = file.name.replace(/\.[^.]+$/, '');
-    const clip = addLandmarkClip(frames, { source: 'video', name: `Video ${base}`, smooth, videoURL: URL.createObjectURL(file) });
-    status.textContent = clip ? '' : t(lang(), 'mocap.noPoseFrames');
+    const clip = addLandmarkClip(frames, {
+      source: 'video', name: `Video ${base}`,
+      smoothMode: settings.smoothMode,
+      videoURL: URL.createObjectURL(file),
+      videoFile: file, videoSettings: settings, extraction: report,
+    });
+    return { clip, report };
   } catch (err) {
-    status.textContent = t(lang(), 'mocap.mediapipeFail', { reason: err && err.message ? err.message : String(err) });
+    if (err && err.code === 'CANCELLED' && err.partialFrames && err.partialFrames.length >= 2) {
+      // Cancel keeps what was already extracted: save it as a draft clip
+      // (same name + "nháp") instead of throwing the work away.
+      const base = file.name.replace(/\.[^.]+$/, '');
+      const clip = addLandmarkClip(err.partialFrames, {
+        source: 'video', name: `Video ${base} (${t(lang(), 'videomocap.draft')})`,
+        smoothMode: settings.smoothMode,
+        videoURL: URL.createObjectURL(file),
+        videoFile: file, videoSettings: settings,
+        extraction: { ...settings, cancelled: true, frames: err.partialFrames.length },
+      });
+      toast(t(lang(), 'videomocap.draftSaved', { name: clip ? clip.name : base }));
+      return { clip, report: null, cancelled: true };
+    }
+    throw err;
+  } finally {
+    if (videoExtractController === controller) videoExtractController = null;
+  }
+}
+
+async function onMocapVideoImport(files) {
+  const queue = [...files];
+  if (!queue.length || videoExtractRunning) return;
+  videoExtractRunning = true;
+  const settings = readVideoSettings();
+  const status = $('mocap-camera-status');
+  $('mocap-camera-box').hidden = false;
+  let done = 0, failed = [];
+  try {
+    for (let i = 0; i < queue.length; i++) {
+      const file = queue[i];
+      const label = queue.length > 1 ? `[${i + 1}/${queue.length}]` : '';
+      try {
+        const { clip } = await extractOneVideo(file, settings, label);
+        if (clip) done++;
+        else failed.push(file.name);
+      } catch (err) {
+        failed.push(file.name);
+        status.textContent = videoErrorText(err);
+        if (err && err.code === 'CANCELLED') break;
+      }
+    }
+    if (done && !failed.length) status.textContent = '';
+    else if (done) status.textContent = t(lang(), 'videomocap.queuePartial', { done, failed: failed.join(', ') });
+  } finally {
+    videoExtractRunning = false;
+    const cancelBtn = $('btn-mocap-video-cancel');
+    if (cancelBtn) cancelBtn.hidden = true;
+  }
+}
+
+function onMocapVideoCancel() {
+  if (videoExtractController) videoExtractController.abort();
+}
+
+// Re-extract an existing video clip with the CURRENT UI settings (fps /
+// model / smooth / trim) without picking the file again. The clip keeps
+// its id, name and videoURL (same file) so the M6 side-by-side view keeps
+// working; the similarity + retarget results are cleared because they
+// were measured on the old extraction.
+async function onMocapVideoReextract(clipId) {
+  const c = state.mocapClips.find((x) => x.id === clipId);
+  if (!c || !c.videoFile || videoExtractRunning) return;
+  videoExtractRunning = true;
+  const settings = readVideoSettings();
+  const status = $('mocap-camera-status');
+  $('mocap-camera-box').hidden = false;
+  const cancelBtn = $('btn-mocap-video-cancel');
+  if (cancelBtn) cancelBtn.hidden = false;
+  const controller = new AbortController();
+  videoExtractController = controller;
+  status.textContent = t(lang(), 'videomocap.reextracting', { name: c.name });
+  try {
+    const { frames, report } = await extractFromVideoFile(c.videoFile, (frac, detail) => {
+      if (detail) videoStatusDetail({ ...detail, file: c.name });
+    }, { ...settings, signal: controller.signal });
+    if (!frames || frames.length < 2) { toast(t(lang(), 'mocap.noPoseFrames')); return; }
+    const next = landmarksToClip(frames, {
+      id: c.id, name: c.name, fps: report.fps, source: 'video',
+      smoothMode: settings.smoothMode, outlierThreshold: 0.25, extraction: report,
+    });
+    next.videoURL = c.videoURL;
+    next.videoFile = c.videoFile;
+    next.videoSettings = settings;
+    const idx = state.mocapClips.findIndex((x) => x.id === c.id);
+    if (idx >= 0) state.mocapClips[idx] = next;
+    delete state.similarityResults[c.id];
+    state.retargetResults = state.retargetResults.filter((r) => r.clipId !== c.id);
+    state.selectedClipIds.delete(c.id);
+    toast(t(lang(), 'mocap.saved', { name: next.name, n: next.frames, conf: Math.round(next.meanConfidence * 100) }));
+    renderSteps(); renderClips();
+    status.textContent = '';
+  } catch (err) {
+    status.textContent = videoErrorText(err);
+  } finally {
+    if (videoExtractController === controller) videoExtractController = null;
+    videoExtractRunning = false;
+    if (cancelBtn) cancelBtn.hidden = true;
   }
 }
 
@@ -1181,6 +1367,113 @@ function onGenerateRig() {
     toast(t(lang(), 'generatedRigToast', { label: rig.label, n: rig.jointCount, dev: skin.maxDev.toFixed(4), u: skin.unweighted }));
   }
   renderAll();
+}
+
+// ---------- Neck Autofix (clone-only: the real site has no such button) ----------
+// One button press fixes the "Skeleton not usable: Neck has no surrounding
+// geometry" error: js/neck-autofix.js computes a hidden neck cylinder +
+// head core from the mesh itself (same recipe as the proven Blender
+// NeckFix), the geometry is added to the loaded character (so the viewer,
+// Test Rig and the GLB export all see it), then rig generation runs
+// automatically with the selected profile.
+function syncNeckAutofixButton() {
+  const btn = $('btn-neck-autofix');
+  if (!btn) return;
+  // Shown ONLY when the rig failed because the neck/head has no surrounding
+  // geometry (NOT_USABLE + neck check failed). Rigged characters never get
+  // NOT_USABLE, so they never see this button.
+  const neck = state.neckCheck;
+  const show = !!(state.character && state.rigStatus === 'NOT_USABLE' && neck && !neck.usable);
+  btn.hidden = !show;
+  btn.disabled = !show;
+}
+
+function applyNeckAutofixToViewer(res) {
+  // Build the fix mesh from the pure module's vertices/indices (world
+  // coords -> characterObj local coords; the loader root is identity in
+  // practice, but the inverse transform keeps it correct in general).
+  characterObj.updateMatrixWorld(true);
+  const inv = new THREE.Matrix4().copy(characterObj.matrixWorld).invert();
+  const pos = new Float32Array(res.vertices.length * 3);
+  const v = new THREE.Vector3();
+  res.vertices.forEach((p, i) => {
+    v.set(p[0], p[1], p[2]).applyMatrix4(inv);
+    pos[i*3] = v.x; pos[i*3+1] = v.y; pos[i*3+2] = v.z;
+  });
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+  geo.setIndex(res.indices);
+  geo.computeVertexNormals();
+  // Material: the first mesh's colour, darkened (the fix has no UVs, so no
+  // map) — if it ever shows in a neck gap it reads as a dark neck shadow,
+  // not a bright patch. The fix is designed to stay inside the shell.
+  let color = 0x666666;
+  let srcMat = null;
+  characterObj.traverse((o) => { if (!srcMat && (o.isMesh || o.isSkinnedMesh) && o.material) srcMat = o.material; });
+  if (srcMat && srcMat.color) color = srcMat.color.clone().multiplyScalar(0.55).getHex();
+  const mesh = new THREE.Mesh(geo, new THREE.MeshStandardMaterial({ color, roughness: 0.95, metalness: 0 }));
+  mesh.name = 'NeckAutofix';
+  characterObj.add(mesh);
+  characterObj.updateMatrixWorld(true);
+  // Update the sampled stats so every consumer sees the new geometry: the
+  // neck check + skinning (state.character.positions), the Test Rig
+  // (collectTestRigInput reads characterObj directly), and the GLB export
+  // (exportCharacterGLB exports the whole characterObj, fix mesh included).
+  state.character = { ...state.character,
+    positions: [...state.character.positions, ...res.vertices],
+    verts: state.character.verts + res.addedVerts,
+    tris: state.character.tris + res.addedTris,
+    meshes: state.character.meshes + 1,
+  };
+}
+
+function onNeckAutofix() {
+  if (!state.character || !characterObj) { toast(t(lang(), 'importFirst')); return; }
+  const btn = $('btn-neck-autofix');
+  btn.disabled = true;
+  btn.textContent = t(lang(), 'neckAutofixRunning');
+  // Let the "running" label paint before the (synchronous) fix blocks the
+  // main thread — same pattern as onAutoGen / onRigAI.
+  setTimeout(() => {
+    try {
+      const res = computeNeckAutofix(state.character.positions, state.character.height, {
+        check: state.neckCheck || undefined,
+        hasRig: (state.character.skinnedMeshes || 0) > 0,
+      });
+      if (!res.ok) {
+        toast(t(lang(), 'neckAutofixRefused', { reason: res.reason }));
+        btn.disabled = false;
+        btn.textContent = t(lang(), 'neckAutofixBtn');
+        renderAll();
+        return;
+      }
+      const before = res.countsBefore;
+      applyNeckAutofixToViewer(res);
+      // Re-measure on the merged mesh, then auto-continue into rig
+      // generation with the selected profile (the user asked for one press).
+      const neck = checkNeckHeadGeometry(state.character.positions, state.character.height);
+      state.neckCheck = neck;
+      if (!neck.usable) {
+        toast(t(lang(), 'neckAutofixStillNotUsable', {
+          neck: neck.neck.counts.join('/'), head: neck.head.counts.join('/') }));
+        btn.disabled = false;
+        btn.textContent = t(lang(), 'neckAutofixBtn');
+        renderAll();
+        return;
+      }
+      onGenerateRig(); // toasts + renderAll itself
+      const rig = state.generatedRig;
+      toast(t(lang(), 'neckAutofixDoneToast', {
+        neckBefore: Math.max(...before.neck), neckAfter: Math.max(...neck.neck.counts),
+        headBefore: Math.max(...before.head), headAfter: Math.max(...neck.head.counts),
+        label: rig ? rig.label : '', n: rig ? rig.jointCount : 0 }));
+    } catch (e) {
+      toast(t(lang(), 'importFailed', { msg: e.message }));
+      btn.disabled = false;
+      btn.textContent = t(lang(), 'neckAutofixBtn');
+    }
+    renderAll();
+  }, 50);
 }
 
 // ---------- Rig AI (newest rig technology, local pipeline) ----------
@@ -1586,7 +1879,7 @@ function onExportManifest() {
   downloadJson(state.exportManifest, 'export-manifest.json');
 }
 
-function renderAll() { renderStatus(); renderSteps(); renderPacks(); renderClips(); renderInspector(); renderRetarget(); syncAcceptRigButton(); syncAutogenButtons(); }
+function renderAll() { renderStatus(); renderSteps(); renderPacks(); renderClips(); renderInspector(); renderRetarget(); syncAcceptRigButton(); syncAutogenButtons(); syncNeckAutofixButton(); }
 
 // ---------- init ----------
 function init() {
@@ -1604,6 +1897,7 @@ function init() {
     onMocapVideoImport(e.target.files);
     e.target.value = '';
   });
+  $('btn-mocap-video-cancel').onclick = onMocapVideoCancel;
   $('mocap-file-input').addEventListener('change', (e) => {
     const fs = e.target.files;
     if (fs && fs.length) onMocapImport(fs);
@@ -1652,6 +1946,7 @@ function init() {
   };
   $('btn-deselect').onclick = () => { state.selectedClipIds.clear(); renderSteps(); renderClips(); };
   $('btn-gen-rig').onclick = onGenerateRig;
+  $('btn-neck-autofix').onclick = onNeckAutofix;
   $('btn-rig-ai').onclick = onRigAI;
   $('btn-test-rig').onclick = onTestRig;
   $('btn-accept-rig').onclick = onAcceptRig;

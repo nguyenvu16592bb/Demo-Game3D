@@ -1,0 +1,19 @@
+{
+  "generatedAt": "2026-11-29T09:44:27.804Z",
+  "probeThresholdMs": 120,
+  "real": {
+    "skipped": false,
+    "frames": 240,
+    "outlierDropped": 0,
+    "jitter": {
+      "none": 5.878,
+      "movingAverage": 5.29,
+      "oneEuro": 5.37
+    },
+    "smoothModes": {
+      "none": "none",
+      "ma": "moving-average",
+      "euro": "one-euro"
+    }
+  }
+}

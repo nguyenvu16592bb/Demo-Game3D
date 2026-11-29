@@ -23,8 +23,14 @@
 //     character turned.
 //   - no fingers (MediaPipe Pose has no finger joints) and no elbows/knees
 //     as separate keys (same 7-key model as imported mocap).
-// Smoothing: a 3-frame moving average is applied to the rotation sequences
-// before the tracks are built (landmark output jitters frame to frame).
+// Smoothing: the rotation sequences are smoothed before the tracks are
+// built (landmark output jitters frame to frame). Modes (option
+// `smoothMode` on landmarksToClip): 'moving-average' (3-frame average,
+// the original default), 'one-euro' (adaptive One Euro filter — keeps
+// fast swings, removes standing jitter; the UI default for video), 'none'
+// (raw). Single-frame detector glitches are removed first by
+// rejectOutlierFrames when `outlierThreshold` is passed (the UI passes
+// 0.25 m for video/camera imports).
 // Low-confidence frames (mean visibility < 0.5) are kept but counted and
 // listed on the clip record — they are NOT silently dropped, so the time
 // base stays intact.
@@ -36,6 +42,17 @@ import { quatFromUnitVectors, quatToEulerXYZ, quatNormalize } from './clip-track
 export const TASKS_VISION_VERSION = '1.2.3';
 export const TASKS_VISION_CDN = `https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@${TASKS_VISION_VERSION}`;
 export const POSE_MODEL_URL = 'https://storage.googleapis.com/mediapipe-models/pose_landmarker/pose_landmarker_full/float16/1/pose_landmarker_full.task';
+// All three pose models (same tasks-vision 1.2.3, float16). Sizes measured
+// 2026-11-29 via HEAD on storage.googleapis.com — lite downloads ~40%
+// faster than full, heavy costs ~3.3x full for a small accuracy gain, so
+// heavy is only offered, never the default. The browser mirror for tests
+// maps these to /mirror/model/*.task (see the sync script in the test doc).
+export const POSE_MODEL_URLS = {
+  lite: 'https://storage.googleapis.com/mediapipe-models/pose_landmarker/pose_landmarker_lite/float16/1/pose_landmarker_lite.task',
+  full: POSE_MODEL_URL,
+  heavy: 'https://storage.googleapis.com/mediapipe-models/pose_landmarker/pose_landmarker_heavy/float16/1/pose_landmarker_heavy.task',
+};
+export const POSE_MODEL_SIZES_MB = { lite: 5.5, full: 9.0, heavy: 29.2 };
 export const LOW_CONFIDENCE_THRESHOLD = 0.5;
 
 export const LANDMARK_NAMES = [
@@ -173,6 +190,77 @@ export function smoothValues(values) {
   });
 }
 
+// One Euro filter (Casiez et al., CHI 2012) on a scalar sequence with
+// per-sample times (seconds). Unlike the 3-frame average it adapts: slow
+// moves get heavy smoothing, fast moves pass through almost untouched, so
+// a staff swing keeps its snap while standing jitter is removed. Default
+// minCutoff 1.0 Hz / beta 0.02 is the paper's starting point for human
+// motion; dCutoff 1.0 Hz. `freq` is only the fallback dt when two times
+// are equal (duplicate timestamps) — real dt comes from `times`.
+export function oneEuroFilter(values, times, { freq = 15, minCutoff = 1.0, beta = 0.02, dCutoff = 1.0 } = {}) {
+  const n = values.length;
+  if (n === 0) return [];
+  const out = new Array(n);
+  const alpha = (cutoff, dt) => {
+    const tau = 1 / (2 * Math.PI * cutoff);
+    return 1 / (1 + tau / Math.max(dt, 1e-6));
+  };
+  let xPrev = values[0], dxPrev = 0, tPrev = times ? times[0] : 0;
+  out[0] = values[0];
+  for (let i = 1; i < n; i++) {
+    const t = times ? times[i] : i / freq;
+    const dt = Math.max(t - tPrev, 1 / freq);
+    const dx = (values[i] - xPrev) / dt;
+    const aD = alpha(dCutoff, dt);
+    const dxHat = aD * dx + (1 - aD) * dxPrev;
+    const cutoff = minCutoff + beta * Math.abs(dxHat);
+    const a = alpha(cutoff, dt);
+    const xHat = a * values[i] + (1 - a) * xPrev;
+    out[i] = xHat;
+    xPrev = xHat; dxPrev = dxHat; tPrev = t;
+  }
+  return out;
+}
+
+// Drop single-frame landmark glitches BEFORE the clip is built. A frame
+// is an outlier only when it jumps away from BOTH neighbours (mean
+// displacement of the 8 key landmarks vs the neighbours' midpoint above
+// `threshold`, default 0.25 m) while the neighbours agree with each other
+// (their mutual displacement under threshold/2). A real fast move (staff
+// swing) moves every frame, so the neighbours do NOT agree and nothing is
+// dropped — the rule catches isolated detector jumps, not motion.
+// Returns { kept, dropped: [{ index, time, deviation }] } (indices refer
+// to the input array). With < 3 frames nothing can be judged: all kept.
+export function rejectOutlierFrames(frames, { threshold = 0.25 } = {}) {
+  const KEY_IDX = [11, 12, 15, 16, 23, 24, 27, 28]; // shoulders, wrists, hips, ankles
+  const kept = [], dropped = [];
+  const disp = (a, b) => {
+    let s = 0;
+    for (const k of KEY_IDX) {
+      const pa = a[k], pb = b[k];
+      s += Math.hypot(pa.x - pb.x, pa.y - pb.y, pa.z - pb.z);
+    }
+    return s / KEY_IDX.length;
+  };
+  for (let i = 0; i < frames.length; i++) {
+    if (i === 0 || i === frames.length - 1) { kept.push(frames[i]); continue; }
+    const prev = frames[i - 1].world, cur = frames[i].world, next = frames[i + 1].world;
+    let dev = 0;
+    for (const k of KEY_IDX) {
+      const mx = (prev[k].x + next[k].x) / 2, my = (prev[k].y + next[k].y) / 2, mz = (prev[k].z + next[k].z) / 2;
+      dev += Math.hypot(cur[k].x - mx, cur[k].y - my, cur[k].z - mz);
+    }
+    dev /= KEY_IDX.length;
+    const agree = disp(prev, next);
+    if (dev > threshold && agree < threshold / 2) {
+      dropped.push({ index: i, time: frames[i].time, deviation: dev });
+    } else {
+      kept.push(frames[i]);
+    }
+  }
+  return { kept, dropped };
+}
+
 // Build a clip record (7-key shape, like importMocap's output) from a
 // sequence of landmark frames.
 // frames: [{ time, world: [{x,y,z,visibility} x33], image: [{x,y,z,visibility} x33] }]
@@ -188,34 +276,54 @@ export function smoothValues(values) {
 // jitter). The M6 check measures the clip as played, so a smoothed clip
 // scores slightly worse at the endpoints (the average lags) — that is
 // honest, the smoothing is part of the pipeline.
-export function landmarksToClip(frames, { id, name, fps = 15, source = 'camera', smooth = true } = {}) {
+export function landmarksToClip(frames, { id, name, fps = 15, source = 'camera', smooth = true, smoothMode = null, outlierThreshold = null, extraction = null } = {}) {
   if (!frames || frames.length < 2) {
     throw new Error(`need at least 2 landmark frames, got ${frames ? frames.length : 0}`);
   }
-  const t0 = frames[0].time;
-  const times = frames.map((f) => f.time - t0);
+  // Outlier rejection (default OFF here — the UI passes 0.25 for video /
+  // camera imports; direct callers and the old suites keep the exact old
+  // frames). Dropped frames are recorded on the clip, never silent.
+  let usedFrames = frames, outlierDropped = [];
+  if (outlierThreshold != null && outlierThreshold > 0 && frames.length >= 3) {
+    const r = rejectOutlierFrames(frames, { threshold: outlierThreshold });
+    usedFrames = r.kept;
+    outlierDropped = r.dropped;
+    if (usedFrames.length < 2) {
+      throw new Error(`outlier rejection left ${usedFrames.length} frame(s) — lower the threshold`);
+    }
+  }
+  // Smoothing mode: explicit smoothMode wins; otherwise the old `smooth`
+  // boolean maps to 'moving-average' / 'none' (unchanged defaults, so the
+  // old suites measure the exact old numbers).
+  const mode = smoothMode || (smooth === false ? 'none' : 'moving-average');
+  const smoothSeq = (seq, times) => {
+    if (mode === 'one-euro') return oneEuroFilter(seq, times);
+    if (mode === 'moving-average') return smoothValues(seq);
+    return [...seq];
+  };
+  const t0 = usedFrames[0].time;
+  const times = usedFrames.map((f) => f.time - t0);
   const duration = times[times.length - 1];
-  const perFrame = frames.map((f) => landmarksToRoleRotations(f.world));
+  const perFrame = usedFrames.map((f) => landmarksToRoleRotations(f.world));
   const confidences = perFrame.map((p) => p.confidence);
   const meanConfidence = confidences.reduce((a, b) => a + b, 0) / confidences.length;
   const lowFrames = times.filter((_, i) => confidences[i] < LOW_CONFIDENCE_THRESHOLD);
 
-  // Rotation sequences per key/axis, smoothed (unless smooth is off),
-  // then one track each.
+  // Rotation sequences per key/axis, smoothed per `mode`, then one track each.
   const keys = ['hips', 'spine', 'armL', 'armR', 'legL', 'legR', 'head'];
   const axes = ['x', 'y', 'z'];
   const tracks = [];
   for (const key of keys) {
     for (let ai = 0; ai < 3; ai++) {
       const seq = perFrame.map((p) => p.rotations[key][ai]);
-      tracks.push({ bone: key, axis: axes[ai], unit: 'deg', times: [...times], values: smooth ? smoothValues(seq) : [...seq] });
+      tracks.push({ bone: key, axis: axes[ai], unit: 'deg', times: [...times], values: smoothSeq(seq, times) });
     }
   }
   // Hips vertical bob (world Y, relative to the first frame) — the same
   // 'm' track imported mocap uses. X/Z displacement is recorded only.
   const hipsY0 = perFrame[0].hipsMid[1];
   const bob = perFrame.map((p) => p.hipsMid[1] - hipsY0);
-  tracks.push({ bone: 'hips', axis: 'y', unit: 'm', times: [...times], values: smooth ? smoothValues(bob) : [...bob] });
+  tracks.push({ bone: 'hips', axis: 'y', unit: 'm', times: [...times], values: smoothSeq(bob, times) });
   const disp = { x: 0, y: 0, z: 0 };
   for (const p of perFrame) {
     disp.x = Math.max(disp.x, Math.abs(p.hipsMid[0] - perFrame[0].hipsMid[0]));
@@ -226,7 +334,10 @@ export function landmarksToClip(frames, { id, name, fps = 15, source = 'camera',
 
   const warnings = [];
   if (lowFrames.length) {
-    warnings.push({ code: 'low-confidence-frames', detail: `${lowFrames.length}/${frames.length} frame` });
+    warnings.push({ code: 'low-confidence-frames', detail: `${lowFrames.length}/${usedFrames.length} frame` });
+  }
+  if (outlierDropped.length) {
+    warnings.push({ code: 'outlier-frames-dropped', detail: `${outlierDropped.length} frame` });
   }
   const clip = {
     id: id || `mocap-${source}-${Date.now()}`,
@@ -234,7 +345,7 @@ export function landmarksToClip(frames, { id, name, fps = 15, source = 'camera',
     sourceFile: source,
     duration,
     fps,
-    frames: frames.length,
+    frames: usedFrames.length,
     tracks,
     mappedRoles: [...ROLE_KEYS],
     unmappedRoles: [],
@@ -246,9 +357,13 @@ export function landmarksToClip(frames, { id, name, fps = 15, source = 'camera',
     warnings,
     meanConfidence,
     lowConfidenceFrames: lowFrames,
-    smooth, // M6/Viggle "Smooth Motion" switch — false keeps the raw rotations
+    smooth: mode !== 'none', // M6/Viggle "Smooth Motion" switch — false keeps the raw rotations
+    smoothMode: mode, // 'moving-average' | 'one-euro' | 'none'
+    outlierDropped, // [{ index, time, deviation }] — single-frame glitches removed before the clip was built
+    skippedFrames: extraction ? (extraction.skippedStatic || 0) : 0, // static frames reused, not re-detected
+    extraction: extraction || null, // { model, delegate, probeMs, fromCache, fps, sampled, withPose, skippedStatic, seekFailed, noPose, ... }
     // Raw landmark data for the M6 video-similarity check (kept, not played).
-    landmarkFrames: frames.map((f) => ({
+    landmarkFrames: usedFrames.map((f) => ({
       time: f.time - t0,
       world: f.world.map((lm) => [lm.x, lm.y, lm.z, lm.visibility == null ? 1 : lm.visibility]),
       image: f.image ? f.image.map((lm) => [lm.x, lm.y, lm.z, lm.visibility == null ? 1 : lm.visibility]) : null,

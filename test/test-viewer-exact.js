@@ -39,9 +39,9 @@ const LABELS = [
   'Xem và kiểm tra mô hình GLB, glTF và FBX ngay trên trình duyệt: cảnh, vật liệu, hoạt ảnh và kích thước.',
   'Xem GLB, glTF và FBX', 'Cây phân cấp của cảnh', 'Vật liệu và texture',
   'Phát hoạt ảnh', 'Kích thước mô hình', 'Điều khiển camera', 'Chú thích',
-  'Chưa tải mô hình', 'Import Model', 'Mô hình của tôi', 'Lưu', 'Tải lên', 'Tài khoản',
+  'Chưa tải mô hình', 'Nhập mô hình', 'Mô hình của tôi', 'Lưu', 'Tải lên', 'Tài khoản',
   'Phân tích', 'Làm sạch', 'Retopology', 'LOD', 'Texture', 'Hoạt ảnh', 'Cảnh quan',
-  'Cảnh', 'Camera', 'Camera cài sẵn', 'Front', 'Back', 'Left', 'Right', 'Top', 'Bottom', 'Iso',
+  'Cảnh', 'Máy ảnh', 'Máy ảnh cài sẵn', 'Trước', 'Sau', 'Trái', 'Phải', 'Trên', 'Dưới', 'Phối cảnh',
   'Chế độ xem', 'Tự xoay', 'Lưới', 'Trục', 'Bóng đổ', 'Phép chiếu', 'Phối cảnh', 'Chiếu trực giao',
   'Góc nhìn (FOV)', 'Vừa khít mô hình', 'Vừa khít vùng chọn', 'Nâng cao',
   'Giao diện', 'Đổ bóng', 'Mượt', 'Phẳng', 'Khung dây', 'Nền', 'Tối', 'Sáng', 'Trong suốt',
@@ -86,7 +86,9 @@ check('empty state: exposure default 1', /id="vx-exposure"[^>]*value="1"/.test(h
 check('empty state: key light default 3', /id="vx-key-light"[^>]*value="3"/.test(html));
 check('empty state: grid checked by default', /id="vx-opt-grid"[^>]*checked/.test(html));
 check('empty state: shadows checked by default', /id="vx-opt-shadows"[^>]*checked/.test(html));
-check('login: "Mô hình của tôi" reports login (not real login)', js.includes("'Please log in again'"));
+check('login: "Mô hình của tôi" reports login (not real login)', js.includes("t(lang, 'vxLoginAgain')") && !js.includes('LOGIN_MSG'));
+check('i18n: camera preset buttons carry data-i18n keys', ['front', 'back', 'left', 'right', 'top', 'bottom', 'iso'].every((d) => new RegExp(`data-vx-cam="${d}"[^>]*data-i18n="vxCam${d === 'iso' ? 'Iso' : d[0].toUpperCase() + d.slice(1)}"`).test(html)));
+check('i18n: aria-labels carry data-i18n-aria keys', ['vxAriaTools', 'vxAriaScene', 'vxAriaNavMode', 'vxAriaAnim', 'vxAriaModel'].every((k) => html.includes(`data-i18n-aria="${k}"`)));
 check('login: no auth/token code in viewer-exact.js', !/localStorage|sessionStorage|accessToken|refreshToken/i.test(js));
 
 // ---------- 2. tham chiếu local + không copy từ file gốc ----------

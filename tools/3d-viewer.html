@@ -22,7 +22,7 @@
   <button id="vx-btn-what" class="vx-btn-ghost" data-i18n="vxWhatBtn">Công cụ này làm gì</button>
   <span id="vx-status" class="vx-status" data-i18n="vxStatusEmpty">Chưa tải mô hình</span>
   <span class="vx-spacer"></span>
-  <button id="vx-btn-import" class="vx-btn-primary" data-i18n="vxImport">Import Model</button>
+  <button id="vx-btn-import" class="vx-btn-primary" data-i18n="vxImport">Nhập mô hình</button>
   <button id="vx-btn-my-models" class="vx-btn" data-i18n="vxMyModels">Mô hình của tôi</button>
   <button id="vx-btn-save" class="vx-btn" disabled data-i18n="vxSave">Lưu</button>
   <button id="vx-btn-upload" class="vx-btn" data-i18n="vxUpload">Tải lên</button>
@@ -47,7 +47,7 @@
 </dialog>
 
 <div class="vx-main">
-  <nav class="vx-nav" aria-label="Công cụ">
+  <nav class="vx-nav" aria-label="Công cụ" data-i18n-aria="vxAriaTools">
     <a href="3d-viewer.html" class="vx-active" data-i18n="navViewer">Trình xem</a>
     <a href="analyzer.html" data-i18n="navAnalyzer">Phân tích</a>
     <a href="mesh-cleaner.html" data-i18n="navCleaner">Làm sạch</a>
@@ -58,19 +58,19 @@
     <a href="landscape.html" data-i18n="navLandscape">Cảnh quan</a>
   </nav>
 
-  <aside class="vx-panel vx-panel-left" aria-label="Cảnh">
+  <aside class="vx-panel vx-panel-left" aria-label="Cảnh" data-i18n-aria="vxAriaScene">
     <h2 data-i18n="vxSceneHeading">Cảnh</h2>
     <section>
-      <h3 data-i18n="vxCameraHeading">Camera</h3>
-      <p class="vx-muted vx-small" data-i18n="vxCamPresetNote">Camera cài sẵn</p>
+      <h3 data-i18n="vxCameraHeading">Máy ảnh</h3>
+      <p class="vx-muted vx-small" data-i18n="vxCamPresetNote">Máy ảnh cài sẵn</p>
       <div class="vx-seg" id="vx-cam-presets">
-        <button class="vx-btn" data-vx-cam="front" data-needs-model disabled>Front</button>
-        <button class="vx-btn" data-vx-cam="back" data-needs-model disabled>Back</button>
-        <button class="vx-btn" data-vx-cam="left" data-needs-model disabled>Left</button>
-        <button class="vx-btn" data-vx-cam="right" data-needs-model disabled>Right</button>
-        <button class="vx-btn" data-vx-cam="top" data-needs-model disabled>Top</button>
-        <button class="vx-btn" data-vx-cam="bottom" data-needs-model disabled>Bottom</button>
-        <button class="vx-btn" data-vx-cam="iso" data-needs-model disabled>Iso</button>
+        <button class="vx-btn" data-vx-cam="front" data-i18n="vxCamFront" data-needs-model disabled>Trước</button>
+        <button class="vx-btn" data-vx-cam="back" data-i18n="vxCamBack" data-needs-model disabled>Sau</button>
+        <button class="vx-btn" data-vx-cam="left" data-i18n="vxCamLeft" data-needs-model disabled>Trái</button>
+        <button class="vx-btn" data-vx-cam="right" data-i18n="vxCamRight" data-needs-model disabled>Phải</button>
+        <button class="vx-btn" data-vx-cam="top" data-i18n="vxCamTop" data-needs-model disabled>Trên</button>
+        <button class="vx-btn" data-vx-cam="bottom" data-i18n="vxCamBottom" data-needs-model disabled>Dưới</button>
+        <button class="vx-btn" data-vx-cam="iso" data-i18n="vxCamIso" data-needs-model disabled>Phối cảnh</button>
       </div>
     </section>
     <section>
@@ -193,7 +193,7 @@
         <div class="vx-row" style="justify-content:flex-end"><button id="vx-env-close" class="vx-btn" data-i18n="vxClose">Đóng</button></div>
       </div>
       <div class="vx-toolbar">
-        <select id="vx-nav-mode" aria-label="Chế độ điều hướng">
+        <select id="vx-nav-mode" aria-label="Chế độ điều hướng" data-i18n-aria="vxAriaNavMode">
           <option value="orbit" data-i18n="vxNavOrbit">Quay quanh</option>
           <option value="pan" data-i18n="vxNavPan">Di chuyển</option>
           <option value="zoom" data-i18n="vxNavZoom">Thu phóng</option>
@@ -205,7 +205,7 @@
         <span class="vx-hint" data-i18n="vxOrbitHint">Kéo để xoay · Cuộn để thu phóng · Kéo chuột phải để di chuyển</span>
       </div>
     </div>
-    <div class="vx-anim-strip" aria-label="Hoạt ảnh">
+    <div class="vx-anim-strip" aria-label="Hoạt ảnh" data-i18n-aria="vxAriaAnim">
       <b data-i18n="vxAnimHeading">Hoạt ảnh</b>
       <span class="vx-count" id="vx-anim-count">0</span>
       <span id="vx-anim-empty" class="vx-muted" data-i18n="vxAnimEmpty">Không có hoạt ảnh</span>
@@ -224,7 +224,7 @@
     </div>
   </main>
 
-  <aside class="vx-panel vx-panel-right" aria-label="Mô hình">
+  <aside class="vx-panel vx-panel-right" aria-label="Mô hình" data-i18n-aria="vxAriaModel">
     <h2 data-i18n="vxModelHeading">Mô hình</h2>
     <p id="vx-model-empty" data-i18n="vxModelEmpty">Chưa tải mô hình.</p>
     <p class="vx-muted" data-i18n="vxSelectHint">Chọn một đối tượng để kiểm tra</p>
