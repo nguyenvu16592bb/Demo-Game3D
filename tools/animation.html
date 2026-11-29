@@ -91,6 +91,22 @@
       </label>
       <label style="font-size:12px"><input id="mocap-skip-static" type="checkbox" checked> <span data-i18n="videomocap.skipStatic">Bỏ qua khung tĩnh</span></label>
     </div>
+    <button id="btn-videomocap-autogen" class="primary" style="width:100%;margin-top:6px" data-i18n="videomocapAutogen.btn" hidden>Auto Gen — Video → Animation</button>
+    <button id="btn-videomocap-extract-now" style="width:100%;margin-top:4px" data-i18n="videomocapAutogen.extractNow" hidden>Trích thường (cách cũ)</button>
+    <p id="videomocap-autogen-status" class="muted" style="margin:4px 0 0"></p>
+    <div id="videomocap-autogen-progress" hidden style="margin-top:6px">
+      <div style="display:flex;justify-content:space-between;gap:8px;font-size:12px">
+        <span id="videomocap-autogen-step"></span>
+        <span id="videomocap-autogen-pct" style="white-space:nowrap">0%</span>
+      </div>
+      <div role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0" style="height:10px;border:1px solid var(--border,#ccc);border-radius:5px;overflow:hidden;margin-top:2px">
+        <div id="videomocap-autogen-bar" style="height:100%;width:0%;background:#2e9e5b"></div>
+      </div>
+      <div style="display:flex;justify-content:space-between;gap:8px;font-size:12px;margin-top:2px" class="muted">
+        <span id="videomocap-autogen-steppct"></span>
+        <span id="videomocap-autogen-time" style="white-space:nowrap"></span>
+      </div>
+    </div>
     <p class="muted" style="margin:4px 0 0" data-i18n="m6.modelLabel">Model: MediaPipe Pose Landmarker (tasks-vision 1.2.3) — trích local trong trình duyệt, không gửi video lên server.</p>
     <div id="mocap-camera-box" hidden style="margin-top:6px">
       <video id="mocap-camera-preview" autoplay muted playsinline style="width:100%;border-radius:6px;background:#000"></video>
@@ -256,6 +272,105 @@
         </label>
         <button id="btn-weight-paint" style="width:100%" data-i18n="weightPaintBtn">Bật Weight Paint</button>
         <p class="muted" style="margin:4px 0 0" data-i18n="weightPaintHint">Tô chuột lên mesh để tăng/giảm ảnh hưởng của xương đã chọn (đỏ = cao, xanh = thấp). Cần chạy Auto Rig trước.</p>
+      </div>
+      <!-- === AUTO-GEN SUITE === (new panel, one-click automations) -->
+      <div id="autogen-suite-box" style="margin-bottom:8px">
+        <h4 style="margin:4px 0" data-i18n="agsTitle">Auto Gen — Tự động hóa</h4>
+        <button id="btn-ags-master" class="primary" style="width:100%" data-i18n="agsMasterBtn">Auto Gen — File → Animation</button>
+        <button id="btn-ags-profile" style="width:100%;margin-top:4px" data-i18n="agsProfileBtn">Auto Gen — Chọn profile tốt nhất</button>
+        <button id="btn-ags-mapping" style="width:100%;margin-top:4px" data-i18n="agsMappingBtn">Auto Gen — Sửa mapping</button>
+        <button id="btn-ags-weights" style="width:100%;margin-top:4px" data-i18n="agsWeightsBtn">Auto Gen — Sửa trọng số</button>
+        <button id="btn-ags-face" style="width:100%;margin-top:4px" data-i18n="agsFaceBtn">Auto Gen — Mặt &amp; ngón tay</button>
+        <div style="display:flex;gap:4px;margin-top:4px">
+          <select id="ags-loco-kind" style="flex:1" title="Walk / Run">
+            <option value="walk" data-i18n="agsLocoWalk">Đi bộ</option>
+            <option value="run" data-i18n="agsLocoRun">Chạy</option>
+          </select>
+          <input id="ags-loco-speed" type="number" min="0.3" max="6" step="0.1" value="1.4" style="width:64px" title="Tốc độ (m/s)">
+          <input id="ags-loco-stride" type="number" min="0.2" max="1.5" step="0.05" value="0.6" style="width:64px" title="Sải chân (m)">
+        </div>
+        <button id="btn-ags-locomotion" style="width:100%;margin-top:4px" data-i18n="agsLocomotionBtn">Auto Gen — Locomotion (Đi/Chạy)</button>
+        <div id="ags-progress-slot" style="margin-top:6px"></div>
+        <p id="ags-status" class="muted" style="margin:4px 0 0"></p>
+        <button id="btn-ags-retry" hidden style="width:100%;margin-top:4px" data-i18n="agsRetryBtn">Làm lại bước lỗi</button>
+        <div id="ags-report" style="margin-top:6px"></div>
+      </div>
+      <!-- === RIG EXTRA === (Rig nâng cao: IK/FK, 4 chân, chuẩn hoá, Blender, mirror, tư thế, preset, sức khoẻ, lò xo, root motion) -->
+      <div id="rig-extra-box" style="margin-bottom:8px">
+        <h4 style="margin:4px 0" data-i18n="rigxTitle">Rig nâng cao</h4>
+        <div id="rigx-progress" hidden style="margin:4px 0">
+          <div style="height:8px;background:#333;border-radius:4px;overflow:hidden"><div id="rigx-bar" style="height:100%;width:0%;background:#4caf50"></div></div>
+          <div style="display:flex;justify-content:space-between;font-size:12px"><span id="rigx-step"></span><span id="rigx-pct"></span></div>
+          <div style="display:flex;justify-content:space-between;font-size:12px"><span id="rigx-time"></span><button id="rigx-cancel" style="padding:0 6px" data-i18n="cancel">Hủy</button></div>
+        </div>
+        <p id="rigx-status" class="muted" style="margin:4px 0 0"></p>
+        <h5 style="margin:8px 0 4px" data-i18n="rigxIkTitle">IK / FK + Control rig</h5>
+        <div style="display:flex;gap:4px">
+          <select id="rigx-ik-limb" style="flex:1">
+            <option value="armR" data-i18n="rigxLimbArmR">Tay phải</option>
+            <option value="armL" data-i18n="rigxLimbArmL">Tay trái</option>
+            <option value="legR" data-i18n="rigxLimbLegR">Chân phải</option>
+            <option value="legL" data-i18n="rigxLimbLegL">Chân trái</option>
+          </select>
+          <select id="rigx-ik-mode" style="flex:1">
+            <option value="ik" data-i18n="rigxModeIk">IK</option>
+            <option value="fk" data-i18n="rigxModeFk">FK</option>
+          </select>
+        </div>
+        <button id="btn-rigx-ik" style="width:100%;margin-top:4px" data-i18n="rigxIkBtn">Bật IK cho chi đã chọn</button>
+        <button id="btn-rigx-ik-drag" style="width:100%;margin-top:4px" data-i18n="rigxIkDragBtn">Kéo handle IK (chuột)</button>
+        <button id="btn-rigx-control" style="width:100%;margin-top:4px" data-i18n="rigxControlBtn">Tạo control rig (Master / COG / IK)</button>
+        <label style="display:block;margin-top:4px"><span data-i18n="rigxFootRollLabel">Foot roll (gót → mũi)</span>
+          <input id="rigx-foot-roll" type="range" min="0" max="100" step="1" value="0" style="width:100%">
+        </label>
+        <h5 style="margin:8px 0 4px" data-i18n="rigxQuadTitle">Rig 4 chân + chuẩn hoá</h5>
+        <button id="btn-rigx-quad" style="width:100%" data-i18n="rigxQuadBtn">Tạo rig 4 chân</button>
+        <div style="display:flex;gap:4px;margin-top:4px">
+          <select id="rigx-pose-target" style="flex:1">
+            <option value="90" data-i18n="rigxTPose">T-pose (90°)</option>
+            <option value="45" data-i18n="rigxAPose">A-pose (45°)</option>
+            <option value="0" data-i18n="rigxHangPose">Tay buông (0°)</option>
+          </select>
+          <button id="btn-rigx-normalize" style="flex:1" data-i18n="rigxNormalizeBtn">Chuẩn hoá tư thế</button>
+        </div>
+        <button id="btn-rigx-height" style="width:100%;margin-top:4px" data-i18n="rigxHeightBtn">Chuẩn hoá chiều cao 1,0 m</button>
+        <h5 style="margin:8px 0 4px" data-i18n="rigxExportTitle">Xuất Blender + Mirror</h5>
+        <button id="btn-rigx-blender" style="width:100%" data-i18n="rigxBlenderBtn">Xuất script Blender (.py + weights)</button>
+        <button id="btn-rigx-mirror-joints" style="width:100%;margin-top:4px" data-i18n="rigxMirrorJointsBtn">Mirror khớp L → R</button>
+        <button id="btn-rigx-mirror-weights" style="width:100%;margin-top:4px" data-i18n="rigxMirrorWeightsBtn">Mirror trọng số L → R</button>
+        <h5 style="margin:8px 0 4px" data-i18n="rigxPoseTitle">Thư viện tư thế + preset xương</h5>
+        <div style="display:flex;gap:4px">
+          <select id="rigx-pose-select" style="flex:1"></select>
+          <button id="btn-rigx-pose-apply" style="flex:1" data-i18n="rigxPoseApplyBtn">Áp tư thế</button>
+        </div>
+        <div style="display:flex;gap:4px;margin-top:4px">
+          <input id="rigx-pose-name" style="flex:1" data-i18n-ph="rigxPoseNamePh" placeholder="Tên tư thế…">
+          <button id="btn-rigx-pose-save" data-i18n="rigxPoseSaveBtn">Lưu tư thế</button>
+        </div>
+        <div style="display:flex;gap:4px;margin-top:4px">
+          <select id="rigx-preset-select" style="flex:1">
+            <option value="mixamo22">Mixamo 22</option>
+            <option value="unityHumanoid">Unity Humanoid</option>
+            <option value="rigify">Rigify meta-rig</option>
+            <option value="chibi21">Chibi 21</option>
+            <option value="quadruped26">Quadruped 26</option>
+          </select>
+          <button id="btn-rigx-rename" style="flex:1" data-i18n="rigxRenameBtn">Đổi tên xương theo chuẩn</button>
+        </div>
+        <h5 style="margin:8px 0 4px" data-i18n="rigxHealthTitle">Sức khoẻ rig + lò xo + root motion</h5>
+        <button id="btn-rigx-health" style="width:100%" data-i18n="rigxHealthBtn">Kiểm tra sức khoẻ rig</button>
+        <button id="btn-rigx-health-fix" style="width:100%;margin-top:4px" data-i18n="rigxHealthFixBtn">Tự sửa lỗi (đã tìm được)</button>
+        <div style="display:flex;gap:4px;margin-top:4px">
+          <select id="rigx-spring-anchor" style="flex:1">
+            <option value="Head" data-i18n="rigxSpringHead">Tóc đuôi ngựa (Head)</option>
+            <option value="Chest" data-i18n="rigxSpringChest">Áo choàng (Chest)</option>
+          </select>
+          <button id="btn-rigx-spring" style="flex:1" data-i18n="rigxSpringBtn">Thêm xương lò xo</button>
+        </div>
+        <button id="btn-rigx-spring-preview" style="width:100%;margin-top:4px" data-i18n="rigxSpringPreviewBtn">Xem trước đu đưa</button>
+        <button id="btn-rigx-rootmotion" style="width:100%;margin-top:4px" data-i18n="rigxRootMotionBtn">Đo root motion (clip đang xem)</button>
+        <label style="display:block;margin-top:4px"><input id="rigx-rootmotion-on" type="checkbox" checked> <span data-i18n="rigxRootMotionToggle">Root motion khi phát clip</span></label>
+        <div id="rigx-report" style="margin-top:6px"></div>
       </div>
       <div id="rig-dynamic"></div>
     </div>

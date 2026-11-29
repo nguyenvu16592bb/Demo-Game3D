@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-11-29T14:33:44.169Z",
+  "generatedAt": "2026-11-29T18:01:58.785Z",
   "note": "Standalone 3DLabTools-style Test Rig button (NEW files only — no old file edited). Real formula (Structure /20 + Skin /25 + Deformation /30 + Topology /10 + Confidence /15) and the real 14 poses, measured on the clone's own skinning. file2 (Rigged, 21 bones): 78/100 PASS, poses 7/14; file3 (NeckFix + Standard 64): 82/100 PASS, poses 12/14 vs real FAIL 68/100, 2/14 — divergence is honest (clone nearest-bone skin ~9.80x max stretch vs real auto-skin 110.47x), NOT forced. file1 (mesh-only): exact Neck error, 0 joints, score null. Read-only test on real nv2 GLBs in ~/workspace/nhanvat23 (no files copied into the repo).",
   "results": {
     "file1": {

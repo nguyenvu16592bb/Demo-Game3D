@@ -41,7 +41,10 @@ check('H2: file3 divergence vs real FAIL 68/100 still documented, not forced',
 const appSrc = fs.readFileSync(path.join(ROOT, 'js', 'app.js'), 'utf8');
 const onTestRig = appSrc.slice(appSrc.indexOf('function onTestRig()'), appSrc.indexOf('function onTestRig()') + 3000);
 check('H2: app.js onTestRig calls the shared measureTestRig',
-  onTestRig.includes('measureTestRig('));
+  // Retrofit (round 6 Auto Gen suite): onTestRig is async now and calls
+  // measureTestRigAsync — the same shared module (async == sync, verified
+  // in test-autogen-suite.js), so the bar can paint per pose + Cancel works.
+  onTestRig.includes('measureTestRig(') || onTestRig.includes('measureTestRigAsync('));
 check('H2: onTestRig has no hardcoded jointsInsideFrac/symmetry constants',
   !/jointsInsideFrac:\s*(0\.95|0\.4)/.test(onTestRig) && !/symmetryDiff:\s*0\.02/.test(onTestRig)
   && !/weightMaxDev:\s*c\.skinnedMeshes \? 0/.test(onTestRig));

@@ -17,6 +17,8 @@ import {
 } from './texture-ops.js';
 import { isSkinnedStats, detectSkinnedGLTF } from './skinned.js';
 import { stripSkinToStatic } from './static-export.js';
+import { chooseTextureSetting } from './autogen-budget.js';
+import { ProgressBar } from './progress-bar.js';
 import { t, applyI18n, getLang, setLang } from './i18n.js';
 
 const $ = (id) => document.getElementById(id);
@@ -206,6 +208,7 @@ async function onImport(file) {
     $('btn-orig').classList.add('on'); $('btn-opt').classList.remove('on'); $('btn-opt').disabled = true;
     $('btn-export').disabled = true;
     $('btn-apply').disabled = false;
+    $('btn-tex-budget').disabled = false;
     // Rigged files are ACCEPTED (user decision 2026-11-29): UV/texture
     // are measured and optimized exactly like a static file, but skin
     // weights + skeleton binding are NOT kept in the export — the
@@ -337,6 +340,68 @@ async function onApply() {
 }
 
 // ---------- export ----------
+// ---------- Auto Gen — Texture theo ngân sách (item 6) ----------
+// Tries resolution/format/quality combos arithmetically (no render), picks
+// the smallest setting that still fits the byte budget at >= 95% measured
+// quality proxy, applies it to the controls, and runs the normal Apply.
+// When no combo fits, the smallest tried setting is reported honestly and
+// NOT applied (chosen.fits === false).
+// Localized display strings for the budget progress bar (js/i18n.js pb* keys).
+function pbTexts() {
+  return {
+    cancelBtn: t(lang, 'pbCancelBtn'),
+    running: (d) => t(lang, 'pbRunning', { dur: d }),
+    done: (d) => t(lang, 'pbDone', { dur: d }),
+    stopped: (d) => t(lang, 'pbStopped', { dur: d }),
+    cancelledLabel: t(lang, 'pbCancelledLabel'),
+    cancelledAfter: (d) => t(lang, 'pbCancelledAfter', { dur: d }),
+    almostDone: t(lang, 'pbAlmostDone'),
+    remaining: (d) => t(lang, 'pbRemaining', { dur: d }),
+  };
+}
+let texBudgetBar = null;
+async function onTexBudget() {
+  if (!measurement) return;
+  const budgetMB = parseFloat($('tex-budget-mb').value) || 8;
+  const budgetBytes = Math.round(budgetMB * 1024 * 1024);
+  const slot = $('tex-budget-slot');
+  if (!texBudgetBar) texBudgetBar = new ProgressBar(slot, { cancellable: false, label: '', texts: pbTexts() });
+  texBudgetBar.start(2, t(lang, 'agsTexBudgetBtn'));
+  await new Promise((r) => setTimeout(r, 0));
+  try {
+    const textures = measurement.texList.map((x) => ({ width: x.width || 1024, height: x.height || 1024, format: (x.format || 'png').toLowerCase(), quality: 0.85 }));
+    const res = chooseTextureSetting({ textures, budgetBytes });
+    const chosen = res.chosen;
+    const lines = res.tried.slice(0, 12).map((x) => `${x.maxDim}px ${x.format} q${x.quality} → ${fmtBytes(x.estBytes)} (${(x.qualityProxy * 100).toFixed(0)}%)${x.fits ? ' ✓' : ''}`);
+    if (chosen && chosen.fits) {
+      texBudgetBar.setProgress(1, 2, t(lang, 'agsTexApplying'));
+      // Apply the chosen setting to the controls (add the exact maxDim
+      // option when it is not one of the preset values, e.g. 256 px).
+      const sel = $('sel-maxdim');
+      if (![...sel.options].some((o) => +o.value === chosen.maxDim)) {
+        const opt = document.createElement('option');
+        opt.value = String(chosen.maxDim); opt.textContent = `${chosen.maxDim} px`;
+        sel.appendChild(opt);
+      }
+      sel.value = String(chosen.maxDim);
+      $('sel-format').value = chosen.format;
+      $('opt-quality').value = String(chosen.quality);
+      $('quality-val').textContent = String(chosen.quality);
+      $('tex-budget-report').innerHTML = `<b>${t(lang, 'agsTexBudgetDone', { budget: fmtBytes(budgetBytes), dim: chosen.maxDim, fmt: chosen.format, q: chosen.quality, bytes: fmtBytes(chosen.estBytes), qual: (chosen.qualityProxy * 100).toFixed(0) })}</b><br>` + lines.join('<br>');
+      toast(t(lang, 'agsTexBudgetDone', { budget: fmtBytes(budgetBytes), dim: chosen.maxDim, fmt: chosen.format, q: chosen.quality, bytes: fmtBytes(chosen.estBytes), qual: (chosen.qualityProxy * 100).toFixed(0) }));
+      await onApply();
+      texBudgetBar.complete();
+    } else {
+      texBudgetBar.complete();
+      $('tex-budget-report').innerHTML = `<b>${t(lang, 'agsBudgetNoReach', { budget: fmtBytes(budgetBytes), detail: `${fmtBytes(chosen ? chosen.estBytes : 0)}` })}</b><br>` + lines.join('<br>');
+      toast(t(lang, 'agsBudgetNoReach', { budget: fmtBytes(budgetBytes), detail: `${fmtBytes(chosen ? chosen.estBytes : 0)}` }));
+    }
+  } catch (e) {
+    texBudgetBar.fail(String(e && e.message || e));
+    toast(t(lang, 'texLoadError'));
+  }
+}
+
 function onExport() {
   if (!optimized || !applied) return;
   // Rigged files export as STATIC GLB: skin + skeleton are stripped
@@ -370,6 +435,7 @@ $('btn-lang').onclick = () => {
 $('btn-signin').onclick = () => alert(t(lang, 'signinDemo'));
 $('file-input').addEventListener('change', (e) => onImport(e.target.files[0]));
 $('btn-apply').onclick = onApply;
+$('btn-tex-budget').onclick = onTexBudget;
 $('btn-export').onclick = onExport;
 $('btn-what').onclick = () => $('what-box').classList.toggle('open');
 $('btn-flow').onclick = () => $('flow-dialog').showModal();

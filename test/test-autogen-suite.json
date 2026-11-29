@@ -1,0 +1,16 @@
+{
+  "pass": 83,
+  "fail": 0,
+  "failed": [],
+  "measured": {
+    "profileWinner": "standard64",
+    "mappingSpineFix": "Spine1",
+    "locomotionWalkSlideMax": 0,
+    "lodBudget25000": {
+      "keep": 0.1,
+      "triangles": 5096,
+      "silhouette": 0.954
+    },
+    "testRigAsyncScore": 83
+  }
+}

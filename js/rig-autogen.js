@@ -671,9 +671,13 @@ export function autoGenRig(input, opts = {}) {
     // (Filtering instead — zeroing cross-region weights — was measured
     // worse on nv2_Rigged: squat 2.30 -> 2.43, score 75 -> 72.)
     const fitted = fitJoints(best.joints, input.positions, input.indices, weightFor, height, new Set(opts.priorityJoints || []));
-    const origSkin = input.skinJoints
+    // opts.origSkin (chunked callers): the original skin to blend against
+    // when the input skin is already a refit result, so a round-by-round
+    // loop (maxRounds=1 per call) behaves exactly like one call with
+    // maxRounds=3.
+    const origSkin = opts.origSkin || (input.skinJoints
       ? { skinJoints: input.skinJoints, skinWeights: input.skinWeights, jointNames: input.jointNames || input.joints.map((j) => j.name) }
-      : null;
+      : null);
     const skin = regionSkin(input.positions, input.indices, fitted.joints, input.mapping || null, height, origSkin, opts.smoothPasses || 4, opts.blendOrig ?? 0.7);
     const cand = {
       joints: fitted.joints,

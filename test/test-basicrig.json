@@ -1,0 +1,83 @@
+{
+  "boneHeatVsNearest": {
+    "maxDiff": 0.266,
+    "jumpBoneHeat": 0.118,
+    "jumpNearest": 0.384
+  },
+  "step1": {
+    "file3": {
+      "verts": 39753,
+      "tris": 52016,
+      "height": 1,
+      "neck": [
+        26,
+        34,
+        19
+      ],
+      "topology": {
+        "elbow": 1094,
+        "knee": 1504
+      },
+      "pose": {
+        "pose": "A",
+        "angleDeg": 44.2,
+        "armVerts": 8214,
+        "reason": "tay xuôi ~45° — A-Pose"
+      }
+    },
+    "file1": {
+      "verts": 37613,
+      "tris": 50000,
+      "height": 1,
+      "neckBefore": [
+        0,
+        0,
+        0
+      ],
+      "neckFix": {
+        "status": "ok",
+        "minCount": 268,
+        "addedVerts": 1024
+      },
+      "topology": {
+        "elbow": 940,
+        "knee": 1501
+      },
+      "pose": {
+        "pose": "A",
+        "angleDeg": 44.2,
+        "armVerts": 8208,
+        "reason": "tay xuôi ~45° — A-Pose"
+      }
+    }
+  },
+  "bvh": {
+    "file": "02_01.bvh",
+    "tracks": 32,
+    "duration": 2.86,
+    "bones": 31
+  },
+  "testRig": {
+    "boneHeat": {
+      "score": 89,
+      "poses": 14
+    },
+    "nearestBone": {
+      "score": 83,
+      "poses": 13
+    },
+    "noSkin": {
+      "score": 73
+    },
+    "boneHeatUnweighted": 0,
+    "boneHeatMaxDev": 3.3306690738754696e-16
+  },
+  "progress": {
+    "events": 17,
+    "chunkedMaxDiff": 0,
+    "cancelDone": 10,
+    "cancelTotal": 63
+  },
+  "generatedAt": "2026-11-29T18:02:48.450Z",
+  "note": "Basic Rig page pure modules: two-bone IK, Bone Heat automatic weights, keyframe interpolation, Step-1 prepare checks, BVH parse, Test Rig smoke on real nv2 files (read-only)."
+}

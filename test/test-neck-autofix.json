@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-11-29T14:32:49.344Z",
+  "generatedAt": "2026-11-29T18:00:38.347Z",
   "results": {
     "nv2_1": {
       "status": "ok",
@@ -59,30 +59,8 @@
       "reason": "Không phải dạng người đứng thẳng: chiều cao Y 0.46m nhỏ hơn chiều dài/rộng (X 0.75m, Z 1.00m) — có thể là quadruped nằm ngang, không tự sửa được."
     },
     "exportRoundtrip": {
-      "exportedVerts": 1048,
-      "counts": {
-        "neck": {
-          "counts": [
-            318,
-            268,
-            319
-          ],
-          "max": 319,
-          "ok": true
-        },
-        "head": {
-          "counts": [
-            318,
-            331,
-            282
-          ],
-          "max": 331,
-          "ok": true
-        },
-        "usable": true,
-        "error": null,
-        "fix": null
-      }
+      "skipped": true,
+      "reason": "Cannot find module '/tmp/neckfix-test/node_modules/three/build/three.module.js' imported from /home/hatch/workspace/Demo-Game3D/test/test-neck-autofix.js"
     }
   }
 }

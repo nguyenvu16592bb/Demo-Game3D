@@ -1,0 +1,265 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Basic AI Studio — Rig + Animation (AI Studio)</title>
+<link rel="stylesheet" href="../css/main.css">
+<link rel="stylesheet" href="../css/basicai.css">
+<script type="importmap">
+{
+  "imports": {
+    "three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js",
+    "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/"
+  }
+}
+</script>
+</head>
+<body class="bai-page">
+<header class="bai-header">
+  <a class="bai-home" href="../index.html">← Trang chủ</a>
+  <div class="bai-title">
+    <h1>Basic AI Studio</h1>
+    <p class="bai-sub">Rig + Animation trong 1 trang — AI Rig · AI Fix · AI Animate · AI Export. Mọi xử lý chạy trong trình duyệt, file không rời máy.</p>
+  </div>
+  <div class="bai-status" id="bai-status">Basic AI Studio — nhập nhân vật ở Bước 1 để bắt đầu.</div>
+</header>
+
+<main class="bai-main">
+  <!-- Viewport + playback + progress + log -->
+  <section class="bai-stage">
+    <div class="bai-viewport" id="bai-viewport"></div>
+    <div class="bai-playback">
+      <button type="button" id="bai-play-btn" class="bai-btn bai-btn-primary">▶ Phát</button>
+      <span class="bai-muted">Kéo chuột để xoay · lăn chuột để zoom · click vào nhân vật khi Weight Paint bật để tô trọng số.</span>
+    </div>
+    <div class="bai-progress" id="bai-progress" style="display:none">
+      <div class="bai-progress-top">
+        <span id="bai-progress-label">Đang chạy…</span>
+        <span id="bai-progress-pct">0%</span>
+      </div>
+      <div class="bai-progress-bar"><div id="bai-progress-fill"></div></div>
+      <div class="bai-progress-bottom">
+        <span id="bai-progress-time">đã chạy 0s · chưa đo được ETA</span>
+        <button type="button" id="bai-progress-cancel" class="bai-btn bai-btn-danger">Hủy</button>
+      </div>
+    </div>
+    <details class="bai-log-box" open>
+      <summary>Nhật ký chạy (log)</summary>
+      <pre id="bai-log"></pre>
+    </details>
+  </section>
+
+  <!-- 5 wizard steps -->
+  <section class="bai-steps">
+
+    <section class="bai-step" id="bai-step1">
+      <h2>Bước 1 — Nhập nhân vật</h2>
+      <div class="bai-row">
+        <button type="button" id="bai-import-btn" class="bai-btn bai-btn-primary">📁 Nhập nhân vật (GLB / FBX)</button>
+        <input type="file" id="bai-import-file" accept=".glb,.gltf,.fbx" hidden>
+      </div>
+      <p class="bai-note">File chỉ xử lý trong trình duyệt, không tải lên máy chủ. File đã rig sẵn được giữ nguyên xương gốc.</p>
+      <div class="bai-result" id="bai-step1-result">Chưa nhập file nào.</div>
+    </section>
+
+    <section class="bai-step" id="bai-step2">
+      <h2>Bước 2 — AI Rig</h2>
+      <div class="bai-row">
+        <button type="button" id="bai-ai-rig-btn" class="bai-btn bai-btn-primary">🤖 AI Rig — 1 bấm</button>
+      </div>
+      <p class="bai-note">Tự nhận diện 2 chân / 4 chân → tự sửa cổ nếu lỗi → chạy Test Rig cả 3 profile (Basic 35 / Standard 64 / Advanced 133), giữ profile điểm cao nhất → Bind Bone Heat → kiểm tra biến dạng, FAIL thì Auto Gen sửa rig ≤ 3 vòng.</p>
+      <div class="bai-subhead">Rig tay / Bind lại / Weight Paint</div>
+      <div class="bai-row">
+        <label>Profile
+          <select id="bai-profile-select">
+            <option value="basic35">Basic 35</option>
+            <option value="standard64" selected>Standard 64</option>
+            <option value="advanced133">Advanced 133</option>
+          </select>
+        </label>
+        <button type="button" id="bai-manual-rig-btn" class="bai-btn">Tạo rig (profile đã chọn)</button>
+      </div>
+      <div class="bai-row">
+        <label>Chế độ Bind
+          <select id="bai-weight-mode">
+            <option value="boneheat" selected>Bone Heat (mượt hơn)</option>
+            <option value="nearest">Nearest-bone (nhanh)</option>
+          </select>
+        </label>
+        <button type="button" id="bai-rebind-btn" class="bai-btn">Bind lại</button>
+      </div>
+      <div class="bai-row">
+        <label class="bai-check"><input type="checkbox" id="bai-paint-toggle"> Weight Paint (click lên nhân vật)</label>
+        <label>Xương
+          <select id="bai-paint-bone"></select>
+        </label>
+        <label>Chế độ
+          <select id="bai-paint-mode">
+            <option value="add">Add (cộng)</option>
+            <option value="subtract">Subtract (trừ)</option>
+            <option value="smooth">Smooth (mịn)</option>
+          </select>
+        </label>
+      </div>
+      <div class="bai-row">
+        <label>Bán kính <input type="number" id="bai-paint-radius" value="0.05" step="0.01" min="0.01" max="0.5"></label>
+        <label>Cường độ <input type="number" id="bai-paint-strength" value="0.5" step="0.1" min="0" max="1"></label>
+        <button type="button" id="bai-paint-show" class="bai-btn">Hiển thị trọng số (đỏ → xanh)</button>
+      </div>
+      <div class="bai-result" id="bai-step2-result">Chưa chạy AI Rig.</div>
+    </section>
+
+    <section class="bai-step" id="bai-step3">
+      <h2>Bước 3 — AI Fix + Nâng cao</h2>
+      <div class="bai-row">
+        <button type="button" id="bai-health-btn" class="bai-btn">🩺 Kiểm tra sức khỏe rig</button>
+        <button type="button" id="bai-health-fix-btn" class="bai-btn">🔧 Tự sửa từng lỗi</button>
+        <button type="button" id="bai-corrective-btn" class="bai-btn">🎈 Corrective Shape Keys</button>
+        <button type="button" id="bai-weights-fix-btn" class="bai-btn">⚖️ Tự sửa trọng số</button>
+      </div>
+      <div class="bai-row">
+        <button type="button" id="bai-face-btn" class="bai-btn">😊 Xương mặt + ngón tay (tự sinh)</button>
+        <button type="button" id="bai-mirror-btn" class="bai-btn">🪞 Mirror khớp + trọng số</button>
+        <button type="button" id="bai-rootmotion-btn" class="bai-btn">🚶 Đo root motion</button>
+      </div>
+      <div class="bai-subhead">Parent / ChildOf Switcher (đổi parent kèm snap + ghi keyframe)</div>
+      <div class="bai-row">
+        <label>Xương con <select id="bai-parent-child"></select></label>
+        <label>Parent mới <select id="bai-parent-new"></select></label>
+        <button type="button" id="bai-parent-switch-btn" class="bai-btn">Đổi parent (snap)</button>
+      </div>
+      <div class="bai-subhead">IK 3 xương (FABRIK) — mục tiêu theo hệ rig (chân y=0, giữa x/z=0)</div>
+      <div class="bai-row">
+        <label>Chuỗi
+          <select id="bai-ik3-chain">
+            <option value="armL">Tay trái</option>
+            <option value="armR">Tay phải</option>
+            <option value="legL">Chân trái</option>
+            <option value="legR">Chân phải</option>
+          </select>
+        </label>
+        <label>X <input type="number" id="bai-ik3-x" value="0.3" step="0.05"></label>
+        <label>Y <input type="number" id="bai-ik3-y" value="0.5" step="0.05"></label>
+        <label>Z <input type="number" id="bai-ik3-z" value="0.2" step="0.05"></label>
+        <button type="button" id="bai-ik3-btn" class="bai-btn">Giải IK 3 xương</button>
+      </div>
+      <div class="bai-subhead">Spline IK + Xương từ đường cong (tóc / dây / đuôi)</div>
+      <div class="bai-row">
+        <label>Đường cong
+          <select id="bai-spline-preset">
+            <option value="ponytail">Tóc đuôi ngựa</option>
+            <option value="rope">Dây thừng (tay phải)</option>
+            <option value="tail">Đuôi</option>
+          </select>
+        </label>
+        <label>Số xương <input type="number" id="bai-spline-count" value="5" min="1" max="12"></label>
+        <button type="button" id="bai-spline-btn" class="bai-btn">Tạo Spline IK</button>
+      </div>
+      <div class="bai-row">
+        <label>Điểm curve “x,y,z; x,y,z; …” <input type="text" id="bai-curve-points" value="0,0.9,0; 0,0.7,-0.15; 0,0.5,-0.2" size="34"></label>
+        <label>Số xương <input type="number" id="bai-curve-count" value="4" min="1" max="12"></label>
+        <button type="button" id="bai-curve-btn" class="bai-btn">Tạo xương từ curve</button>
+      </div>
+      <div class="bai-subhead">IK/FK + Control Rig + Foot-roll · Chuẩn hoá · Tư thế · Preset · Lò xo</div>
+      <div class="bai-row">
+        <label>Foot-roll % <input type="number" id="bai-footroll" value="0" min="0" max="100" step="10"></label>
+        <button type="button" id="bai-ikfk-btn" class="bai-btn">Control Rig + Foot-roll</button>
+      </div>
+      <div class="bai-row">
+        <label>Tư thế mục tiêu
+          <select id="bai-normalize-pose">
+            <option value="90" selected>T-pose 90°</option>
+            <option value="45">A-pose 45°</option>
+          </select>
+        </label>
+        <button type="button" id="bai-normalize-btn" class="bai-btn">Chuẩn hoá T/A-pose + cao 1,0 m</button>
+      </div>
+      <div class="bai-row">
+        <label>Thư viện tư thế <select id="bai-pose-select"></select></label>
+        <button type="button" id="bai-pose-apply-btn" class="bai-btn">Áp tư thế</button>
+        <label>Lưu tư thế hiện tại <input type="text" id="bai-pose-name" placeholder="tên tư thế" size="14"></label>
+        <button type="button" id="bai-pose-save-btn" class="bai-btn">Lưu</button>
+      </div>
+      <div class="bai-row" id="bai-pose-saved"><span class="bai-muted">Chưa có tư thế lưu.</span></div>
+      <div class="bai-row">
+        <label>Preset xương <select id="bai-preset-select"></select></label>
+        <button type="button" id="bai-preset-rename-btn" class="bai-btn">Đổi tên theo preset</button>
+        <label>Neo lò xo <select id="bai-spring-anchor"></select></label>
+        <label>Số đoạn <input type="number" id="bai-spring-count" value="3" min="1" max="6"></label>
+        <button type="button" id="bai-spring-btn" class="bai-btn">Thêm xương lò xo</button>
+      </div>
+      <div class="bai-result" id="bai-step3-result">Chưa chạy kiểm tra nào.</div>
+    </section>
+
+    <section class="bai-step" id="bai-step4">
+      <h2>Bước 4 — AI Animate</h2>
+      <div class="bai-subhead">Gói clip procedural (5 gói / 81 clip) — bấm ▶ để phát, tick Retarget để retarget</div>
+      <div id="bai-clip-list" class="bai-clip-list"></div>
+      <div class="bai-subhead">Mocap của tôi (nhập FBX / GLB / BVH)</div>
+      <div class="bai-row">
+        <button type="button" class="bai-btn" onclick="document.getElementById('bai-mocap-file').click()">📥 Nhập mocap (FBX/GLB/BVH)</button>
+        <input type="file" id="bai-mocap-file" accept=".bvh,.fbx,.glb,.gltf" multiple hidden>
+      </div>
+      <div id="bai-mocap-list" class="bai-clip-list"><span class="bai-muted">Chưa có clip mocap nào.</span></div>
+      <div class="bai-subhead">Video-mocap (MediaPipe) — 1 bấm thành animation</div>
+      <div class="bai-row">
+        <button type="button" class="bai-btn" onclick="document.getElementById('bai-video-file').click()">🎬 Chọn video mocap</button>
+        <input type="file" id="bai-video-file" accept="video/*" hidden>
+        <button type="button" id="bai-video-autogen-btn" class="bai-btn bai-btn-primary">🤖 Auto Gen — Video → Animation</button>
+      </div>
+      <p class="bai-note">Tự chọn fps/model theo độ dài video → trích landmark (GPU→CPU fallback) → làm sạch → tự tạo rig nếu chưa có → cleanup Rokoko → cắt đầu/cuối đứng yên + nối vòng → kiểm tra biến dạng (FAIL thì Auto Gen sửa rig ≤ 3 vòng) → kiểm tra giống video.</p>
+      <div class="bai-subhead">Đi / chạy theo tham số · Animation Layers · Retarget</div>
+      <div class="bai-row">
+        <label>Loại
+          <select id="bai-loco-kind">
+            <option value="walk" selected>Đi (Walk)</option>
+            <option value="run">Chạy (Run)</option>
+          </select>
+        </label>
+        <label>Tốc độ (m/s) <input type="number" id="bai-loco-speed" value="1.2" step="0.1" min="0.2" max="5"></label>
+        <label>Sải chân (m, 0 = tự tính) <input type="number" id="bai-loco-stride" value="0" step="0.05" min="0" max="2"></label>
+        <button type="button" id="bai-locomotion-btn" class="bai-btn">Sinh đi/chạy</button>
+      </div>
+      <div class="bai-row">
+        <label>Lớp phủ lên clip đang phát <select id="bai-layer-clip"></select></label>
+        <label>Trọng số <input type="number" id="bai-layer-weight" value="0.5" step="0.1" min="0" max="1"></label>
+        <label>Chế độ
+          <select id="bai-layer-mode">
+            <option value="additive" selected>Additive (cộng)</option>
+            <option value="override">Override (ghi đè)</option>
+          </select>
+        </label>
+        <button type="button" id="bai-layer-btn" class="bai-btn">Blend lớp</button>
+      </div>
+      <div class="bai-row">
+        <label class="bai-check"><input type="checkbox" id="bai-retarget-confirm"> Tôi đã xem biến dạng và xác nhận (cho clip REVIEW)</label>
+        <button type="button" id="bai-retarget-btn" class="bai-btn bai-btn-primary">Retarget + Auto-Apply</button>
+        <button type="button" id="bai-similarity-btn" class="bai-btn">Kiểm tra giống video (M6)</button>
+      </div>
+      <div class="bai-result" id="bai-step4-result">Chưa phát clip nào.</div>
+    </section>
+
+    <section class="bai-step" id="bai-step5">
+      <h2>Bước 5 — AI Export</h2>
+      <div class="bai-row">
+        <button type="button" id="bai-split-btn" class="bai-btn">✂️ Tách Control / Deform Rig</button>
+        <button type="button" id="bai-bakery-btn" class="bai-btn">🍞 Action Bakery (bake sang deform rig)</button>
+      </div>
+      <div class="bai-row">
+        <button type="button" id="bai-export-glb-btn" class="bai-btn bai-btn-primary">⬇️ Xuất GLB (clip đã Apply)</button>
+        <button type="button" id="bai-export-baked-btn" class="bai-btn">⬇️ Xuất GLB (deform đã bake)</button>
+        <button type="button" id="bai-export-bvh-btn" class="bai-btn">⬇️ Xuất BVH</button>
+        <button type="button" id="bai-export-blender-btn" class="bai-btn">⬇️ Script Blender .py + weights</button>
+        <button type="button" id="bai-export-receipt-btn" class="bai-btn">🧾 Biên nhận đầy đủ (JSON)</button>
+      </div>
+      <p class="bai-note">Trình duyệt không xuất được FBX — dùng script Blender .py để tạo rig trong Blender rồi xuất FBX bằng File → Export → FBX.</p>
+      <div class="bai-result" id="bai-step5-result">Chưa xuất file nào.</div>
+    </section>
+
+  </section>
+</main>
+
+<script type="module" src="../js/basicai.js"></script>
+</body>
+</html>

@@ -5,7 +5,7 @@ import { ROLES, autoMap, applyManualFix } from './mapping.js';
 import { PACKS, getPack, getClip, searchClips, generateProceduralClip, clipSeamError, packJointsLabel } from './packs.js';
 import { generateRetarget, applySelected, exportableClips, mergeRetargetResults, batchRetargetSummary } from './retarget.js';
 import { scoreTestRig } from './testrig.js';
-import { measureTestRig } from './testrig-measure.js';
+import { measureTestRig, measureTestRigAsync } from './testrig-measure.js';
 import { autoGenRig, measureClipPeak, weightForFromSkin, weightForFromSegments } from './rig-autogen.js';
 import { generateRigAI } from './rig-ai.js';
 import { computeNeckAutofix } from './neck-autofix.js';
@@ -21,12 +21,34 @@ import { trimClip, mirrorClip, reverseClip, setClipLoop, setClipSpeed, setRootMo
 import { landmarksToClip } from './mediapipe-map.js';
 import { loadPoseLandmarker, startCameraCapture, extractFromVideoFile } from './mediapipe-capture.js';
 import { classifyVideoError } from './videomocap-utils.js';
+import { runVideoMocapAutoGen, formatElapsed } from './videomocap-autogen.js';
+// === AUTO-GEN SUITE === (new one-click automations)
+import { pickBestProfile, profileComparisonRows, winnerMargin } from './autogen-profile.js';
+import { rankCandidates, pickMappingFix } from './autogen-mapping.js';
+import { measureWeightsFix } from './autogen-weights.js';
+import { chooseLODLevelAsync, chooseTextureSetting } from './autogen-budget.js';
+import { locomotionParams, generateLocomotionClip, measureFootSlide } from './autogen-locomotion.js';
+import { autoGenFaceAndFingers } from './autogen-face.js';
+import { MASTER_STEPS, autoApplyDecision, createMasterPipeline } from './autogen-master.js';
+import { ProgressBar } from './progress-bar.js';
 import { scoreVideoSimilarity, fixRigWithMocap } from './video-similarity.js';
 import * as THREE from 'three';
 import { t, applyI18n } from './i18n.js';
 import { Viewer } from './viewer.js';
 import { loadCharacterFile } from './import.js';
 import { exportCharacterGLB, buildManifest, downloadJson, downloadBlob } from './export.js';
+// === RIG EXTRA === (Rig nâng cao: IK/FK, 4 chân, chuẩn hoá, Blender, mirror, tư thế, preset, sức khoẻ, lò xo, root motion)
+import { CHAINS, detectChainStyle, applyIKToJoints, fkToIkPose, ikToFkPose } from './rig-ik.js';
+import { buildControlRig, footRollAngles } from './rig-control.js';
+import { detectQuadruped, generateQuadrupedRig, quadrupedRoleMap } from './rig-quadruped.js';
+import { normalizeToPose, normalizeHeight } from './rig-normalize.js';
+import { buildBlenderScript, buildWeightsJson, blenderUsageSteps } from './rig-blender-export.js';
+import { findMidPlane, mirrorJoints, mirrorWeights } from './rig-mirror.js';
+import { applyPose, snapshotPose, applySnapshot, savePose, loadAllPoses, listPoses, getPoseAngles } from './rig-poses.js';
+import { renameJointsToStandard } from './rig-presets-extra.js';
+import { diagnoseRig, autoFixRig } from './rig-health.js';
+import { addSpringChain, estimateSwing } from './rig-spring.js';
+import { extractRootMotion, bakeRootMotionOff } from './rig-rootmotion.js';
 
 const $ = (id) => document.getElementById(id);
 const state = freshState();
@@ -421,7 +443,8 @@ const M6_ASPECTS = { auto: 'auto', '1:1': '1 / 1', '16:9': '16 / 9', '4:3': '4 /
 const M6_BACKGROUNDS = { default: 0x1a1d24, green: 0x00ff00, white: 0xffffff, black: 0x000000 };
 function buildM6Panel(c) {
   const res = state.similarityResults[c.id];
-  if (!res) return null;
+  const ag = c.videomocapAutogen;
+  if (!res && !ag) return null;
   const L = lang();
   const panel = document.createElement('div');
   panel.className = 'mocap-editor';
@@ -429,6 +452,7 @@ function buildM6Panel(c) {
   const title = document.createElement('strong');
   title.textContent = `${t(L, 'm6.panelTitle')}: ${c.name}`;
   panel.appendChild(title);
+  if (res) {
   const line = document.createElement('span');
   if (res.status === 'UNMEASURED') {
     line.textContent = t(L, 'm6.unmeasured', { reason: res.reason || '' });
@@ -459,6 +483,49 @@ function buildM6Panel(c) {
       bothPass: res.fix.bothPass ? t(L, 'm6.bothPass') : t(L, 'm6.notBothPass'),
     });
     panel.appendChild(fixLine);
+  }
+  }
+  // Auto Gen receipt (clips made by the one-button pipeline): every step's
+  // measured number, so the user can see what the button actually did —
+  // including a low similarity score, which is reported, never hidden.
+  if (ag) {
+    const rLine = document.createElement('span');
+    const simText = ag.similarity && ag.similarity.score != null
+      ? t(L, 'videomocapAutogen.receiptSim', { score: ag.similarity.score, status: ag.similarity.status })
+      : t(L, 'videomocapAutogen.receiptSimUnknown');
+    rLine.textContent = t(L, 'videomocapAutogen.receipt', {
+      frames: ag.finalClip ? ag.finalClip.frames : (c.frames || '—'),
+      conf: ag.meanConfidence != null ? Math.round(ag.meanConfidence * 100) : '—',
+      model: ag.extraction && ag.extraction.model ? ag.extraction.model : '…',
+      delegate: ag.extraction && ag.extraction.delegate ? ag.extraction.delegate : '…',
+      sim: simText,
+      p95: ag.deformation && ag.deformation.p95 != null ? ag.deformation.p95 : '—',
+      max: ag.deformation && ag.deformation.max != null ? ag.deformation.max : '—',
+      cut: (((ag.trim && ag.trim.cutStartSec) || 0) + ((ag.trim && ag.trim.cutEndSec) || 0)).toFixed(1),
+      seam: ag.loop && ag.loop.seamAfter != null ? ag.loop.seamAfter : '—',
+    });
+    panel.appendChild(rLine);
+    if (ag.fix && ag.fix.rounds && ag.fix.rounds.length) {
+      const fLine = document.createElement('span');
+      fLine.className = 'dur';
+      fLine.textContent = t(L, 'videomocapAutogen.receiptFix', {
+        rounds: ag.fix.rounds.length,
+        before: ag.fix.before && ag.fix.before.score != null ? ag.fix.before.score : '—',
+        after: ag.fix.after && ag.fix.after.score != null ? ag.fix.after.score : '—',
+      });
+      panel.appendChild(fLine);
+    }
+    const expRow = document.createElement('div');
+    expRow.style.cssText = 'display:flex;gap:6px;flex-wrap:wrap';
+    const glbBtn = document.createElement('button');
+    glbBtn.textContent = t(L, 'videomocapAutogen.exportGlb');
+    glbBtn.onclick = () => onExportSingleClip(c.id);
+    expRow.appendChild(glbBtn);
+    const bvhBtn = document.createElement('button');
+    bvhBtn.textContent = t(L, 'videomocapAutogen.exportBvh');
+    bvhBtn.onclick = () => onExportMocapBVH(c.id);
+    expRow.appendChild(bvhBtn);
+    panel.appendChild(expRow);
   }
   // Side-by-side: the source video (video clips only — camera clips have
   // no recorded video to replay).
@@ -529,7 +596,7 @@ function buildM6Panel(c) {
   // Auto Gen with mocap (only when the check did not pass — it re-fits the
   // rig prioritising the joints the clip moves most, then re-measures both
   // scores, up to 3 iterations).
-  if (res.status === 'FAIL' || res.status === 'REVIEW') {
+  if (res && (res.status === 'FAIL' || res.status === 'REVIEW')) {
     const fixBtn = document.createElement('button');
     fixBtn.textContent = t(L, 'm6.fixBtn');
     fixBtn.setAttribute('data-m6fix', c.id);
@@ -878,6 +945,9 @@ function onMocapRecStop() {
 // Video-mocap extraction state (module scope — one run at a time).
 let videoExtractController = null; // AbortController for the running file
 let videoExtractRunning = false;
+let pendingVideoFiles = []; // video files chosen for video-mocap, not yet extracted (Auto Gen or "Trích thường" consumes them)
+let videoAutogenController = null; // AbortController for a running Video -> Animation Auto Gen
+let videoAutogenRunning = false;
 
 function readVideoSettings() {
   // M6/Viggle "Trim video": the start/end inputs (seconds) limit the
@@ -968,9 +1038,55 @@ async function extractOneVideo(file, settings, queueLabel) {
   }
 }
 
+// Choosing a video now STAGES it instead of extracting right away: the
+// user picks the file, then chooses either "Auto Gen — Video → Animation"
+// (the whole pipeline in one press) or "Trích thường" (the old extract-
+// only flow). The staged files live in pendingVideoFiles until one of
+// those two buttons consumes them.
 async function onMocapVideoImport(files) {
   const queue = [...files];
+  if (!queue.length) return;
+  pendingVideoFiles = queue;
+  $('mocap-camera-box').hidden = false;
+  resetVideomocapAutogenBar(); // a new video hides the previous run's bar
+  syncVideomocapAutogenButton();
+  // Best-effort duration probe for the status line (the Auto Gen button
+  // picks fps/model from the real duration — see chooseAutoSettings).
+  const status = $('mocap-camera-status');
+  try {
+    const info = await probeVideoFile(queue[0]);
+    status.textContent = t(lang(), 'videomocapAutogen.staged', {
+      name: queue[0].name, n: queue.length,
+      dur: info.durationSec != null && Number.isFinite(info.durationSec) ? info.durationSec.toFixed(1) : '—',
+    });
+  } catch (e) {
+    status.textContent = t(lang(), 'videomocapAutogen.stagedNoDur', { name: queue[0].name, n: queue.length });
+  }
+}
+
+// Read a video file's duration/size without extracting it (metadata only).
+function probeVideoFile(file) {
+  return new Promise((resolve, reject) => {
+    const url = URL.createObjectURL(file);
+    const v = document.createElement('video');
+    v.preload = 'metadata';
+    v.onloadedmetadata = () => {
+      const info = { durationSec: v.duration, width: v.videoWidth, height: v.videoHeight };
+      URL.revokeObjectURL(url);
+      resolve(info);
+    };
+    v.onerror = () => { URL.revokeObjectURL(url); reject(new Error('cannot load video metadata')); };
+    v.src = url;
+  });
+}
+
+// The old extract-only flow, for the "Trích thường" button: extracts the
+// staged videos with the CURRENT UI settings (fps/model/smooth/trim),
+// exactly like choosing a video did before the Auto Gen button existed.
+async function extractPendingVideos() {
+  const queue = pendingVideoFiles.splice(0);
   if (!queue.length || videoExtractRunning) return;
+  syncVideomocapAutogenButton();
   videoExtractRunning = true;
   const settings = readVideoSettings();
   const status = $('mocap-camera-status');
@@ -1001,6 +1117,351 @@ async function onMocapVideoImport(files) {
 
 function onMocapVideoCancel() {
   if (videoExtractController) videoExtractController.abort();
+  if (videoAutogenController) videoAutogenController.abort();
+}
+
+// ---------- Auto Gen — Video → Animation (one button, whole pipeline) ----------
+// The video-mocap pipeline already had every step (extraction, cleanup,
+// rig, similarity, Auto Gen rig, deformation) — but the user had to run
+// each by hand. This section is only the UI glue for the one button that
+// runs them in order (js/videomocap-autogen.js orchestrates, this file
+// injects the browser-only capabilities as deps).
+function syncVideomocapAutogenButton() {
+  const btn = $('btn-videomocap-autogen');
+  const extBtn = $('btn-videomocap-extract-now');
+  if (btn) {
+    const show = pendingVideoFiles.length > 0
+      || state.mocapClips.some((c) => c.landmarkFrames && c.landmarkFrames.length >= 2);
+    btn.hidden = !show;
+    btn.disabled = videoAutogenRunning;
+  }
+  if (extBtn) extBtn.hidden = pendingVideoFiles.length === 0;
+}
+
+// The pipeline trims the clip (times re-based to 0) but landmarkFrames
+// stay on the ORIGINAL video time base. scoreVideoSimilarity poses the
+// clip at landmark times, so the frames must be sliced to the trimmed
+// range and shifted by the same offset — otherwise the check compares the
+// wrong poses and reports a fake low score.
+function simClipFor(pc) {
+  if (!pc || !pc.landmarkFrames || !pc.landmarkFrames.length || !pc.autogenTrim) return pc;
+  const { startSec, endSec } = pc.autogenTrim;
+  return {
+    ...pc,
+    landmarkFrames: pc.landmarkFrames
+      .filter((f) => f.time >= startSec && f.time <= endSec)
+      .map((f) => ({ ...f, time: f.time - startSec })),
+  };
+}
+
+// Step 4 dep: use the current rig, or create one (Standard 64; neck-fix
+// first when the neck check fails — never stop and wait for the user).
+async function ensureRigForAutogen() {
+  const joints = currentRigJoints();
+  if (joints && joints.length) {
+    return { created: false, neckFixed: false, profile: state.rigProfile || 'existing', joints: joints.length };
+  }
+  let neckFixed = false;
+  const neck = state.neckCheck || checkNeckHeadGeometry(state.character.positions, state.character.height);
+  if (!neck.usable) {
+    const res = computeNeckAutofix(state.character.positions, state.character.height, {
+      check: state.neckCheck || undefined,
+      hasRig: (state.character.skinnedMeshes || 0) > 0,
+    });
+    if (!res.ok) throw new Error(res.reason || 'neck fix refused');
+    applyNeckAutofixToViewer(res);
+    neckFixed = true;
+  }
+  const sel = $('rig-profile-select');
+  if (sel) sel.value = 'standard64';
+  onGenerateRig();
+  const joints2 = currentRigJoints();
+  if (!joints2 || !joints2.length) throw new Error('rig generation failed');
+  return { created: true, neckFixed, profile: 'standard64', joints: joints2.length };
+}
+
+// Step 7 dep: p95/max stretch of the clip on the CURRENT rig/skin.
+function measureDeformationForAutogen(pc) {
+  if (!state.mapping) return null;
+  const input = collectTestRigInput();
+  const weightFor = input.skinJoints
+    ? weightForFromSkin(input.skinJoints, input.skinWeights, input.jointNames)
+    : weightForFromSegments(input.positions, input.segments || []);
+  const m = measureClipPeak(input.positions, weightFor, input.jointPositions, input.mapping, pc);
+  if (!m) return null;
+  return { p95: +m.p95.toFixed(3), max: +m.max.toFixed(3), passed: !!m.passed };
+}
+
+// Step 7 fix dep: the mocap-aware Auto Gen loop (fixRigWithMocap —
+// autoGenRig ≤ 3 rounds, kept by similarity) applied like onAutoGen does.
+function autoGenFixForAutogen(pc) {
+  const joints = currentRigJoints();
+  if (!joints || !joints.length) return { rounds: [], before: null, after: null, applied: false };
+  const input = collectTestRigInput();
+  const simClip = simClipFor(pc);
+  const testRigBefore = state.testRig ? state.testRig.score : null;
+  const fix = fixRigWithMocap({
+    positions: input.positions, indices: input.indices, joints,
+    skinJoints: input.skinJoints, skinWeights: input.skinWeights,
+    jointNames: input.jointNames, segments: input.segments,
+    height: input.height, feetMinY: input.feetMinY,
+    neckVertsNear: input.neckVertsNear, headVertsNear: input.headVertsNear,
+    mapping: input.mapping,
+  }, simClip, { scoreSimilarity: (j2) => scoreVideoSimilarity(simClip, j2, state.mapping.map) });
+  state.autogenOriginal = state.autogenOriginal || {
+    joints: joints.map((j) => ({ ...j, position: [...j.position] })),
+    skinJoints: input.skinJoints ? [...input.skinJoints] : null,
+    skinWeights: input.skinWeights ? [...input.skinWeights] : null,
+  };
+  applyRigToViewer(fix.final.joints, fix.final.skinJoints, fix.final.skinWeights);
+  onTestRig(); // re-measure the fixed rig through the normal path
+  const last = fix.iterations[fix.iterations.length - 1];
+  return {
+    rounds: fix.iterations.map((it) => ({
+      round: it.round,
+      score: it.testRig ? it.testRig.score : null,
+      poses: it.testRig ? it.testRig.poses : null,
+      kept: true,
+    })),
+    before: testRigBefore != null ? { score: testRigBefore } : null,
+    after: last && last.testRig ? { score: last.testRig.score, poses: last.testRig.poses } : null,
+    applied: true,
+  };
+}
+
+// Step 8 dep: the M6 similarity check on the FINAL clip (trim-aware).
+function checkSimilarityForAutogen(pc) {
+  const joints = currentRigJoints();
+  if (!joints || !joints.length || !state.mapping) return null;
+  return scoreVideoSimilarity(simClipFor(pc), joints, state.mapping.map);
+}
+
+// BVH export for one mocap clip (Rokoko-style; same shape as onExportBVH
+// but the clip comes from the mocap library, not a pack).
+function onExportMocapBVH(clipId) {
+  const c = state.mocapClips.find((x) => x.id === clipId);
+  if (!c) return;
+  const joints0 = state.generatedRig ? state.generatedRig.joints : currentRigJoints();
+  if (!joints0 || !joints0.length) { toast(t(lang(), 'autoGenNeedRig')); return; }
+  const presetId = ($('export-preset')?.value) || 'mixamo';
+  let roleMap = state.mapping ? state.mapping.map : {};
+  let joints = joints0;
+  if (presetId !== 'mixamo') {
+    joints = renameJointsToPreset(joints, roleMap, presetId);
+    roleMap = presetBoneNames(presetId);
+  }
+  const sampled = procClipToBVHFrames(c, roleMap, joints);
+  const bvh = buildBVH(joints, sampled.frames, { frameTime: sampled.dt });
+  downloadBlob(new Blob([bvh.text], { type: 'text/plain' }), `${c.id}-${presetId}.bvh`);
+  toast(t(lang(), 'bvhExported', { frames: bvh.frames, joints: joints.length }));
+}
+
+// ---------- Auto Gen progress bar (one shared 0-100% bar) ----------
+// The bar lives in the video-mocap panel (full width, so it reads at
+// 390px and at 1919px alike) and shows, for every onStep event the
+// orchestrator emits: the step label (Bước n/9: …), the TOTAL % (bar
+// width), the % OF THE RUNNING STEP (measured frac during extraction,
+// 0%/100% at a sync step's start/end), and the time — elapsed always,
+// remaining ONLY when the extractor measured an ETA (extraction is the
+// only long step; later steps show elapsed time only, never a fabricated
+// ETA). The bar is reset at the start of a run and left at its final
+// position when the run ends (100% done, or wherever a cancel stopped it).
+function updateVideomocapAutogenBar(s) {
+  const wrap = $('videomocap-autogen-progress');
+  const bar = $('videomocap-autogen-bar');
+  if (!wrap || !bar) return;
+  wrap.hidden = false;
+  const pct = Math.round((s.progress || 0) * 100);
+  bar.style.width = pct + '%';
+  bar.parentElement.setAttribute('aria-valuenow', String(pct));
+  const stepEl = $('videomocap-autogen-step');
+  if (stepEl) stepEl.textContent = t(lang(), 'videomocapAutogen.stepLabel', { n: s.stepIndex, total: s.stepCount, name: t(lang(), `videomocapAutogen.stepName.${s.id}`) });
+  const pctEl = $('videomocap-autogen-pct');
+  if (pctEl) pctEl.textContent = pct + '%';
+  const stepPctEl = $('videomocap-autogen-steppct');
+  if (stepPctEl) {
+    stepPctEl.textContent = s.stepFrac != null
+      ? t(lang(), 'videomocapAutogen.stepPct', { pct: Math.round(s.stepFrac * 100) })
+      : t(lang(), 'videomocapAutogen.stepPctUnknown');
+  }
+  const timeEl = $('videomocap-autogen-time');
+  if (timeEl) {
+    let txt = t(lang(), 'videomocapAutogen.elapsed', { time: formatElapsed((s.elapsedMs || 0) / 1000) });
+    if (s.totalEtaSec != null) txt += ' · ' + t(lang(), 'videomocapAutogen.remainingExtract', { time: formatElapsed(s.totalEtaSec) });
+    timeEl.textContent = txt;
+  }
+}
+
+function resetVideomocapAutogenBar() {
+  const wrap = $('videomocap-autogen-progress');
+  const bar = $('videomocap-autogen-bar');
+  if (wrap) wrap.hidden = true;
+  if (bar) { bar.style.width = '0%'; bar.parentElement.setAttribute('aria-valuenow', '0'); }
+  const stepEl = $('videomocap-autogen-step');
+  if (stepEl) stepEl.textContent = '';
+  const pctEl = $('videomocap-autogen-pct');
+  if (pctEl) pctEl.textContent = '0%';
+  const stepPctEl = $('videomocap-autogen-steppct');
+  if (stepPctEl) stepPctEl.textContent = '';
+  const timeEl = $('videomocap-autogen-time');
+  if (timeEl) timeEl.textContent = '';
+}
+
+// One line of progress per pipeline step, with the measured numbers.
+function videomocapAutogenStepText(s) {
+  const L = lang();
+  const d = s.detail || {};
+  switch (s.id) {
+    case 'check': return t(L, 'videomocapAutogen.step.check');
+    case 'extract':
+      if (d.reused) return t(L, 'videomocapAutogen.step.extractReused', { frames: d.frames });
+      return t(L, 'videomocapAutogen.step.extract', { frames: d.frames != null ? d.frames : '…' });
+    case 'clean': return t(L, 'videomocapAutogen.step.clean', { frames: d.frames, outlier: d.outlierDropped, conf: Math.round((d.meanConfidence || 0) * 100) });
+    case 'rig': {
+      const label = d.created
+        ? t(L, 'videomocapAutogen.rigCreated', { profile: d.profile, joints: d.joints, neck: d.neckFixed ? t(L, 'videomocapAutogen.neckFixed') : '' })
+        : t(L, 'videomocapAutogen.rigReused', { joints: d.joints });
+      return t(L, 'videomocapAutogen.step.rig', { label });
+    }
+    case 'cleanup': return t(L, 'videomocapAutogen.step.cleanup', { filters: (d.filters || []).join(', '), changed: d.changed });
+    case 'trim-loop': return t(L, 'videomocapAutogen.step.trimLoop', { cutStart: d.cutStartSec, cutEnd: d.cutEndSec, seamBefore: d.seamBefore, seamAfter: d.seamAfter });
+    case 'deform': {
+      const verdict = d.p95 == null ? t(L, 'videomocapAutogen.deformUnknown')
+        : d.passed ? t(L, 'videomocapAutogen.deformPass')
+        : t(L, 'videomocapAutogen.deformFail');
+      return t(L, 'videomocapAutogen.step.deform', { p95: d.p95 != null ? d.p95 : '—', max: d.max != null ? d.max : '—', verdict });
+    }
+    case 'similarity':
+      if (d.score == null) return t(L, 'videomocapAutogen.step.similarityUnknown', { reason: d.reason || '' });
+      return t(L, 'videomocapAutogen.step.similarity', { score: d.score, status: d.status });
+    case 'save': return t(L, 'videomocapAutogen.step.save');
+    default: return '';
+  }
+}
+
+async function onVideomocapAutogen() {
+  if (videoAutogenRunning) return;
+  if (!state.character || !characterObj) { toast(t(lang(), 'importFirst')); return; }
+  // Source: a staged video first; otherwise the newest clip that already
+  // has landmarks (re-run the pipeline on it without re-extracting).
+  let source = null;
+  let sourceClip = null;
+  if (pendingVideoFiles.length) {
+    source = { videoFile: pendingVideoFiles[0] };
+  } else {
+    sourceClip = [...state.mocapClips].reverse().find((c) => c.landmarkFrames && c.landmarkFrames.length >= 2);
+    if (sourceClip) {
+      source = {
+        landmarkFrames: sourceClip.landmarkFrames,
+        extraction: sourceClip.extraction || null,
+        name: sourceClip.name,
+        videoFile: sourceClip.videoFile || null,
+        videoURL: sourceClip.videoURL || null,
+      };
+    }
+  }
+  if (!source) { toast(t(lang(), 'videomocapAutogen.noVideo')); return; }
+  videoAutogenRunning = true;
+  const controller = new AbortController();
+  videoAutogenController = controller;
+  const btn = $('btn-videomocap-autogen');
+  const statusEl = $('videomocap-autogen-status');
+  const cancelBtn = $('btn-mocap-video-cancel');
+  $('mocap-camera-box').hidden = false;
+  resetVideomocapAutogenBar();
+  if (btn) btn.disabled = true;
+  if (cancelBtn) cancelBtn.hidden = false;
+  syncVideomocapAutogenButton();
+  let lastSimilarityFull = null;
+  try {
+    const { clip, receipt } = await runVideoMocapAutoGen({
+      source,
+      probeVideo: probeVideoFile,
+      extractVideo: (file, settings, onProgress, signal) => extractFromVideoFile(file, onProgress, { ...settings, signal }),
+      buildClip: (frames, { extraction }) => landmarksToClip(frames, {
+        id: mocapClipId('mocap-video'), name: 'temp', fps: extraction ? extraction.fps : 10, source: 'video',
+        smooth: true, smoothMode: 'one-euro', outlierThreshold: 0.25, extraction: extraction || undefined,
+      }),
+      ensureRig: ensureRigForAutogen,
+      measureDeformation: measureDeformationForAutogen,
+      autoGenFix: autoGenFixForAutogen,
+      checkSimilarity: (pc) => { const r = checkSimilarityForAutogen(pc); lastSimilarityFull = r; return r; },
+      signal: controller.signal,
+    }, (s) => {
+      updateVideomocapAutogenBar(s);
+      if (s.id === 'extract' && s.detail && s.detail.frac != null) {
+        // Live extraction detail (%, ETA, model/delegate) on the camera
+        // status line, same format as the old extract flow.
+        videoStatusDetail({ ...s.detail, file: source.videoFile ? source.videoFile.name : (source.name || 'video') });
+        if (statusEl) statusEl.textContent = `${t(lang(), 'videomocapAutogen.step.extract', { frames: '…' })} ${Math.round(s.detail.frac * 100)}%`;
+        return;
+      }
+      if (statusEl) statusEl.textContent = videomocapAutogenStepText(s);
+    });
+    // Save: a NEW clip named after the video (a reused source clip stays
+    // untouched). Consume the staged file that was used.
+    const baseName = (receipt.videoName || 'video-mocap').replace(/\.[^.]+$/, '');
+    clip.name = `Video ${baseName} — Auto Gen`;
+    clip.videoFile = source.videoFile || null;
+    if (source.videoFile) clip.videoURL = URL.createObjectURL(source.videoFile);
+    else if (source.videoURL) clip.videoURL = source.videoURL;
+    clip.videoSettings = { fps: receipt.autoSettings ? receipt.autoSettings.fps : null, model: receipt.extraction ? receipt.extraction.model : null, smoothMode: 'one-euro', skipStatic: true };
+    clip.videomocapAutogen = receipt;
+    state.mocapClips.push(clip);
+    if (lastSimilarityFull) state.similarityResults[clip.id] = lastSimilarityFull;
+    if (pendingVideoFiles.length) pendingVideoFiles.shift();
+    if (statusEl) statusEl.textContent = '';
+    const sim = receipt.similarity;
+    toast(t(lang(), sim && sim.score != null ? 'videomocapAutogen.done' : 'videomocapAutogen.doneNoSim', {
+      name: clip.name, frames: clip.frames,
+      score: sim ? sim.score : '—',
+      p95: receipt.deformation && receipt.deformation.p95 != null ? receipt.deformation.p95 : '—',
+    }));
+    renderAll();
+  } catch (err) {
+    if (err && err.code === 'CANCELLED') {
+      // Cancel AFTER extraction: keep what was already extracted as a
+      // draft clip (same rule as the old extract flow) — the user can
+      // re-run Auto Gen on it later without re-extracting the video.
+      // Cancel DURING extraction keeps the extractor's partial frames the
+      // same way; a cancel before any frame was extracted saves nothing.
+      if (err.partialFrames && err.partialFrames.length >= 2) {
+        const baseName = ((source.videoFile && source.videoFile.name) || source.name || 'video-mocap').replace(/\.[^.]+$/, '');
+        const draft = landmarksToClip(err.partialFrames, {
+          id: mocapClipId('mocap-video'), name: `Video ${baseName} — Auto Gen (${t(lang(), 'videomocap.draft')})`,
+          fps: err.extraction ? err.extraction.fps : 10, source: 'video',
+          smooth: true, smoothMode: 'one-euro', outlierThreshold: 0.25,
+          extraction: err.extraction ? { ...err.extraction, cancelled: true } : undefined,
+        });
+        draft.videoFile = source.videoFile || null;
+        if (source.videoFile) draft.videoURL = URL.createObjectURL(source.videoFile);
+        else if (source.videoURL) draft.videoURL = source.videoURL;
+        state.mocapClips.push(draft);
+        renderAll();
+        // The status line must say the draft WAS saved — "không lưu clip"
+        // would be wrong here (found by the browser cancel test).
+        const draftMsg = t(lang(), 'videomocap.draftSaved', { name: draft.name });
+        toast(draftMsg);
+        if (statusEl) statusEl.textContent = draftMsg;
+      } else {
+        toast(t(lang(), 'videomocapAutogen.cancelled'));
+        if (statusEl) statusEl.textContent = t(lang(), 'videomocapAutogen.cancelled');
+      }
+    } else if (err && err.code === 'NO_POSE') {
+      if (statusEl) statusEl.textContent = t(lang(), 'mocap.noPoseFrames');
+      toast(t(lang(), 'mocap.noPoseFrames'));
+    } else {
+      const msg = err && err.code ? videoErrorText(err) : (err ? err.message : '');
+      if (statusEl) statusEl.textContent = t(lang(), 'videomocapAutogen.failed', { reason: msg });
+      toast(t(lang(), 'videomocapAutogen.failed', { reason: msg }));
+    }
+  } finally {
+    videoAutogenRunning = false;
+    videoAutogenController = null;
+    if (btn) btn.disabled = false;
+    if (cancelBtn) cancelBtn.hidden = true;
+    syncVideomocapAutogenButton();
+  }
 }
 
 // Re-extract an existing video clip with the CURRENT UI settings (fps /
@@ -1369,6 +1830,7 @@ async function onImportFile(file) {
     state.mapping = autoMap(stats.bones);
     state.mappingComplete = state.mapping.ready;
     renderAll();
+    syncRigExtraButtons(); // === RIG EXTRA === enable/disable the quadruped button for the new character
   } catch (e) {
     toast(t(lang(), 'importFailed', { msg: e.message }));
   }
@@ -1716,16 +2178,35 @@ function collectTestRigInput() {
   };
 }
 
-function onTestRig() {
+// ---------- Progress-bar retrofit (Auto Gen suite) ----------
+// Test Rig used to block the main thread for ~3 s with no feedback. It now
+// measures with measureTestRigAsync (same phases/order/arithmetic — the
+// async run is verified equal to the sync run) so a real per-pose bar can
+// paint; Cancel stops cleanly between poses.
+async function onTestRig() {
   if (!state.character) { toast(t(lang(), 'importFirst')); return; }
-  const m = measureTestRig(collectTestRigInput());
-  state.testRig = scoreTestRig(m);
-  state.poseChecks = m.poseChecks;
-  state.testRigUnmeasured = m.unmeasured;
-  state.testRigSkinSource = m.skinSource;
-  // A fresh Test Rig measurement supersedes any earlier accept.
-  state.rigAccepted = false;
-  renderAll();
+  const bar = ensureProgressBar('testrig', $('btn-test-rig'));
+  const controller = new AbortController();
+  bar.onCancel = () => controller.abort();
+  bar.start(23, t(lang(), 'testRigBtn'));
+  try {
+    const m = await measureTestRigAsync(collectTestRigInput(), {
+      signal: controller.signal,
+      onProgress: ({ done, total, label }) => bar.setProgress(done, total, label),
+    });
+    state.testRig = scoreTestRig(m);
+    state.poseChecks = m.poseChecks;
+    state.testRigUnmeasured = m.unmeasured;
+    state.testRigSkinSource = m.skinSource;
+    // A fresh Test Rig measurement supersedes any earlier accept.
+    state.rigAccepted = false;
+    bar.complete();
+    renderAll();
+  } catch (e) {
+    if (e && e.message === 'cancelled') { bar.cancel(); toast(t(lang(), 'agsCancelled')); }
+    else { bar.fail(String(e && e.message || e)); toast(t(lang(), 'importFailed', { msg: e.message })); }
+    renderAll();
+  }
 }
 
 // "Vẫn chấp nhận bộ xương" — explicit accept, shown ONLY after a failing
@@ -1828,7 +2309,7 @@ function autogenFixLabel(f) {
   return f.type;
 }
 
-function onAutoGen() {
+async function onAutoGen() {
   if (!state.character) { toast(t(lang(), 'importFirst')); return; }
   if (!state.testRig) { toast(t(lang(), 'autoGenNeedTestRig')); return; }
   const joints = currentRigJoints();
@@ -1836,45 +2317,47 @@ function onAutoGen() {
   const btn = $('btn-autogen');
   btn.disabled = true;
   btn.textContent = t(lang(), 'autoGenRunning');
-  // Let the "running" label paint before the (synchronous, seconds-long)
-  // regeneration blocks the main thread.
-  setTimeout(() => {
-    try {
-      const input = collectTestRigInput();
-      const res = autoGenRig({
-        positions: input.positions, indices: input.indices,
-        joints,
-        skinJoints: input.skinJoints, skinWeights: input.skinWeights,
-        jointNames: input.jointNames, segments: input.segments,
-        height: input.height, feetMinY: input.feetMinY,
-        neckVertsNear: input.neckVertsNear, headVertsNear: input.headVertsNear,
-        mapping: input.mapping,
-      });
-      state.autogenOriginal = {
-        joints: res.originalJoints,
-        skinJoints: input.skinJoints ? [...input.skinJoints] : null,
-        skinWeights: input.skinWeights ? [...input.skinWeights] : null,
-      };
-      state.autogen = res;
-      applyRigToViewer(res.joints, res.skinJoints, res.skinWeights);
-      // The rig changed, so any M6 similarity result (measured on the old
-      // rig) is stale — clear it; the user re-runs the check on the new rig.
-      state.similarityResults = {};
-      // The module's after-measurement IS the Test Rig measurement (same
-      // shared module), so the state takes it directly, no re-measure.
-      state.testRig = res.afterFull.tr;
-      state.poseChecks = res.afterFull.m.poseChecks;
-      state.testRigUnmeasured = res.afterFull.m.unmeasured;
-      state.testRigSkinSource = res.afterFull.m.skinSource;
-      state.rigAccepted = false;
-      toast(t(lang(), 'autoGenDoneToast', { before: res.before.score, after: res.after.score, pb: res.before.poses, pa: res.after.poses, rounds: res.rounds.length }));
-    } catch (e) {
-      toast(t(lang(), 'importFailed', { msg: e.message }));
-    }
-    btn.disabled = false;
-    btn.textContent = t(lang(), 'autoGenBtn');
-    renderAll();
-  }, 50);
+  // Progress-bar retrofit: the single autoGenRig(maxRounds=3) call is split
+  // into a round-by-round loop (maxRounds=1 per call + opts.origSkin) so
+  // the bar paints between rounds. The result is identical to the old
+  // single call (same before/after/joints — see autoGenRigChunked).
+  const bar = ensureProgressBar('autogen', $('btn-autogen'));
+  const controller = new AbortController();
+  bar.onCancel = () => controller.abort();
+  bar.start(3, t(lang(), 'autoGenBtn'));
+  try {
+    const input = collectTestRigInput();
+    const res = await autoGenRigChunked(input, joints, {
+      signal: controller.signal,
+      onRound: (done, total, roundRes) => bar.setProgress(done, total,
+        roundRes ? `${t(lang(), 'autoGenBtn')} — ${roundRes.after.score}/100, ${roundRes.after.poses}/14` : ''),
+    });
+    state.autogenOriginal = {
+      joints: res.originalJoints,
+      skinJoints: input.skinJoints ? [...input.skinJoints] : null,
+      skinWeights: input.skinWeights ? [...input.skinWeights] : null,
+    };
+    state.autogen = res;
+    applyRigToViewer(res.joints, res.skinJoints, res.skinWeights);
+    // The rig changed, so any M6 similarity result (measured on the old
+    // rig) is stale — clear it; the user re-runs the check on the new rig.
+    state.similarityResults = {};
+    // The module's after-measurement IS the Test Rig measurement (same
+    // shared module), so the state takes it directly, no re-measure.
+    state.testRig = res.afterFull.tr;
+    state.poseChecks = res.afterFull.m.poseChecks;
+    state.testRigUnmeasured = res.afterFull.m.unmeasured;
+    state.testRigSkinSource = res.afterFull.m.skinSource;
+    state.rigAccepted = false;
+    bar.complete();
+    toast(t(lang(), 'autoGenDoneToast', { before: res.before.score, after: res.after.score, pb: res.before.poses, pa: res.after.poses, rounds: res.rounds.length }));
+  } catch (e) {
+    if (e && e.message === 'cancelled') { bar.cancel(); toast(t(lang(), 'agsCancelled')); }
+    else { bar.fail(String(e && e.message || e)); toast(t(lang(), 'importFailed', { msg: e.message })); }
+  }
+  btn.disabled = false;
+  btn.textContent = t(lang(), 'autoGenBtn');
+  renderAll();
 }
 
 function onRestoreAutogen() {
@@ -1896,6 +2379,580 @@ function syncAutogenButtons() {
   if (rb) rb.hidden = !state.autogen;
 }
 
+// ========== AUTO-GEN SUITE ==========
+// One-click automations (items 1–8). The pure logic lives in
+// js/autogen-*.js and js/progress-bar.js; this region only wires them to
+// the live state. Marked so the parallel videomocap builder can tell this
+// suite's code apart from its own.
+
+// ---------- shared progress bars (retrofit + suite) ----------
+// One ProgressBar per key, created lazily in a hidden container inserted
+// after the anchor element; start() reveals it. Reused across runs via
+// reset() — no destroy/recreate churn.
+const progressBars = {};
+// Localized display strings for the shared progress bars (js/i18n.js pb* keys).
+function pbTexts() {
+  return {
+    cancelBtn: t(lang(), 'pbCancelBtn'),
+    running: (d) => t(lang(), 'pbRunning', { dur: d }),
+    done: (d) => t(lang(), 'pbDone', { dur: d }),
+    stopped: (d) => t(lang(), 'pbStopped', { dur: d }),
+    cancelledLabel: t(lang(), 'pbCancelledLabel'),
+    cancelledAfter: (d) => t(lang(), 'pbCancelledAfter', { dur: d }),
+    almostDone: t(lang(), 'pbAlmostDone'),
+    remaining: (d) => t(lang(), 'pbRemaining', { dur: d }),
+  };
+}
+function ensureProgressBar(key, anchorEl) {
+  if (progressBars[key]) return progressBars[key];
+  const wrap = document.createElement('div');
+  wrap.style.display = 'none';
+  if (anchorEl && anchorEl.parentElement) anchorEl.insertAdjacentElement('afterend', wrap);
+  else document.body.appendChild(wrap);
+  const bar = new ProgressBar(wrap, { cancellable: true, label: '', texts: pbTexts() });
+  progressBars[key] = bar;
+  return bar;
+}
+
+// The suite's own bar lives in the Auto Gen panel (#ags-progress-slot).
+let agsProgressBar = null;
+function agsBar() {
+  if (!agsProgressBar) {
+    const slot = $('ags-progress-slot');
+    agsProgressBar = new ProgressBar(slot, { cancellable: true, label: '', texts: pbTexts() });
+    slot.style.display = 'none';
+  }
+  return agsProgressBar;
+}
+
+// ---------- chunked Auto Gen (shared by the Auto Gen button + master) ----------
+// Runs autoGenRig round by round (maxRounds=1 per call + opts.origSkin =
+// the ORIGINAL skin every round) so the bar can paint between rounds and
+// Cancel can stop cleanly. Identical result to one autoGenRig(maxRounds=3)
+// call: same before/after/joints (the module's loop keeps the same
+// best/origSkin semantics across calls).
+async function autoGenRigChunked(input, joints, { signal = null, onRound = null, yieldFn = null } = {}) {
+  const yieldStep = yieldFn || (() => new Promise((r) => setTimeout(r, 0)));
+  const origSkin = input.skinJoints ? { skinJoints: input.skinJoints, skinWeights: input.skinWeights, jointNames: input.jointNames } : null;
+  let cur = { joints, skinJoints: input.skinJoints, skinWeights: input.skinWeights };
+  let firstBefore = null, firstOriginal = null, last = null;
+  const allRounds = [], allFixes = [];
+  for (let round = 1; round <= 3; round++) {
+    if (signal && signal.aborted) throw new Error('cancelled');
+    if (onRound) onRound(round - 1, 3, null);
+    await yieldStep();
+    const res = autoGenRig({ ...input, joints: cur.joints, skinJoints: cur.skinJoints, skinWeights: cur.skinWeights }, { maxRounds: 1, origSkin });
+    if (!firstBefore) { firstBefore = res.before; firstOriginal = res.originalJoints; }
+    last = res;
+    allRounds.push(...res.rounds.map((r) => ({ ...r, round })));
+    allFixes.push(...res.fixes);
+    cur = { joints: res.joints, skinJoints: res.skinJoints, skinWeights: res.skinWeights };
+    if (onRound) onRound(round, 3, res);
+    if (!res.rounds.length) break; // target already reached at loop top
+    if (!res.rounds[0].improved) break; // no improvement — the single call would break too
+    if (res.after.score >= 70 && res.after.poses === 14) break; // full pass
+  }
+  if (!last) throw new Error('no rounds ran');
+  return { ...last, before: firstBefore, originalJoints: firstOriginal, rounds: allRounds, fixes: allFixes,
+    reached: last.after.score >= 70 && last.after.poses >= 13,
+    fullPass: last.after.score >= 70 && last.after.poses === 14 };
+}
+
+// ---------- suite report helpers ----------
+function agsReport(html) {
+  const el = $('ags-report');
+  if (el) el.innerHTML = html;
+}
+function agsStatus(text) {
+  const el = $('ags-status');
+  if (el) el.textContent = text || '';
+}
+function agsEsc(s) {
+  return String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+}
+function agsTable(rows) {
+  return '<table class="ags-table"><tbody>' + rows.map(([k, v]) => `<tr><td>${agsEsc(k)}</td><td>${v}</td></tr>`).join('') + '</tbody></table>';
+}
+function retargetRank(status) {
+  return status === 'Ready' ? 3 : status === 'REVIEW' ? 2 : status === 'FAIL' ? 1 : 0;
+}
+
+// ---------- shared mapping fix (master step + standalone button) ----------
+// For each High warning role (ambiguous/missing), tries up to 3 candidates
+// ranked by name + joint-position similarity, smoke-measures each with a
+// 1-clip procedural Idle retarget, and keeps the lowest-deformation one.
+async function runMappingFix({ signal = null, onCandidate = null } = {}) {
+  const mapping = state.mapping;
+  if (!mapping) return { ok: false, reason: t(lang(), 'agsNoMapping') };
+  const boneNames = state.character?.bones || [];
+  const joints = currentRigJoints() || [];
+  const jointPositions = {};
+  joints.forEach((j) => { jointPositions[j.name] = j.position; });
+  const height = state.character?.height || 1;
+  const highRoles = mapping.warnings.filter((w) => w.level === 'High').map((w) => w.role);
+  if (!highRoles.length) {
+    return { ok: true, beforeCoverage: mapping.coverage, afterCoverage: mapping.coverage, fixed: [], unresolved: [], rows: [], skipped: true };
+  }
+  const idle = resolveClip('basic-states-12', 'basic_idle');
+  if (!idle) return { ok: false, reason: 'basic_idle clip not found' };
+  const input = collectTestRigInput();
+  const weightFor = input.skinJoints
+    ? weightForFromSkin(input.skinJoints, input.skinWeights, input.jointNames)
+    : weightForFromSegments(input.positions, input.segments || []);
+  const smokeByCandidate = {};
+  let tried = 0;
+  const total = highRoles.length * 3; // up to 3 candidates per role
+  for (const role of highRoles) {
+    const cands = rankCandidates(role, boneNames, jointPositions, height).slice(0, 3);
+    for (const c of cands) {
+      if (signal && signal.aborted) throw new Error('cancelled');
+      const trialMap = { ...mapping.map, [role]: c.bone };
+      const peak = measureClipPeak(input.positions, weightFor, jointPositions, trialMap, idle.procClip);
+      smokeByCandidate[`${role}:${c.bone}`] = { p95: peak.p95, max: peak.max };
+      tried++;
+      if (onCandidate) onCandidate(tried, total, t(lang(), 'agsMappingTry', { role, bone: c.bone, p95: peak.p95.toFixed(2) }));
+      await new Promise((r) => setTimeout(r, 0));
+    }
+  }
+  const fix = pickMappingFix(mapping, boneNames, smokeByCandidate, jointPositions, height);
+  let next = mapping;
+  for (const f of fix.fixed) next = applyManualFix(next, f.role, f.bone);
+  state.mapping = next;
+  state.mappingComplete = next.ready;
+  renderAll();
+  // Candidate → smoke table for the report (chosen row marked).
+  const rows = fix.fixed.flatMap((f) => (f.candidates || []).map((c) => ({ role: f.role, bone: c.bone, p95: c.p95, chosen: c.bone === f.bone })));
+  return { ok: true, beforeCoverage: mapping.coverage, afterCoverage: next.coverage, fixed: fix.fixed, unresolved: fix.unresolved, rows, skipped: false };
+}
+
+// ---------- item 1 — Auto Gen — File → Animation (master pipeline) ----------
+let agsMasterPipeline = null; // current master pipeline (for retry-from-failed-step)
+let agsMasterFailedStep = null;
+let agsMasterController = null;
+
+function masterApi(bar) {
+  const stepIdx = (id) => MASTER_STEPS.indexOf(id);
+  const frac = (id, f, label) => { bar.setProgress(stepIdx(id) + Math.max(0, Math.min(1, f)), MASTER_STEPS.length, label); };
+  const yieldStep = () => new Promise((r) => setTimeout(r, 0));
+  const ctx = { bestResult: null, bestClipId: null };
+  return {
+    log() { /* pipeline log entries are rendered into #ags-report at the end */ },
+    async runAutoRig() {
+      frac('rig', 0, t(lang(), 'autoRigBtn'));
+      const report = await runAutoRigPipeline(autoRigApi());
+      if (!report || !report.ok) return { ok: false, reason: report?.reason || 'Auto Rig failed' };
+      return { ok: true, joints: report.bones, testRigScore: state.testRig?.score ?? null };
+    },
+    async measureTestRig() {
+      const m = await measureTestRigAsync(collectTestRigInput(), {
+        onProgress: ({ done, total, label }) => frac('testrig', total > 0 ? done / total : 0, label),
+      });
+      state.testRig = scoreTestRig(m);
+      state.poseChecks = m.poseChecks;
+      state.testRigUnmeasured = m.unmeasured;
+      state.testRigSkinSource = m.skinSource;
+      state.rigAccepted = false;
+      renderAll();
+      return { score: state.testRig.score, posesPassed: m.poseChecks.passed, posesTotal: m.poseChecks.total, passed: state.testRig.passed };
+    },
+    async autoGenRefit() {
+      const input = collectTestRigInput();
+      const joints = currentRigJoints();
+      if (!joints || !joints.length) return { ok: false, reason: t(lang(), 'agsNoRig') };
+      const res = await autoGenRigChunked(input, joints, {
+        onRound: (done, total, roundRes) => frac('autogen', done / total,
+          roundRes ? t(lang(), 'agsAutogenRound', { done, score: roundRes.after.score, poses: roundRes.after.poses }) : t(lang(), 'agsAutogenFixing')),
+      });
+      state.autogenOriginal = { joints: res.originalJoints, skinJoints: input.skinJoints ? [...input.skinJoints] : null, skinWeights: input.skinWeights ? [...input.skinWeights] : null };
+      state.autogen = res;
+      applyRigToViewer(res.joints, res.skinJoints, res.skinWeights);
+      state.similarityResults = {};
+      state.testRig = res.afterFull.tr;
+      state.poseChecks = res.afterFull.m.poseChecks;
+      state.testRigUnmeasured = res.afterFull.m.unmeasured;
+      state.testRigSkinSource = res.afterFull.m.skinSource;
+      state.rigAccepted = false;
+      renderAll();
+      return { ok: true, before: res.before, after: res.after, rounds: res.rounds.length };
+    },
+    async fixMapping() {
+      return runMappingFix({ onCandidate: (done, total, label) => frac('mapping', done / total, label) });
+    },
+    async retargetBestClip() {
+      const candidates = ['basic_idle', 'basic_wave', 'basic_walk', 'basic_attack'];
+      const coverage = state.mapping ? state.mapping.coverage : 0;
+      const tried = [];
+      for (let i = 0; i < candidates.length; i++) {
+        frac('retarget', i / candidates.length, t(lang(), 'agsTryClip', { clip: candidates[i] }));
+        await yieldStep();
+        const c = resolveClip('basic-states-12', candidates[i]);
+        if (!c) continue;
+        const res = generateRetarget([c.clip], { coverage, rigUsable: state.rigUsable, mapping: state.mapping, testRigScore: state.testRig ? state.testRig.score : null, rigAccepted: state.rigAccepted });
+        if (res.length) tried.push({ clipId: candidates[i], clipName: c.clip.name, result: res[0] });
+        const best = tried.slice().sort((a, b) => retargetRank(b.result.status) - retargetRank(a.result.status))[0];
+        if (best && best.result.status === 'Ready') break; // good enough — stop early
+      }
+      if (!tried.length) return { ok: false, reason: 'no retarget candidate produced a result' };
+      const best = tried.slice().sort((a, b) => retargetRank(b.result.status) - retargetRank(a.result.status))[0];
+      ctx.bestResult = best.result;
+      ctx.bestClipId = best.clipId;
+      state.retargetResults = tried.map((x) => x.result);
+      renderRetarget(); renderSteps();
+      // The apply step decides on the BEST clip only (not on every tried
+      // clip — a FAIL on a candidate must not block a Ready best clip).
+      return { ok: true, clipId: best.clipId, clipName: best.clipName, status: best.result.status, result: best.result, results: [best.result], tried };
+    },
+    async autoApply(decision) {
+      if (!ctx.bestResult) return { ok: false, reason: 'no retarget result to apply' };
+      // The auto-tick: only reached when the module's decision says the
+      // validation has 0 errors (see autoApplyDecision). Never auto-ticked
+      // when there are errors — the pipeline stops at the apply step.
+      reviewConfirmed = true;
+      const res = applySelected([ctx.bestResult], { confirmedReview: true });
+      state.appliedClipIds = new Set(res.applied);
+      state.acceptedClipIds = new Set(res.accepted);
+      if (res.blocked.length) toast(res.blocked.map((b) => `${b.clipId}: ${b.reason}`).join(' '));
+      renderRetarget(); renderSteps();
+      return { ok: true, applied: res.applied, accepted: res.accepted, autoApplied: t(lang(), 'agsAutoApplied') };
+    },
+    async exportGLB() {
+      const ids = exportableClips(state.retargetResults, state.acceptedClipIds);
+      if (!ids.length || !characterObj) return { ok: false, reason: t(lang(), 'nothingToExport') };
+      const pcs = ids.map((id) => resolveClip('basic-states-12', id)?.procClip).filter(Boolean);
+      const roleMap = state.mapping ? state.mapping.map : {};
+      const blob = await exportCharacterGLB(characterObj, pcs, roleMap);
+      downloadBlob(blob, `${(state.character?.name || 'character').replace(/\.[^.]+$/, '')}-animated.glb`);
+      const excluded = state.retargetResults.filter((r) => !ids.includes(r.clipId)).map((r) => `${r.clipId} (${r.status})`);
+      state.exportManifest = buildManifest({ character: state.character, pack: getPack(state.selectedPackId), clipIds: ids, excluded });
+      return { ok: true, bytes: blob.size, clips: ids, excluded };
+    },
+  };
+}
+
+// Master step names shown in the report/retry bar — through the dictionary
+// (the module's MASTER_STEP_LABELS are English fallbacks, not displayed).
+const AGS_STEP_KEYS = { rig: 'agsStepRig', testrig: 'agsStepTestRig', autogen: 'agsStepAutogen', mapping: 'agsStepMapping', retarget: 'agsStepRetarget', apply: 'agsStepApply', export: 'agsStepExport' };
+function agsStepLabel(id) { return AGS_STEP_KEYS[id] ? t(lang(), AGS_STEP_KEYS[id]) : id; }
+
+function agsMasterReport(pipeline, result) {
+  const st = pipeline.state;
+  const rows = MASTER_STEPS.map((id, i) => {
+    const s = st.stepStatus[id];
+    const d = st.stepDetail[id] || {};
+    let detail = '';
+    if (id === 'rig') detail = d.joints ? t(lang(), 'agsBones', { n: d.joints }) : '';
+    if (id === 'testrig') detail = d.score != null ? t(lang(), 'agsTestRigDetail', { score: d.score, poses: d.posesPassed, total: d.posesTotal }) : '';
+    if (id === 'autogen') detail = d.after ? `${d.before?.score ?? '?'} → ${d.after.score}/100` : (d.reason || t(lang(), 'agsAutogenSkipped'));
+    if (id === 'mapping') detail = d.skipped ? t(lang(), 'agsMappingSkipped') : `${Math.round((d.beforeCoverage || 0) * 100)}% → ${Math.round((d.afterCoverage || 0) * 100)}%`;
+    if (id === 'retarget') detail = d.clipName ? `“${d.clipName}” — ${d.status}` : '';
+    if (id === 'apply') detail = d.autoApplied || '';
+    if (id === 'export') detail = d.bytes ? `${d.bytes.toLocaleString()} B` : '';
+    const mark = s === 'done' ? '✓' : s === 'failed' ? '✗' : s === 'skipped' ? '—' : s === 'running' ? '…' : '·';
+    return [`${i + 1}. ${agsStepLabel(id)}`, `${mark} ${agsEsc(detail)}${s === 'failed' && d.error ? ` — ${agsEsc(d.error)}` : ''}`];
+  });
+  let head = '';
+  if (result.ok) {
+    const exp = st.stepDetail.export || {};
+    const ret = st.stepDetail.retarget || {};
+    head = `<p><b>${agsEsc(t(lang(), 'agsMasterDone', { rig: state.rigProfile || '—', score: state.testRig?.score ?? '?', poses: state.testRig ? (state.poseChecks?.passed ?? '?') : '?', clip: ret.clipName || '?', status: ret.status || '?', bytes: (exp.bytes || 0).toLocaleString() }))}</b></p>`;
+  } else if (result.cancelled) {
+    head = `<p><b>${agsEsc(t(lang(), 'agsCancelled'))}</b></p>`;
+  } else {
+    head = `<p><b>${agsEsc(t(lang(), 'agsMasterFail', { step: agsStepLabel(result.failedStep), reason: result.error || '' }))}</b></p>`;
+  }
+  agsReport(head + agsTable(rows));
+}
+
+async function onAgsMaster() {
+  if (!state.character) { toast(t(lang(), 'agsNoCharacter')); return; }
+  const bar = agsBar();
+  agsMasterController = new AbortController();
+  bar.onCancel = () => agsMasterController.abort();
+  $('btn-ags-retry').hidden = true;
+  agsMasterFailedStep = null;
+  bar.start(MASTER_STEPS.length, t(lang(), 'agsMasterBtn'));
+  agsStatus('');
+  const pipeline = createMasterPipeline(masterApi(bar), { signal: agsMasterController.signal });
+  agsMasterPipeline = pipeline;
+  const result = await pipeline.runAll();
+  if (result.ok) bar.complete();
+  else if (result.cancelled) bar.cancel();
+  else {
+    bar.fail(`${agsStepLabel(result.failedStep)}: ${result.error || ''}`);
+    agsMasterFailedStep = result.failedStep;
+    $('btn-ags-retry').hidden = false;
+  }
+  agsMasterReport(pipeline, result);
+  renderAll();
+}
+
+async function onAgsRetry() {
+  if (!agsMasterPipeline || !agsMasterFailedStep) return;
+  const bar = agsBar();
+  agsMasterController = new AbortController();
+  bar.onCancel = () => agsMasterController.abort();
+  $('btn-ags-retry').hidden = true;
+  const failedStep = agsMasterFailedStep;
+  agsMasterFailedStep = null;
+  bar.start(MASTER_STEPS.length, `${t(lang(), 'agsRetryBtn')} — ${agsStepLabel(failedStep)}`);
+  const result = await agsMasterPipeline.retryFrom(failedStep);
+  if (result.ok) bar.complete();
+  else if (result.cancelled) bar.cancel();
+  else {
+    bar.fail(`${agsStepLabel(result.failedStep)}: ${result.error || ''}`);
+    agsMasterFailedStep = result.failedStep;
+    $('btn-ags-retry').hidden = false;
+  }
+  agsMasterReport(agsMasterPipeline, result);
+  renderAll();
+}
+
+// ---------- item 2 — Auto Gen — Chọn profile tốt nhất ----------
+async function onAgsProfile() {
+  if (!state.character) { toast(t(lang(), 'agsNoCharacter')); return; }
+  const bar = agsBar();
+  const controller = new AbortController();
+  bar.onCancel = () => controller.abort();
+  bar.start(3, t(lang(), 'agsProfileBtn'));
+  try {
+    const input = collectTestRigInput();
+    const profiles = ['basic35', 'standard64', 'advanced133'];
+    const results = [];
+    for (let i = 0; i < profiles.length; i++) {
+      if (controller.signal.aborted) throw new Error('cancelled');
+      const pid = profiles[i];
+      bar.setProgress(i, 3, `Test Rig — ${pid}…`);
+      await new Promise((r) => setTimeout(r, 0));
+      const rig = generateRig(pid, input.height);
+      const posByName = {};
+      rig.joints.forEach((j) => { posByName[j.name] = j.position; });
+      const segments = rig.joints.filter((j) => j.parent && posByName[j.parent])
+        .map((j) => ({ a: posByName[j.parent], b: j.position, joint: j.name }));
+      const m = await measureTestRigAsync({
+        ...input,
+        skinJoints: null, skinWeights: null,
+        jointNames: rig.joints.map((j) => j.name),
+        jointPositions: posByName, segments,
+        mapping: state.mapping ? state.mapping.map : null,
+      }, {
+        signal: controller.signal,
+        onProgress: ({ done, total }) => bar.setProgress(i + done / total, 3, `Test Rig — ${pid}…`),
+      });
+      const tr = scoreTestRig(m);
+      results.push({ profileId: pid, label: rig.label, joints: rig.jointCount, score: tr.score, poses: m.poseChecks.passed, posesTotal: m.poseChecks.total });
+      bar.setProgress(i + 1, 3, t(lang(), 'agsProfileResult', { profile: pid, score: tr.score, poses: m.poseChecks.passed, total: m.poseChecks.total }));
+    }
+    const winner = pickBestProfile(results);
+    const comparison = profileComparisonRows(results);
+    // Apply the winner through the same path as the Generate button
+    // (re-binds the skin + rebuilds the mapping for the winner's bones),
+    // then re-measure with the winner's own mapping.
+    $('rig-profile-select').value = winner.profileId;
+    onGenerateRig();
+    bar.setLabel(t(lang(), 'agsRemeasureRig'));
+    await onTestRig();
+    bar.complete();
+    const byId = {};
+    results.forEach((r) => { byId[r.profileId] = r; });
+    toast(t(lang(), 'agsProfileDone', { profile: winner.label, score: winner.score, poses: winner.poses, b: `${byId.basic35?.score ?? '?'}`, s: `${byId.standard64?.score ?? '?'}`, a: `${byId.advanced133?.score ?? '?'}` }));
+    agsReport(agsTable(comparison.map((r) => [
+      t(lang(), 'agsProfileRowLabel', { label: r.label, joints: r.joints }),
+      `${t(lang(), 'agsProfileRowValue', { score: r.score, poses: r.poses, total: r.posesTotal })}${r.winner ? t(lang(), 'agsProfileWinner') : ` (${agsEsc(r.reason)})`}`,
+    ])));
+    renderAll();
+  } catch (e) {
+    if (e && e.message === 'cancelled') { bar.cancel(); toast(t(lang(), 'agsCancelled')); }
+    else { bar.fail(String(e && e.message || e)); toast(t(lang(), 'importFailed', { msg: e.message })); }
+    renderAll();
+  }
+}
+
+// ---------- item 3 — Auto Gen — Sửa mapping (standalone) ----------
+async function onAgsMapping() {
+  if (!state.character) { toast(t(lang(), 'agsNoCharacter')); return; }
+  if (!state.mapping) { toast(t(lang(), 'agsNoMapping')); return; }
+  const highCount = state.mapping.warnings.filter((w) => w.level === 'High').length;
+  if (!highCount) {
+    toast(t(lang(), 'agsMappingNone'));
+    agsReport(`<p>${agsEsc(t(lang(), 'agsMappingNone'))}</p>`);
+    return;
+  }
+  const bar = agsBar();
+  const controller = new AbortController();
+  bar.onCancel = () => controller.abort();
+  bar.start(highCount * 3, t(lang(), 'agsMappingBtn'));
+  try {
+    const res = await runMappingFix({ signal: controller.signal, onCandidate: (done, total, label) => bar.setProgress(done, total, label) });
+    bar.complete();
+    if (res.skipped) {
+      toast(t(lang(), 'agsMappingNone'));
+      agsReport(`<p>${agsEsc(t(lang(), 'agsMappingNone'))}</p>`);
+    } else {
+      toast(t(lang(), 'agsMappingDone', { fixed: res.fixed.length, unresolved: res.unresolved.length }));
+      agsReport(agsTable([
+        ['Mapping', `${Math.round(res.beforeCoverage * 100)}% → ${Math.round(res.afterCoverage * 100)}%`],
+        ...res.rows.map((r) => [`${r.role} → ${r.bone}`, `p95 ${r.p95 != null ? r.p95.toFixed(2) + '×' : '—'}${r.chosen ? t(lang(), 'agsChosen') : ''}`]),
+        ...res.unresolved.map((u) => [u.role, t(lang(), 'agsMappingUnresolved', { reason: agsEsc(u.reason) })]),
+      ]));
+    }
+    renderAll();
+  } catch (e) {
+    if (e && e.message === 'cancelled') { bar.cancel(); toast(t(lang(), 'agsCancelled')); }
+    else { bar.fail(String(e && e.message || e)); toast(t(lang(), 'importFailed', { msg: e.message })); }
+    renderAll();
+  }
+}
+
+// ---------- item 5 — Auto Gen — Sửa trọng số theo biến dạng ----------
+async function onAgsWeights() {
+  if (!state.character) { toast(t(lang(), 'agsNoCharacter')); return; }
+  const joints = currentRigJoints();
+  if (!joints || !joints.length) { toast(t(lang(), 'agsNoRig')); return; }
+  const bar = agsBar();
+  const controller = new AbortController();
+  bar.onCancel = () => controller.abort();
+  bar.start(3, t(lang(), 'agsWeightsBtn'));
+  try {
+    const input = collectTestRigInput();
+    // A generated rig carries no skin arrays (Test Rig measures it with
+    // nearest-bone internally) — build the same nearest-bone skin here so
+    // the fix has real arrays to reassign + smooth. Segment index ->
+    // joint index via the segment's .joint name.
+    let skinJoints = input.skinJoints, skinWeightsArr = input.skinWeights;
+    if (!skinJoints) {
+      bar.setProgress(0, 3, t(lang(), 'agsSkinNearest'));
+      await new Promise((r) => setTimeout(r, 0));
+      const triples = [];
+      for (let i = 0; i < input.positions.length; i += 3) triples.push([input.positions[i], input.positions[i + 1], input.positions[i + 2]]);
+      const sw = skinWeights(triples, input.segments || []);
+      const jointIndex = {};
+      input.jointNames.forEach((n, i) => { jointIndex[n] = i; });
+      const n = input.positions.length / 3;
+      skinJoints = new Array(n * 4).fill(0);
+      skinWeightsArr = new Array(n * 4).fill(0);
+      sw.weights.forEach((wl, vi) => {
+        wl.slice(0, 4).forEach((e, k) => {
+          const seg = (input.segments || [])[e.bone];
+          skinJoints[vi * 4 + k] = seg ? (jointIndex[seg.joint] ?? 0) : 0;
+          skinWeightsArr[vi * 4 + k] = e.w;
+        });
+      });
+    }
+    const rounds = [];
+    let cur = { skinJoints, skinWeights: skinWeightsArr };
+    for (let round = 1; round <= 3; round++) {
+      if (controller.signal.aborted) throw new Error('cancelled');
+      bar.setProgress(round - 1, 3, t(lang(), 'agsWeightsRound', { round }));
+      await new Promise((r) => setTimeout(r, 0));
+      const res = measureWeightsFix({ ...input, skinJoints: cur.skinJoints, skinWeights: cur.skinWeights }, joints);
+      rounds.push(res);
+      cur = { skinJoints: res.skinJoints, skinWeights: res.skinWeights };
+      bar.setProgress(round, 3, t(lang(), 'agsWeightsRoundDone', { round, p95: res.after.stretchP95 != null ? res.after.stretchP95.toFixed(2) : '?' }));
+      if (!res.improved) break; // no improvement — stop and report
+    }
+    // Persist the fixed skin: generated rigs read it back through
+    // state.rigAISkin (the custom-skin slot collectTestRigInput uses);
+    // imported rigs get their THREE skin attributes rewritten.
+    if (state.generatedRig) state.rigAISkin = { skinJoints: cur.skinJoints, skinWeights: cur.skinWeights };
+    else applyRigToViewer(joints, cur.skinJoints, cur.skinWeights);
+    const first = rounds[0];
+    const last = rounds[rounds.length - 1];
+    const worstBefore = first.worstRegions[0];
+    bar.setLabel(t(lang(), 'agsRemeasureTestRig'));
+    await onTestRig(); // re-measure through the normal path
+    bar.complete();
+    if (last.improved || rounds.length > 1) {
+      toast(t(lang(), 'agsWeightsDone', { before: worstBefore ? worstBefore.p95.toFixed(2) : '?', after: last.worstRegions[0] ? last.worstRegions[0].p95.toFixed(2) : '?', rounds: rounds.length }));
+    } else {
+      toast(t(lang(), 'agsWeightsNoImprove', { rounds: rounds.length, p95: first.after.stretchP95 != null ? first.after.stretchP95.toFixed(2) : '?' }));
+    }
+    agsReport(agsTable([
+      [t(lang(), 'agsReportWorstRegion'), worstBefore ? `${worstBefore.region}${t(lang(), 'agsReportWorstDetail', { p95: worstBefore.p95.toFixed(2), max: worstBefore.max.toFixed(2), n: worstBefore.n })}` : '—'],
+      [t(lang(), 'agsReportWorstAfter'), last.worstRegions[0] ? `${last.worstRegions[0].region} (p95 ${last.worstRegions[0].p95.toFixed(2)}×)` : '—'],
+      [t(lang(), 'agsReportReassigned'), `${last.reassigned}${t(lang(), 'agsCrossChain', { before: last.crossBefore, after: last.crossAfter })}`],
+      [t(lang(), 'agsReportTestRig'), t(lang(), 'agsReportTestRigDetail', { before: first.before.score, after: last.after.score, pb: first.before.poses, pa: last.after.poses })],
+      [t(lang(), 'agsReportRounds'), `${rounds.length}/3`],
+    ]));
+    renderAll();
+  } catch (e) {
+    if (e && e.message === 'cancelled') { bar.cancel(); toast(t(lang(), 'agsCancelled')); }
+    else { bar.fail(String(e && e.message || e)); toast(t(lang(), 'importFailed', { msg: e.message })); }
+    renderAll();
+  }
+}
+
+// ---------- item 8 — Auto Gen — Mặt & ngón tay ----------
+async function onAgsFace() {
+  if (!state.character) { toast(t(lang(), 'agsNoCharacter')); return; }
+  const bar = agsBar();
+  bar.start(1, t(lang(), 'agsFaceBtn'));
+  try {
+    const input = collectTestRigInput();
+    const joints = currentRigJoints() || [];
+    const jointPositions = {};
+    joints.forEach((j) => { jointPositions[j.name] = j.position; });
+    const res = autoGenFaceAndFingers({ positions: input.positions, height: input.height, jointPositions, mapping: input.mapping });
+    // Advanced 133 already ships Jaw/Eye/Brow bones — do not duplicate them.
+    const existing = new Set(joints.map((j) => j.name));
+    const hasFace = ['Jaw', 'Eye_L', 'Eye_R', 'Brow_L', 'Brow_R'].some((n) => existing.has(n));
+    const faceBones = hasFace ? [] : res.face.bones;
+    const newBones = [...faceBones, ...res.fingersL.bones, ...res.fingersR.bones].filter((b) => !existing.has(b.name));
+    let note = '';
+    if (state.generatedRig && newBones.length) {
+      state.generatedRig = { ...state.generatedRig, joints: [...state.generatedRig.joints, ...newBones] };
+      state.character = { ...state.character, bones: state.generatedRig.joints.map((j) => j.name), jointCount: state.generatedRig.joints.length };
+      note = t(lang(), 'agsFaceAttached');
+    } else if (state.generatedRig) {
+      note = t(lang(), 'agsFaceHasEnough');
+    } else {
+      note = t(lang(), 'agsFaceNeedRig');
+    }
+    bar.complete();
+    toast(t(lang(), 'agsFaceDone', { n: newBones.length, face: faceBones.length, fl: res.fingersL.bones.length, fr: res.fingersR.bones.length, note }));
+    agsReport(agsTable([
+      [t(lang(), 'agsFaceRow'), `${res.face.confidence}${t(lang(), 'agsFaceRowDetail', { n: res.face.bones.length })}${hasFace ? t(lang(), 'agsFaceHas') : ''}`],
+      [t(lang(), 'agsHandLeft'), res.fingersL.separable ? t(lang(), 'agsFingersCount', { n: res.fingersL.bones.length }) : agsEsc(res.fingersL.reason)],
+      [t(lang(), 'agsHandRight'), res.fingersR.separable ? t(lang(), 'agsFingersCount', { n: res.fingersR.bones.length }) : agsEsc(res.fingersR.reason)],
+    ]));
+    renderAll();
+  } catch (e) {
+    bar.fail(String(e && e.message || e));
+    toast(t(lang(), 'importFailed', { msg: e.message }));
+    renderAll();
+  }
+}
+
+// ---------- item 7 — Auto Gen — Locomotion (Đi/Chạy theo tham số) ----------
+async function onAgsLocomotion() {
+  if (!state.character) { toast(t(lang(), 'agsNoCharacter')); return; }
+  const kind = $('ags-loco-kind').value || 'walk';
+  const speed = parseFloat($('ags-loco-speed').value) || 1.4;
+  const stride = parseFloat($('ags-loco-stride').value) || 0.6;
+  const height = state.character.height || 1;
+  const bar = agsBar();
+  bar.start(1, t(lang(), 'agsLocomotionBtn'));
+  try {
+    const clip = generateLocomotionClip({ kind, speed, strideLength: stride, height });
+    const slide = measureFootSlide(clip, { speed, strideLength: stride, height, kind });
+    if (state.mocapClips.some((c) => c.id === clip.id)) clip.id = `${clip.id}-${Date.now() % 100000}`;
+    clip.source = 'locomotion';
+    state.mocapClips.push(clip);
+    bar.complete();
+    toast(t(lang(), 'agsLocoDone', { name: clip.name, kind: kind === 'run' ? t(lang(), 'agsLocoRun') : t(lang(), 'agsLocoWalk'), speed, stride, slide: slide.slideMax.toFixed(3) }));
+    agsReport(agsTable([
+      ['Clip', agsEsc(clip.name)],
+      [t(lang(), 'agsLocoSlideMax'), t(lang(), 'agsLocoSlide', { slide: slide.slideMax.toFixed(4), verdict: slide.passed ? t(lang(), 'agsLocoPass') : t(lang(), 'agsLocoFail') })],
+      [t(lang(), 'agsLocoVertical'), `${slide.verticalMax.toFixed(4)} m`],
+      [t(lang(), 'agsLocoClearance'), `${slide.clearanceMin.toFixed(3)} m`],
+    ]));
+    renderAll();
+  } catch (e) {
+    bar.fail(String(e && e.message || e));
+    toast(t(lang(), 'importFailed', { msg: e.message }));
+    renderAll();
+  }
+}
+
 // ---------- Auto Rig (clone-only: one-press full pipeline) ----------
 // One click: neck check (+auto-fix) -> pre-bind checks -> generate rig +
 // Bone Heat skin (ALL vertices) -> BIND MESH (real THREE bones +
@@ -1911,6 +2968,23 @@ function autoRigApi() {
     progress: (s) => {
       const el = $('auto-rig-status');
       if (el) el.textContent = `${s.label}: ${s.detail || ''}`;
+      // Progress-bar retrofit: the same callback drives a bar. Step order
+      // is the pipeline's own rec() order; the skin detail carries real
+      // "done/total verts" for intra-step %.
+      const bar = ensureProgressBar('autorig', $('auto-rig-status'));
+      const order = ['check', 'neck', 'prebind', 'generate', 'bind', 'verify', 'testrig', 'autogen', 'mapping', 'smoke', 'done'];
+      const idx = order.indexOf(s.id);
+      if (idx < 0) return;
+      if (s.status === 'run') {
+        const m = /(\d+)\s*\/\s*(\d+)/.exec(s.detail || '');
+        if (m && +m[2] > 0) bar.setProgress(idx + Math.min(1, +m[1] / +m[2]), order.length, `${s.label}: ${s.detail}`);
+        else bar.setLabel(`${s.label}: ${s.detail || ''}`);
+      } else if (s.status === 'ok' || s.status === 'skip') {
+        bar.setProgress(idx + 1, order.length, s.label);
+        if (s.id === 'done') bar.complete();
+      } else if (s.status === 'fail') {
+        bar.fail(s.detail || s.label);
+      }
     },
     collectTestRigInput,
     applyNeckAutofix: applyNeckAutofixToViewer,
@@ -1925,6 +2999,8 @@ async function onAutoRig() {
   lastAppliedOffsets = null;
   const btn = $('btn-auto-rig');
   btn.disabled = true;
+  // Progress-bar retrofit: start the 11-step bar before the pipeline runs.
+  ensureProgressBar('autorig', $('auto-rig-status')).start(11, t(lang(), 'autoRigBtn'));
   state.autoRigReport = null;
   state.bindReport = null;
   bindUndoSnapshot = null;
@@ -1958,6 +3034,8 @@ async function onBindMesh() {
   bindRunning = true;
   const btn = $('btn-bind-mesh');
   btn.disabled = true;
+  // Progress-bar retrofit: start the bar before the bind runs.
+  ensureProgressBar('bind', $('bind-status')).start(1, t(lang(), 'bindBtn'));
   state.bindReport = null;
   let report = null;
   try {
@@ -1969,6 +3047,19 @@ async function onBindMesh() {
       progress: (s) => {
         const el = $('bind-status');
         if (el) el.textContent = `${s.label}: ${s.detail || ''}`;
+        // Progress-bar retrofit: the skin detail carries real per-chunk
+        // "done/total verts" — the bar fraction is that ratio (total 1).
+        const bar = ensureProgressBar('bind', $('bind-status'));
+        if (s.status === 'run') {
+          const m = /(\d+)\s*\/\s*(\d+)/.exec(s.detail || '');
+          if (m && +m[2] > 0) bar.setProgress(Math.min(1, +m[1] / +m[2]), 1, `${s.label}: ${s.detail}`);
+          else bar.setLabel(`${s.label}: ${s.detail || ''}`);
+        } else if (s.status === 'ok' || s.status === 'skip') {
+          bar.setProgress(1, 1, s.label);
+          bar.complete();
+        } else if (s.status === 'fail') {
+          bar.fail(s.detail || s.label);
+        }
       },
       applyNeckAutofix: applyNeckAutofixToViewer,
       toast,
@@ -2385,9 +3476,437 @@ function syncRigOverlay() {
   if (btn) btn.classList.toggle('on', !!state.rigOverlayOn);
 }
 
-function renderAll() { renderStatus(); renderSteps(); renderPacks(); renderClips(); renderInspector(); renderRetarget(); syncAcceptRigButton(); syncAutogenButtons(); syncNeckAutofixButton(); syncRigOverlay(); syncWeightPaintBones(); syncBindUndoButton(); }
+function renderAll() { renderStatus(); renderSteps(); renderPacks(); renderClips(); renderInspector(); renderRetarget(); syncAcceptRigButton(); syncAutogenButtons(); syncNeckAutofixButton(); syncRigOverlay(); syncWeightPaintBones(); syncBindUndoButton(); syncVideomocapAutogenButton(); }
 
 // ---------- init ----------
+// === RIG EXTRA ===
+// Rig nâng cao (docs/TOOLS-ROUND6-RIG-EXTRA.md). All pure logic lives in
+// js/rig-*.js; this region is only wiring (status bar, downloads, viewer).
+let rigxBaseJoints = null;   // rest-pose joints for pose / foot-roll ops
+let rigxIkModes = {};        // limb -> 'ik' | 'fk'
+let rigxIkDrag = null;       // {limb, chain, plane, active, lastError} while dragging
+let rigxLastDiag = null;     // last health diagnosis
+let rigxSpring = null;       // last spring chain def
+let rigxRootMotionOn = true; // root motion toggle for playback
+let rigxBarTimer = null;
+const rigxBar = {
+  startTime: 0,
+  start(label) {
+    const wrap = $('rigx-progress'); if (!wrap) return;
+    this.startTime = Date.now(); wrap.hidden = false;
+    $('rigx-bar').style.width = '0%';
+    $('rigx-step').textContent = label;
+    $('rigx-pct').textContent = '0%';
+    $('rigx-time').textContent = t(lang(), 'rigxElapsed', { s: 0 });
+    $('rigx-cancel').hidden = true; // Rig Extra ops are short + sync — nothing cancellable yet
+    clearInterval(rigxBarTimer);
+    rigxBarTimer = setInterval(() => {
+      const el = $('rigx-time');
+      if (el) el.textContent = t(lang(), 'rigxElapsed', { s: ((Date.now() - this.startTime) / 1000).toFixed(0) });
+    }, 500);
+  },
+  set(frac, label) {
+    const pct = Math.round(Math.max(0, Math.min(1, frac)) * 100);
+    $('rigx-bar').style.width = pct + '%';
+    $('rigx-pct').textContent = pct + '%';
+    if (label) $('rigx-step').textContent = label;
+  },
+  complete(label) {
+    this.set(1, label);
+    clearInterval(rigxBarTimer);
+    const el = $('rigx-time');
+    if (el) el.textContent = t(lang(), 'rigxElapsed', { s: ((Date.now() - this.startTime) / 1000).toFixed(1) });
+  },
+};
+function rigxStatus(key, vars) { const el = $('rigx-status'); if (el) el.textContent = t(lang(), key, vars); }
+function rigxReport(html) { const el = $('rigx-report'); if (el) el.innerHTML = html; }
+function rigxEsc(s) { return String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c])); }
+function rigxRequireRig() {
+  const joints = currentRigJoints();
+  if (!joints) { toast(t(lang(), 'rigxNeedRig')); return null; }
+  return joints;
+}
+// Apply new joint positions AND refresh the rest-pose base (these ops
+// change the rest pose itself: normalize, mirror, health-fix, rename,
+// quadruped, spring). Pose / foot-roll / IK ops do NOT call this —
+// they work on top of the base.
+function rigxApplyJoints(joints) {
+  applyRigToViewer(joints, null, null);
+  rigxBaseJoints = joints.map((j) => ({ ...j, position: [...j.position] }));
+  renderAll();
+}
+function rigxPoseBase() {
+  const joints = currentRigJoints();
+  if (!joints) return null;
+  const names = joints.map((j) => j.name).join('|');
+  if (!rigxBaseJoints || rigxBaseJoints.map((j) => j.name).join('|') !== names) {
+    rigxBaseJoints = joints.map((j) => ({ ...j, position: [...j.position] }));
+  }
+  return rigxBaseJoints;
+}
+function rigxCharacterBBox() {
+  if (!characterObj) return null;
+  const box = characterWorldBBox(characterObj);
+  if (!box || !box.min || !box.max) return null;
+  return { min: box.min, max: box.max };
+}
+// --- IK / FK ---
+function onRigxIk() {
+  const joints = rigxRequireRig(); if (!joints) return;
+  const limb = $('rigx-ik-limb').value;
+  const style = detectChainStyle(joints);
+  if (!style) { toast(t(lang(), 'rigxNoChain')); return; }
+  const chain = CHAINS[style][limb];
+  const mode = $('rigx-ik-mode').value;
+  if (mode === 'ik') {
+    const sw = fkToIkPose(joints, chain);
+    if (sw.error) { toast(sw.error); return; }
+    rigxIkModes[limb] = 'ik';
+    applyRigToViewer(sw.joints, null, null); renderAll();
+    rigxStatus('rigxIkOn', { limb, err: sw.endError.toFixed(4), deg: sw.maxAngleDeltaDeg.toFixed(2) });
+  } else {
+    const res = ikToFkPose(joints, chain);
+    if (res.error) { toast(res.error); return; }
+    rigxIkModes[limb] = 'fk';
+    rigxStatus('rigxIkOff', { limb, x: res.endPosition[0].toFixed(2), y: res.endPosition[1].toFixed(2), z: res.endPosition[2].toFixed(2) });
+  }
+}
+function onRigxIkDragToggle() {
+  const joints = rigxRequireRig(); if (!joints) return;
+  if (rigxIkDrag) {
+    rigxIkDrag = null; viewer.controls.enabled = true;
+    rigxStatus('rigxIkDragOff'); return;
+  }
+  const limb = $('rigx-ik-limb').value;
+  const style = detectChainStyle(joints);
+  if (!style) { toast(t(lang(), 'rigxNoChain')); return; }
+  rigxIkDrag = { limb, chain: CHAINS[style][limb], active: false, plane: null, lastError: 0 };
+  viewer.controls.enabled = false; // orbit off while dragging a handle
+  rigxStatus('rigxIkDragHint', { limb });
+}
+function rigxIkPointerDown(e) {
+  if (!rigxIkDrag || !viewer) return;
+  const joints = currentRigJoints(); if (!joints) return;
+  const end = joints.find((j) => j.name === rigxIkDrag.chain.end); if (!end) return;
+  const rect = viewer.renderer.domElement.getBoundingClientRect();
+  const v = new THREE.Vector3(end.position[0], end.position[1], end.position[2]).project(viewer.camera);
+  const px = (v.x * 0.5 + 0.5) * rect.width, py = (-v.y * 0.5 + 0.5) * rect.height;
+  if (Math.hypot(px - (e.clientX - rect.left), py - (e.clientY - rect.top)) > 40) return;
+  const normal = new THREE.Vector3(); viewer.camera.getWorldDirection(normal);
+  rigxIkDrag.plane = new THREE.Plane().setFromNormalAndCoplanarPoint(normal.negate(), new THREE.Vector3(end.position[0], end.position[1], end.position[2]));
+  rigxIkDrag.active = true;
+  viewer.renderer.domElement.setPointerCapture(e.pointerId);
+}
+function rigxIkPointerMove(e) {
+  if (!rigxIkDrag || !rigxIkDrag.active || !viewer) return;
+  const rect = viewer.renderer.domElement.getBoundingClientRect();
+  const ndc = new THREE.Vector2(((e.clientX - rect.left) / rect.width) * 2 - 1, -((e.clientY - rect.top) / rect.height) * 2 + 1);
+  const ray = new THREE.Raycaster(); ray.setFromCamera(ndc, viewer.camera);
+  const hit = new THREE.Vector3();
+  if (!ray.ray.intersectPlane(rigxIkDrag.plane, hit)) return;
+  const joints = currentRigJoints(); if (!joints) return;
+  const solved = applyIKToJoints(joints, rigxIkDrag.chain, [hit.x, hit.y, hit.z]);
+  if (solved.error) return;
+  rigxIkDrag.lastError = solved.endError;
+  applyRigToViewer(solved.joints, null, null);
+  syncRigOverlay();
+  rigxStatus('rigxIkDragging', { limb: rigxIkDrag.limb, err: solved.endError.toFixed(4) });
+}
+function rigxIkPointerUp() {
+  if (!rigxIkDrag || !rigxIkDrag.active) return;
+  rigxIkDrag.active = false;
+  renderAll();
+  rigxStatus('rigxIkDragDone', { limb: rigxIkDrag.limb, err: (rigxIkDrag.lastError || 0).toFixed(4) });
+}
+// --- control rig + foot roll ---
+function onRigxControl() {
+  const joints = rigxRequireRig(); if (!joints) return;
+  const cr = buildControlRig(joints);
+  rigxReport(cr.controls.map((c) => `<div>${rigxEsc(c.label)} — ${rigxEsc(c.joint)} (${c.position.map((v) => v.toFixed(2)).join(', ')})</div>`).join(''));
+  rigxStatus('rigxControlDone', { n: cr.controls.length, style: cr.style || '-' });
+}
+function onRigxFootRoll() {
+  const base = rigxPoseBase(); if (!base) { toast(t(lang(), 'rigxNeedRig')); return; }
+  const roll = parseFloat($('rigx-foot-roll').value) / 100;
+  const { heelDeg, ballDeg, toeDeg } = footRollAngles(roll);
+  const angles = {};
+  for (const [foot, ball, toe] of [['Foot_L', 'Ball_L', 'Toe_L'], ['Foot_R', 'Ball_R', 'Toe_R'], ['LeftFoot', 'LeftToeBase', 'LeftToeBase'], ['RightFoot', 'RightToeBase', 'RightToeBase']]) {
+    angles[foot] = [-heelDeg, 0, 0]; angles[ball] = [-ballDeg, 0, 0]; angles[toe] = [-toeDeg, 0, 0];
+  }
+  const res = applyPose(base, angles);
+  applyRigToViewer(res.joints, null, null); renderAll();
+  rigxStatus('rigxFootRollDone', { heel: heelDeg, ball: ballDeg, toe: toeDeg });
+}
+// --- quadruped ---
+function onRigxQuad() {
+  if (!state.character) { toast(t(lang(), 'rigxNeedCharacter')); return; }
+  const bbox = rigxCharacterBBox();
+  if (!bbox) { toast(t(lang(), 'rigxNeedCharacter')); return; }
+  const det = detectQuadruped(bbox, state.character.positions || null);
+  if (!det.isQuadruped) { rigxStatus('rigxQuadNotDetected', { ratio: det.ratio.toFixed(2), reason: det.reason }); return; }
+  const size = [bbox.max[0] - bbox.min[0], bbox.max[1] - bbox.min[1], bbox.max[2] - bbox.min[2]];
+  const height = size[1], length = Math.max(size[0], size[2]), width = Math.min(size[0], size[2]);
+  const rig = generateQuadrupedRig(height, length, width);
+  state.generatedRig = { profile: 'quadruped', label: rig.label, jointCount: rig.jointCount, height, joints: rig.joints };
+  state.rigProfile = 'quadruped';
+  state.rigUsable = true;
+  state.rigStatus = 'RIGGED_NEEDS_MAPPING';
+  state.character = { ...state.character, bones: rig.joints.map((j) => j.name), jointCount: rig.jointCount, skinnedMeshes: 1 };
+  state.mapping = { map: quadrupedRoleMap(), coverage: 21 / 23, mapped: 21, warnings: [{ role: 'toeL', level: 'Medium', text: 'Toe L missing — quadrupeds have paws, no toes.' }, { role: 'toeR', level: 'Medium', text: 'Toe R missing — quadrupeds have paws, no toes.' }], ready: false, summary: '21/23 roles mapped (91%)' };
+  state.mappingComplete = false;
+  rigxBaseJoints = rig.joints.map((j) => ({ ...j, position: [...j.position] }));
+  state.rigOverlayOn = true;
+  renderAll();
+  rigxStatus('rigxQuadDone', { n: rig.jointCount, ratio: det.ratio.toFixed(2) });
+}
+function syncRigExtraButtons() {
+  const btn = $('btn-rigx-quad'); if (!btn) return;
+  if (!state.character) { btn.disabled = true; return; }
+  const bbox = rigxCharacterBBox();
+  if (!bbox) { btn.disabled = true; return; }
+  const det = detectQuadruped(bbox, state.character.positions || null);
+  btn.disabled = !det.isQuadruped;
+  btn.title = det.reason;
+}
+// --- normalize ---
+function onRigxNormalize() {
+  const joints = rigxRequireRig(); if (!joints) return;
+  const target = parseFloat($('rigx-pose-target').value);
+  const res = normalizeToPose(joints, target);
+  if (res.error) { toast(res.error); return; }
+  rigxApplyJoints(res.joints);
+  rigxStatus('rigxNormalizeDone', { target, l0: res.before.armL === null ? '-' : res.before.armL.toFixed(1), l1: res.after.armL === null ? '-' : res.after.armL.toFixed(1), r0: res.before.armR === null ? '-' : res.before.armR.toFixed(1), r1: res.after.armR === null ? '-' : res.after.armR.toFixed(1) });
+}
+function onRigxHeight() {
+  const joints = rigxRequireRig(); if (!joints) return;
+  const res = normalizeHeight(joints, 1.0);
+  if (res.error) { toast(res.error); return; }
+  if (characterObj) characterObj.scale.multiplyScalar(res.scale);
+  if (state.character && state.character.positions) {
+    state.character.positions = state.character.positions.map((p) => [p[0] * res.scale, p[1] * res.scale, p[2] * res.scale]);
+    state.character = { ...state.character, height: 1.0 };
+  }
+  rigxApplyJoints(res.joints);
+  rigxStatus('rigxHeightDone', { s: res.scale.toFixed(3), before: res.before.toFixed(3), after: res.after.toFixed(3) });
+}
+// --- skin source (bound real skin > sampled nearest-bone) ---
+function rigxGetSkin() {
+  const joints = currentRigJoints();
+  if (!joints) return null;
+  if (state.autoRigBound && characterObj) {
+    let mesh = null;
+    characterObj.traverse((o) => { if (!mesh && o.isSkinnedMesh) mesh = o; });
+    if (mesh && mesh.geometry.attributes.skinIndex && mesh.geometry.attributes.skinWeight) {
+      const pos = mesh.geometry.attributes.position;
+      const si = mesh.geometry.attributes.skinIndex, sw = mesh.geometry.attributes.skinWeight;
+      const boneNames = mesh.skeleton.bones.map((b) => b.name);
+      const positions = [], weights = [];
+      for (let i = 0; i < pos.count; i++) {
+        positions.push([pos.getX(i), pos.getY(i), pos.getZ(i)]);
+        const ws = [];
+        for (let k = 0; k < 4; k++) { const w = sw.getComponent(i, k); if (w > 0.001) ws.push({ bone: si.getComponent(i, k), w }); }
+        weights.push(ws);
+      }
+      return { positions, weights, boneNames, source: 'bound' };
+    }
+  }
+  const posByName = {}; joints.forEach((j) => { posByName[j.name] = j.position; });
+  const segments = [], segNames = [];
+  for (const j of joints) {
+    if (j.parent && posByName[j.parent]) { segments.push({ a: posByName[j.parent], b: j.position }); segNames.push(j.name); }
+  }
+  const sampled = (state.character && state.character.positions) ? state.character.positions.slice(0, 4000) : [];
+  if (!sampled.length) return { positions: [], weights: [], boneNames: segNames, source: 'none' };
+  const skin = skinWeights(sampled, segments);
+  return { positions: sampled, weights: skin.weights, boneNames: segNames, source: 'nearest-bone-sampled' };
+}
+// --- Blender export ---
+function onRigxBlender() {
+  const joints = rigxRequireRig(); if (!joints) return;
+  rigxBar.start(t(lang(), 'rigxBlenderStep1'));
+  const skin = rigxGetSkin();
+  const script = buildBlenderScript(joints, { armatureName: 'Rig', meshObjectName: '', weightsFile: 'rig_weights.json' });
+  rigxBar.set(0.5, t(lang(), 'rigxBlenderStep2'));
+  downloadBlob(new Blob([script], { type: 'text/x-python' }), 'rig_blender.py');
+  if (skin && skin.weights.length) downloadJson(buildWeightsJson(skin.weights, skin.boneNames), 'rig_weights.json');
+  rigxBar.complete(t(lang(), 'rigxBlenderDone', { n: joints.length, w: skin ? skin.weights.length : 0 }));
+  rigxStatus('rigxBlenderDone', { n: joints.length, w: skin ? skin.weights.length : 0, source: skin ? skin.source : '-' });
+  rigxReport(blenderUsageSteps().map((s) => `<div>${rigxEsc(s)}</div>`).join(''));
+}
+// --- mirror ---
+function onRigxMirrorJoints() {
+  const joints = rigxRequireRig(); if (!joints) return;
+  const plane = findMidPlane(joints);
+  if (!plane.ok) { rigxStatus('rigxMirrorNoPlane', { reason: plane.reason }); return; }
+  const res = mirrorJoints(joints, plane.x0);
+  rigxApplyJoints(res.joints);
+  rigxStatus('rigxMirrorJointsDone', { n: res.pairs.length, before: res.maxDeltaBefore.toFixed(4), after: res.maxDeltaAfter.toFixed(6) });
+}
+function onRigxMirrorWeights() {
+  const joints = rigxRequireRig(); if (!joints) return;
+  const skin = rigxGetSkin();
+  if (!skin || !skin.weights.length) { rigxStatus('rigxMirrorNoSkin'); return; }
+  const plane = findMidPlane(joints);
+  if (!plane.ok) { rigxStatus('rigxMirrorNoPlane', { reason: plane.reason }); return; }
+  rigxBar.start(t(lang(), 'rigxMirrorStep1'));
+  const res = mirrorWeights(skin.weights, skin.positions, skin.boneNames, plane.x0);
+  rigxBar.set(0.7, t(lang(), 'rigxMirrorStep2'));
+  // Write back only for a real bound skin; the sampled skin is advisory.
+  if (skin.source === 'bound' && characterObj) {
+    characterObj.traverse((o) => {
+      if (!o.isSkinnedMesh || !o.geometry.attributes.skinIndex) return;
+      const si = o.geometry.attributes.skinIndex, sw = o.geometry.attributes.skinWeight;
+      for (let i = 0; i < si.count && i < res.weights.length; i++) {
+        const ws = res.weights[i];
+        const idx = [0, 0, 0, 0], wts = [0, 0, 0, 0];
+        ws.slice(0, 4).forEach((e, k) => { idx[k] = e.bone; wts[k] = e.w; });
+        si.setXYZW(i, idx[0], idx[1], idx[2], idx[3]);
+        sw.setXYZW(i, wts[0], wts[1], wts[2], wts[3]);
+      }
+      si.needsUpdate = true; sw.needsUpdate = true;
+    });
+  }
+  rigxBar.complete(t(lang(), 'rigxMirrorWeightsDone', { n: res.mirrored }));
+  rigxStatus('rigxMirrorWeightsDone', {
+    before: res.asymmetryBefore === null ? '-' : res.asymmetryBefore.toFixed(4),
+    after: res.asymmetryAfter === null ? '-' : res.asymmetryAfter.toFixed(4),
+    n: res.mirrored, note: res.note,
+  });
+}
+// --- poses ---
+const RIGX_SNAP_KEY = 'demo3d.rig-pose-snapshots-v1';
+function rigxSnapshots() { try { return JSON.parse(localStorage.getItem(RIGX_SNAP_KEY) || '{}'); } catch { return {}; } }
+function refreshRigxPoseSelect() {
+  const sel = $('rigx-pose-select'); if (!sel) return;
+  const items = listPoses(localStorage);
+  const snaps = rigxSnapshots();
+  sel.innerHTML = items.map((p) => `<option value="${rigxEsc(p.id)}">${rigxEsc(p.label)}</option>`).join('')
+    + Object.keys(snaps).map((n) => `<option value="snap:${rigxEsc(n)}">${rigxEsc(n)} (snapshot)</option>`).join('');
+}
+// Rebuild the spring-anchor select from the CURRENT joint names: after a
+// rename (e.g. to Rigify) the old names ('Head', 'Chest') no longer exist,
+// so the static HTML options would point at nothing and adding a spring
+// failed with "anchor not found". Keeps the current anchor when its name
+// still exists (matched case-insensitively, so 'Head' follows to 'head').
+function refreshRigxSpringAnchor() {
+  const sel = $('rigx-spring-anchor'); if (!sel) return;
+  const prev = (sel.value || '').toLowerCase();
+  const joints = currentRigJoints();
+  if (!joints || !joints.length) {
+    sel.innerHTML = '<option value="Head">' + rigxEsc(t(lang(), 'rigxSpringHead')) + '</option><option value="Chest">' + rigxEsc(t(lang(), 'rigxSpringChest')) + '</option>';
+    return;
+  }
+  const names = joints.map((j) => j.name);
+  const isAnchor = (n) => /head|neck|chest|spine|hair|pony|cloak|hood/i.test(n);
+  const candidates = names.filter(isAnchor);
+  const list = candidates.length ? candidates : names;
+  sel.innerHTML = list.map((n) => `<option value="${rigxEsc(n)}">${rigxEsc(n)}</option>`).join('');
+  const keep = list.find((n) => n.toLowerCase() === prev);
+  sel.value = keep || list[0];
+}
+function onRigxPoseApply() {
+  const base = rigxPoseBase(); if (!base) { toast(t(lang(), 'rigxNeedRig')); return; }
+  const id = $('rigx-pose-select').value;
+  if (id.startsWith('snap:')) {
+    const snap = rigxSnapshots()[id.slice(5)];
+    if (!snap) { toast(t(lang(), 'rigxPoseMissing')); return; }
+    const res = applySnapshot(base, snap);
+    applyRigToViewer(res.joints, null, null); renderAll();
+    rigxStatus('rigxPoseApplied', { name: id.slice(5), n: res.applied });
+    return;
+  }
+  const angles = getPoseAngles(localStorage, id);
+  if (!angles) { toast(t(lang(), 'rigxPoseMissing')); return; }
+  const res = applyPose(base, angles);
+  applyRigToViewer(res.joints, null, null); renderAll();
+  rigxStatus('rigxPoseApplied', { name: id, n: res.applied.length });
+}
+function onRigxPoseSave() {
+  const joints = rigxRequireRig(); if (!joints) return;
+  const name = $('rigx-pose-name').value.trim();
+  if (!name) { toast(t(lang(), 'rigxPoseNameNeeded')); return; }
+  const snaps = rigxSnapshots();
+  snaps[name] = snapshotPose(joints);
+  localStorage.setItem(RIGX_SNAP_KEY, JSON.stringify(snaps));
+  refreshRigxPoseSelect();
+  rigxStatus('rigxPoseSaved', { name });
+}
+// --- presets ---
+function onRigxRename() {
+  const joints = rigxRequireRig(); if (!joints) return;
+  const presetId = $('rigx-preset-select').value;
+  const roleMap = (state.mapping && state.mapping.map) || autoMap(joints.map((j) => j.name)).map;
+  const res = renameJointsToStandard(joints, roleMap, presetId);
+  if (res.error) { toast(res.error); return; }
+  rigxApplyJoints(res.joints);
+  state.mapping = autoMap(res.joints.map((j) => j.name));
+  state.mappingComplete = state.mapping.ready;
+  renderAll();
+  refreshRigxSpringAnchor(); // renamed joints: the spring anchor list must follow
+  rigxReport(res.table.map((row) => `<div>${rigxEsc(row.old)} → ${rigxEsc(row.new)}${row.mapped ? '' : ' (' + t(lang(), 'rigxKept') + ')'}</div>`).join(''));
+  rigxStatus('rigxRenameDone', { n: res.mappedCount, total: res.table.length, un: res.unmapped.length, col: res.collisions.length });
+}
+// --- health ---
+function onRigxHealth() {
+  const joints = rigxRequireRig(); if (!joints) return;
+  const height = state.character ? state.character.height : 1.0;
+  const diag = diagnoseRig(joints, height);
+  rigxLastDiag = diag;
+  rigxReport(diag.issues.length
+    ? diag.issues.map((i) => `<div>[${i.severity}] ${rigxEsc(i.bone)} — ${rigxEsc(i.detail)}${i.fixable ? ' (' + t(lang(), 'rigxFixable') + ')' : ''}</div>`).join('')
+    : t(lang(), 'rigxHealthNone'));
+  rigxStatus('rigxHealthDone', { score: diag.score, h: diag.counts.High, m: diag.counts.Medium, l: diag.counts.Low });
+}
+function onRigxHealthFix() {
+  const joints = rigxRequireRig(); if (!joints) return;
+  if (!rigxLastDiag) onRigxHealth();
+  const res = autoFixRig(joints, rigxLastDiag.issues);
+  rigxApplyJoints(res.joints);
+  const re = diagnoseRig(res.joints, state.character ? state.character.height : 1.0);
+  rigxLastDiag = re;
+  rigxStatus('rigxHealthFixed', { n: res.fixed.length, score: re.score });
+  rigxReport(res.fixed.map((f) => `<div>${rigxEsc(f.id)}: ${rigxEsc(f.bone)} — ${rigxEsc(f.before)} → ${rigxEsc(f.after)}</div>`).join(''));
+}
+// --- spring ---
+function onRigxSpring() {
+  const joints = rigxRequireRig(); if (!joints) return;
+  const anchor = $('rigx-spring-anchor').value;
+  const res = addSpringChain(joints, anchor, { count: 3, linkLength: 0.08 });
+  if (res.error) { toast(res.error); return; }
+  rigxSpring = res.spring;
+  rigxApplyJoints(res.joints);
+  rigxStatus('rigxSpringDone', { n: res.spring.joints.length, anchor });
+}
+function onRigxSpringPreview() {
+  if (!rigxSpring) { onRigxSpring(); if (!rigxSpring) return; }
+  const est = estimateSwing(rigxSpring, 0.1, 2, 2, 24);
+  rigxStatus('rigxSpringPreview', { swing: (est.maxSwing * 100).toFixed(1), deg: est.maxSwingDeg.toFixed(1) });
+}
+// --- root motion ---
+function rigxCurrentProcClip() {
+  const clipId = state.previewClipId || [...state.selectedClipIds][0];
+  if (!clipId) return null;
+  const r = resolveClip(state.selectedPackId, clipId);
+  return r ? r.procClip : null;
+}
+function onRigxRootMotion() {
+  const proc = rigxCurrentProcClip();
+  if (!proc) { toast(t(lang(), 'rigxRootMotionNone')); return; }
+  const rm = extractRootMotion(proc);
+  if (!rm.measured) { rigxStatus('rigxRootMotionNone'); rigxReport(`<div>${rigxEsc(rm.reason || '')}</div>`); return; }
+  rigxStatus('rigxRootMotionDone', { dist: rm.totalDistance.toFixed(2), net: rm.netDisplacement.toFixed(2), dir: rm.directionDeg.toFixed(0), speed: rm.avgSpeed.toFixed(2), dur: rm.duration.toFixed(2) });
+}
+function onRigxRootMotionToggle() {
+  rigxRootMotionOn = $('rigx-rootmotion-on').checked;
+  const clipId = state.previewClipId;
+  if (!clipId || !characterObj || !state.mapping) return;
+  const r = resolveClip(state.selectedPackId, clipId);
+  if (!r) return;
+  const playable = rigxRootMotionOn ? r.procClip : bakeRootMotionOff(r.procClip).clip;
+  viewer.play(playable, boneMapForPlayback(), { loop: $('opt-loop').checked, speed: parseFloat($('speed-select').value) });
+  rigxStatus(rigxRootMotionOn ? 'rigxRootMotionOn' : 'rigxRootMotionOff');
+}
+
 function init() {
   viewer = new Viewer($('viewport'));
   window.__demo3dViewer = viewer; // debug/test hook (browser tests read the overlay state)
@@ -2405,6 +3924,8 @@ function init() {
     e.target.value = '';
   });
   $('btn-mocap-video-cancel').onclick = onMocapVideoCancel;
+  $('btn-videomocap-autogen').onclick = onVideomocapAutogen;
+  $('btn-videomocap-extract-now').onclick = extractPendingVideos;
   $('mocap-file-input').addEventListener('change', (e) => {
     const fs = e.target.files;
     if (fs && fs.length) onMocapImport(fs);
@@ -2474,6 +3995,70 @@ function init() {
   // AccuRIG 5-step wizard (own panel inside the Rig tab).
   accurigWizard = createAccuRigWizard(accurigApi(), $('accurig-panel'));
   $('btn-accurig').onclick = () => accurigWizard.open();
+  // Progress-bar retrofit (AccuRIG): the wizard renders .accurig-dot spans
+  // with a `current` class; observe them and drive a step N/5 bar. Display
+  // only — accurig-wizard.js is untouched.
+  (() => {
+    const panel = $('accurig-panel');
+    if (!panel) return;
+    const bar = ensureProgressBar('accurig', $('btn-accurig'));
+    let started = false;
+    let lastDone = 0, lastTotal = 0;
+    const update = () => {
+      if (panel.hidden) {
+        started = false;
+        if (lastTotal > 0 && lastDone >= lastTotal) bar.complete();
+        return;
+      }
+      const dots = panel.querySelectorAll('.accurig-dot');
+      if (!dots.length) return;
+      let cur = 0;
+      dots.forEach((d, i) => { if (d.classList && d.classList.contains('current')) cur = i; });
+      if (!started) { bar.start(dots.length, 'AccuRIG'); started = true; }
+      lastDone = cur + 1; lastTotal = dots.length;
+      bar.setProgress(lastDone, lastTotal, t(lang(), 'agsAccurigStep', { done: lastDone, total: lastTotal }));
+    };
+    new MutationObserver(update).observe(panel, { childList: true, subtree: true, attributes: true, attributeFilter: ['class', 'hidden'] });
+  })();
+  // === AUTO-GEN SUITE === (one-click automations)
+  $('btn-ags-master').onclick = onAgsMaster;
+  $('btn-ags-retry').onclick = onAgsRetry;
+  $('btn-ags-profile').onclick = onAgsProfile;
+  $('btn-ags-mapping').onclick = onAgsMapping;
+  $('btn-ags-weights').onclick = onAgsWeights;
+  $('btn-ags-face').onclick = onAgsFace;
+  $('btn-ags-locomotion').onclick = onAgsLocomotion;
+  // === RIG EXTRA ===
+  $('btn-rigx-ik').onclick = onRigxIk;
+  $('btn-rigx-ik-drag').onclick = onRigxIkDragToggle;
+  $('btn-rigx-control').onclick = onRigxControl;
+  $('rigx-foot-roll').oninput = onRigxFootRoll;
+  $('btn-rigx-quad').onclick = onRigxQuad;
+  $('btn-rigx-normalize').onclick = onRigxNormalize;
+  $('btn-rigx-height').onclick = onRigxHeight;
+  $('btn-rigx-blender').onclick = onRigxBlender;
+  $('btn-rigx-mirror-joints').onclick = onRigxMirrorJoints;
+  $('btn-rigx-mirror-weights').onclick = onRigxMirrorWeights;
+  $('btn-rigx-pose-apply').onclick = onRigxPoseApply;
+  $('btn-rigx-pose-save').onclick = onRigxPoseSave;
+  $('btn-rigx-rename').onclick = onRigxRename;
+  $('btn-rigx-health').onclick = onRigxHealth;
+  $('btn-rigx-health-fix').onclick = onRigxHealthFix;
+  $('btn-rigx-spring').onclick = onRigxSpring;
+  $('btn-rigx-spring-preview').onclick = onRigxSpringPreview;
+  $('btn-rigx-rootmotion').onclick = onRigxRootMotion;
+  $('rigx-rootmotion-on').onchange = onRigxRootMotionToggle;
+  $('rigx-cancel').onclick = () => { rigxBar.complete(t(lang(), 'rigxCancelled')); };
+  refreshRigxPoseSelect();
+  refreshRigxSpringAnchor();
+  syncRigExtraButtons();
+  document.querySelector('[data-tab="rig"]')?.addEventListener('click', () => { syncRigExtraButtons(); refreshRigxPoseSelect(); refreshRigxSpringAnchor(); });
+  if (viewer) {
+    viewer.renderer.domElement.addEventListener('pointerdown', rigxIkPointerDown);
+    viewer.renderer.domElement.addEventListener('pointermove', rigxIkPointerMove);
+    viewer.renderer.domElement.addEventListener('pointerup', rigxIkPointerUp);
+  }
+  window.__rigExtra = { state, currentRigJoints, applyRigToViewer, syncRigExtraButtons, refreshRigxPoseSelect, quadDetect: (bbox, pos) => detectQuadruped(bbox, pos), getSpring: () => rigxSpring, getIkDrag: () => rigxIkDrag, getLastDiag: () => rigxLastDiag, getIkModes: () => rigxIkModes };
   // Cleanup filters (Rokoko-style): clip select is filled once from PACKS.
   const cleanupSel = $('cleanup-clip-select');
   if (cleanupSel) {

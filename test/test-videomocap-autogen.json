@@ -1,0 +1,267 @@
+{
+  "passed": 52,
+  "failed": 0,
+  "results": [
+    {
+      "name": "auto-settings long video (30s) -> fps 5",
+      "pass": true,
+      "detail": "{\"fps\":5,\"model\":\"auto\",\"reason\":\"long\"}"
+    },
+    {
+      "name": "auto-settings medium video (15s) -> fps 10",
+      "pass": true,
+      "detail": "{\"fps\":10,\"model\":\"auto\",\"reason\":\"medium\"}"
+    },
+    {
+      "name": "auto-settings short video (5s) -> fps 15",
+      "pass": true,
+      "detail": "{\"fps\":15,\"model\":\"auto\",\"reason\":\"short\"}"
+    },
+    {
+      "name": "auto-settings unknown duration -> fps 10",
+      "pass": true,
+      "detail": "{\"fps\":10,\"model\":\"auto\",\"reason\":\"unknown-duration\"}"
+    },
+    {
+      "name": "auto-settings reason present",
+      "pass": true,
+      "detail": "long/short"
+    },
+    {
+      "name": "motion energy length = frames-1",
+      "pass": true,
+      "detail": "100"
+    },
+    {
+      "name": "motion energy ~0 while standing still",
+      "pass": true,
+      "detail": "head=0.000 tail=0.000"
+    },
+    {
+      "name": "motion energy high while moving",
+      "pass": true,
+      "detail": "max=5.88"
+    },
+    {
+      "name": "auto-trim finds ~1s still head",
+      "pass": true,
+      "detail": "cutStart=1.00"
+    },
+    {
+      "name": "auto-trim finds ~1s still tail",
+      "pass": true,
+      "detail": "cutEnd=1.00"
+    },
+    {
+      "name": "auto-trim cuts both ends",
+      "pass": true,
+      "detail": "cut=1.00/1.00 newDur=8.00"
+    },
+    {
+      "name": "auto-trim keeps >= 1s of clip",
+      "pass": true,
+      "detail": "8"
+    },
+    {
+      "name": "auto-trim keeps an all-still clip whole",
+      "pass": true,
+      "detail": "trimmed=false"
+    },
+    {
+      "name": "seam error before crossfade = 30 deg",
+      "pass": true,
+      "detail": "before=30.00"
+    },
+    {
+      "name": "seam error after crossfade < before",
+      "pass": true,
+      "detail": "before=30.00 after=0.00"
+    },
+    {
+      "name": "seam error after crossfade ~0",
+      "pass": true,
+      "detail": "after=0.0000"
+    },
+    {
+      "name": "crossfade keeps clip duration",
+      "pass": true,
+      "detail": "10"
+    },
+    {
+      "name": "crossfade marks clip as loop",
+      "pass": true,
+      "detail": "true"
+    },
+    {
+      "name": "cleanup defaults use all four filters",
+      "pass": true,
+      "detail": "{\"rootLock\":true,\"footLock\":true,\"kneePop\":true,\"kneePopStrength\":0.5,\"smoothing\":true,\"smoothingStrength\":0.5}"
+    },
+    {
+      "name": "cleanup changes the track",
+      "pass": true,
+      "detail": "changed=47"
+    },
+    {
+      "name": "cleanup reports per-filter results",
+      "pass": true,
+      "detail": "[\"rootLock\",\"footLock\",\"kneePop\",\"smoothing\"]"
+    },
+    {
+      "name": "orchestrator runs steps in order",
+      "pass": true,
+      "detail": "[\"check\",\"extract\",\"clean\",\"rig\",\"cleanup\",\"trim-loop\",\"deform\",\"similarity\",\"save\"]"
+    },
+    {
+      "name": "orchestrator clip has tracks + frames",
+      "pass": true,
+      "detail": "tracks=22 frames=40"
+    },
+    {
+      "name": "receipt has video name + auto settings",
+      "pass": true,
+      "detail": "{\"fps\":15,\"model\":\"auto\",\"reason\":\"short\"}"
+    },
+    {
+      "name": "receipt records extraction (frames/confidence)",
+      "pass": true,
+      "detail": "frames=40 conf=0.909"
+    },
+    {
+      "name": "receipt records rig creation",
+      "pass": true,
+      "detail": "{\"created\":true,\"neckFixed\":false,\"profile\":\"standard64\",\"joints\":64}"
+    },
+    {
+      "name": "receipt records cleanup filters",
+      "pass": true,
+      "detail": "[\"rootLock\",\"footLock\",\"kneePop\",\"smoothing\"]"
+    },
+    {
+      "name": "receipt records trim + loop seam",
+      "pass": true,
+      "detail": "{\"cutStartSec\":0,\"cutEndSec\":0,\"trimmed\":false} seam=0"
+    },
+    {
+      "name": "receipt records deformation",
+      "pass": true,
+      "detail": "{\"p95\":1.2,\"max\":4.1,\"passed\":true,\"beforeFix\":true}"
+    },
+    {
+      "name": "receipt records low similarity honestly (no rounding up)",
+      "pass": true,
+      "detail": "{\"score\":12,\"status\":\"FAIL\",\"meanErr\":0.22,\"p95\":0.45,\"reason\":null}"
+    },
+    {
+      "name": "receipt has final clip numbers",
+      "pass": true,
+      "detail": "{\"frames\":40,\"duration\":3.9,\"fps\":15,\"tracks\":22}"
+    },
+    {
+      "name": "cancel mid-run throws CANCELLED",
+      "pass": true,
+      "detail": "code=CANCELLED"
+    },
+    {
+      "name": "reused landmarks skip extraction",
+      "pass": true,
+      "detail": "reused=40"
+    },
+    {
+      "name": "reused source reports video name",
+      "pass": true,
+      "detail": "staff_reused.mp4"
+    },
+    {
+      "name": "deformation FAIL runs Auto Gen fix + re-measures",
+      "pass": true,
+      "detail": "fixRounds=1 measureCalls=2"
+    },
+    {
+      "name": "deformation after fix recorded",
+      "pass": true,
+      "detail": "{\"p95\":1.5,\"max\":6,\"passed\":true,\"beforeFix\":false}"
+    },
+    {
+      "name": "progress steps: 9 steps in pipeline order",
+      "pass": true,
+      "detail": "check,extract,clean,rig,cleanup,trim-loop,deform,similarity,save"
+    },
+    {
+      "name": "progress steps: ranges contiguous 0 -> 1",
+      "pass": true,
+      "detail": "[[0,0.02],[0.02,0.5],[0.5,0.58],[0.58,0.64],[0.64,0.72],[0.72,0.8],[0.8,0.88],[0.88,0.95],[0.95,1]]"
+    },
+    {
+      "name": "formatElapsed 0s / 65s / 125s",
+      "pass": true,
+      "detail": "0s 1m05s 2m05s"
+    },
+    {
+      "name": "progress bar: overall % never goes backwards",
+      "pass": true,
+      "detail": "first=0 last=1"
+    },
+    {
+      "name": "progress bar: starts at 0% and ends at 100%",
+      "pass": true,
+      "detail": "first=0 last=1"
+    },
+    {
+      "name": "progress bar: stepIndex runs 1..9 in order",
+      "pass": true,
+      "detail": "idx=1,2,3,4,5,6,7,8,9"
+    },
+    {
+      "name": "progress bar: elapsed time never goes backwards",
+      "pass": true,
+      "detail": "last=27ms"
+    },
+    {
+      "name": "progress bar: extract step reports measured frac + ETA",
+      "pass": true,
+      "detail": "{\"stepFrac\":0.5,\"stepEtaSec\":120,\"progress\":0.26}"
+    },
+    {
+      "name": "progress bar: sync steps report start/end with no fake ETA",
+      "pass": true,
+      "detail": "begin=0.5 end=0.58"
+    },
+    {
+      "name": "cancel after extraction keeps frames for a draft",
+      "pass": true,
+      "detail": "code=CANCELLED frames=40"
+    },
+    {
+      "name": "cancel during extraction keeps partial frames",
+      "pass": true,
+      "detail": "frames=12"
+    },
+    {
+      "name": "real staff landmarks file has 240 frames",
+      "pass": true,
+      "detail": "frames=240"
+    },
+    {
+      "name": "real staff landmarks expand to 33-joint frames",
+      "pass": true,
+      "detail": "worldLen=33"
+    },
+    {
+      "name": "real staff clip builds via landmarksToClip",
+      "pass": true,
+      "detail": "tracks=22 frames=240"
+    },
+    {
+      "name": "real staff trim cuts within tolerance",
+      "pass": true,
+      "detail": "cut=0.00/0.00"
+    },
+    {
+      "name": "real staff loop seam after < before",
+      "pass": true,
+      "detail": "before=119.98 after=0.00"
+    }
+  ],
+  "at": "2026-11-29T18:03:23.059Z"
+}

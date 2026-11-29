@@ -199,7 +199,7 @@ const appSrc = fs.readFileSync(path.join(DIR, '..', 'js', 'app.js'), 'utf8');
 const start = appSrc.indexOf('function onTestRig()');
 const end = appSrc.indexOf('\n}\n', start);
 const body = appSrc.slice(start, end);
-check('app.js onTestRig: calls measureTestRig', body.includes('measureTestRig('));
+check('app.js onTestRig: calls measureTestRig', body.includes('measureTestRig(') || body.includes('measureTestRigAsync(')); // async retrofit: same shared module, async == sync
 check('app.js onTestRig: no jointsInsideFrac constant', !body.includes('jointsInsideFrac'), `occurrences: ${(body.match(/jointsInsideFrac/g) || []).length}`);
 check('app.js onTestRig: no symmetryDiff constant', !body.includes('symmetryDiff'), `occurrences: ${(body.match(/symmetryDiff/g) || []).length}`);
 check('app.js onTestRig: no hardcoded 0.95', !body.includes('0.95'));

@@ -1,0 +1,46 @@
+{
+  "pass": 80,
+  "fail": 0,
+  "failed": [],
+  "measured": {
+    "profileTable": [
+      {
+        "profileId": "basic35",
+        "score": 84,
+        "poses": 13,
+        "posesTotal": 14,
+        "joints": 35
+      },
+      {
+        "profileId": "standard64",
+        "score": 83,
+        "poses": 13,
+        "posesTotal": 14,
+        "joints": 64
+      },
+      {
+        "profileId": "advanced133",
+        "score": 90,
+        "poses": 13,
+        "posesTotal": 14,
+        "joints": 133
+      }
+    ],
+    "bestProfile": "advanced133",
+    "soidown": {
+      "isQuadruped": true,
+      "ratio": 1.2307692307692308,
+      "reason": "body length 1.23x height, 4/4 leg quadrants",
+      "legQuadrants": 4
+    },
+    "nv2_1_neck": {
+      "usable": false,
+      "neckMax": 0,
+      "headMax": 117
+    },
+    "nv2_1_fix": {
+      "addedVerts": 1024,
+      "minCount": 268
+    }
+  }
+}

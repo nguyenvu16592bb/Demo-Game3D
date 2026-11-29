@@ -60,6 +60,11 @@
           <option value="png">PNG</option>
         </select></label><br>
         <label><span data-i18n="texQuality">Chất lượng</span> <input type="range" id="opt-quality" min="0.5" max="1" step="0.05" value="0.85"> <span id="quality-val">0.85</span></label>
+        <!-- === AUTO-GEN SUITE === (item 6: texture theo ngân sách) -->
+        <label><span data-i18n="agsTexBudgetLabel">Ngân sách (MB)</span> <input id="tex-budget-mb" type="number" min="0.1" max="100" step="0.5" value="8" style="width:100%"></label>
+        <button id="btn-tex-budget" class="primary" disabled data-i18n="agsTexBudgetBtn" style="width:100%;margin-top:4px">Tìm mức texture tối ưu</button>
+        <div id="tex-budget-slot" style="display:none"></div>
+        <div id="tex-budget-report" class="muted" style="margin-top:6px"></div>
       </section>
       <section><h3 style="font-size:12px;color:var(--muted)" data-i18n="texUvBakeTitle">UV VÀ BAKE</h3>
         <label><input type="checkbox" id="opt-genuv" checked> <span data-i18n="texGenUv">Tạo UV còn thiếu (box projection)</span></label><br>

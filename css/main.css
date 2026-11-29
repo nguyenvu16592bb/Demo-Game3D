@@ -191,3 +191,30 @@ body.anim-page .mobile-tabbar { display: none; }
   body.anim-page header.top button { min-height: 36px; padding: 6px 10px; }
   body.anim-page .mobile-tabbar button { min-height: 40px; }
 }
+
+/* === AUTO-GEN SUITE: shared progress bar (js/progress-bar.js) ===
+   Scoped under .autogen-progress only — no existing selector is touched.
+   The bar is a normal block inside its panel (full width of the panel),
+   so it is visible at 390px portrait (inside the active tab) and at
+   1919px desktop without covering any button. */
+.autogen-progress { box-sizing: border-box; width: 100%; min-width: 0; margin: 8px 0; padding: 10px 12px; background: var(--panel2); border: 1px solid var(--border); border-radius: 10px; }
+.autogen-progress .apb-top { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; min-width: 0; }
+.autogen-progress .apb-label { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 14px; color: var(--text); }
+.autogen-progress .apb-pct { flex: 0 0 auto; font-size: 14px; font-weight: 700; color: var(--accent); font-variant-numeric: tabular-nums; }
+.autogen-progress .apb-track { height: 10px; margin-top: 8px; background: var(--bg); border: 1px solid var(--border); border-radius: 999px; overflow: hidden; }
+.autogen-progress .apb-fill { height: 100%; width: 0%; background: linear-gradient(90deg, var(--accent), #22c55e); border-radius: 999px; transition: width 0.2s ease; }
+.autogen-progress .apb-meta { display: flex; flex-wrap: wrap; gap: 4px 12px; align-items: center; margin-top: 6px; font-size: 12px; color: var(--muted); font-variant-numeric: tabular-nums; }
+.autogen-progress .apb-meta .apb-time { flex: 0 0 auto; }
+.autogen-progress .apb-meta .apb-eta { flex: 1 1 auto; min-width: 0; }
+.autogen-progress .apb-cancel { flex: 0 0 auto; min-height: 32px; padding: 4px 12px; font-size: 13px; background: transparent; border-color: var(--bad); color: var(--bad); }
+.autogen-progress.done .apb-fill { background: var(--ok); }
+.autogen-progress.failed .apb-fill { background: var(--bad); }
+.autogen-progress.failed .apb-label { color: var(--bad); }
+.autogen-progress.cancelled .apb-fill { background: var(--warn); }
+.autogen-progress.cancelled .apb-label { color: var(--warn); }
+
+/* === AUTO-GEN SUITE === — report table inside the suite panel only. */
+#autogen-suite-box .ags-table { width: 100%; border-collapse: collapse; font-size: 13px; }
+#autogen-suite-box .ags-table td { padding: 3px 6px; border-bottom: 1px solid var(--border); vertical-align: top; }
+#autogen-suite-box .ags-table td:first-child { color: var(--muted); white-space: nowrap; }
+#autogen-suite-box .ags-table td:last-child { color: var(--text); word-break: break-word; }

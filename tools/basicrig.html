@@ -1,0 +1,201 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Basic Rig — Demo-Game3D</title>
+<link rel="stylesheet" href="../css/main.css">
+<link rel="stylesheet" href="../css/basicrig.css">
+<script type="importmap">
+{ "imports": {
+  "three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js",
+  "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/"
+} }
+</script>
+</head>
+<body>
+<header class="top">
+  <div class="logo">Demo<span>-Game3D</span></div>
+  <h1>Basic Rig</h1>
+  <span id="br-status" class="status">Chưa tải mô hình</span>
+  <button id="btn-br-import" class="primary">Nhập mô hình</button>
+  <input type="file" id="br-file" accept=".glb,.fbx" hidden>
+  <button id="btn-br-autogen" class="primary" disabled>Auto Gen — Chạy hết 6 bước</button>
+</header>
+<main class="br-main">
+  <div class="navlinks">
+    <a href="../index.html">← Tất cả công cụ</a>
+    <a href="animation.html">Hoạt ảnh (7 phase)</a>
+  </div>
+  <div class="note">Rig + animation kiểu Blender, 6 bước, chạy local trong trình duyệt — file không tải lên máy chủ.
+    Xuất GLB được (xương + skin + animation). <b>Xuất FBX trong trình duyệt KHÔNG làm được</b> — FBX chỉ xuất được trong Blender/Unity.</div>
+
+  <div id="br-progress" class="br-progress" hidden>
+    <div class="br-progress-top">
+      <span id="br-prog-label">Sẵn sàng</span>
+      <span id="br-prog-pct">0%</span>
+    </div>
+    <div class="br-progress-bar" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0" aria-label="Tiến độ">
+      <div id="br-prog-fill"></div>
+    </div>
+    <div class="br-progress-meta">
+      <span id="br-prog-elapsed">0.0 s</span>
+      <span id="br-prog-eta"></span>
+      <button id="btn-br-cancel" disabled>Hủy</button>
+    </div>
+  </div>
+
+  <div class="br-layout">
+    <section class="br-view">
+      <div id="br-viewport"></div>
+      <div class="playback">
+        <button id="btn-br-play">▶ Phát</button>
+        <button id="btn-br-stop">■ Dừng</button>
+        <input type="range" id="br-timeline" min="0" max="100" value="0" step="0.1" aria-label="Timeline">
+        <span id="br-time-label" class="muted">0.00 / 0.00 s</span>
+        <select id="br-clip" aria-label="Clip có sẵn"></select>
+        <button id="btn-br-play-clip">Phát clip</button>
+        <button id="btn-br-bvh">Nhập BVH</button>
+        <input type="file" id="br-bvh-file" accept=".bvh" hidden>
+      </div>
+      <div class="muted" id="br-view-hint">Kéo chuột: xoay camera · Lăn: zoom · Kéo chấm khớp: chỉnh vị trí khớp (Bật Mirror thì khớp đối xứng theo) · Kéo chấm IK: tay/chân theo mục tiêu.</div>
+    </section>
+
+    <section class="br-wizard">
+      <section class="panel" id="br-step1">
+        <h2>Bước 1 — Chuẩn bị mô hình</h2>
+        <p class="muted">Bake transform (Ctrl+A), kiểm tra topology ở khớp, kiểm tra tư thế T/A-Pose, sửa cổ nếu thiếu hình học.</p>
+        <div class="row">
+          <button id="btn-br-prepare" class="primary" disabled>Chạy kiểm tra chuẩn bị</button>
+        </div>
+        <div class="result" id="br-step1-result">Chưa chạy. Nhập mô hình trước.</div>
+      </section>
+
+      <section class="panel" id="br-step2">
+        <h2>Bước 2 — Thiết lập xương</h2>
+        <p class="muted">(a) Rigify-style: meta-rig Human → Generate Rig có IK/FK. (b) Thủ công: thêm từng xương + IK tay.</p>
+        <div class="row">
+          <label>Profile
+            <select id="br-profile">
+              <option value="standard64" selected>Standard 64 (khuyên dùng)</option>
+              <option value="basic35">Basic 35</option>
+              <option value="advanced133">Advanced 133</option>
+            </select>
+          </label>
+          <label class="check"><input type="checkbox" id="br-mirror" checked> X-Axis Mirror</label>
+        </div>
+        <div class="row">
+          <button id="btn-br-genrig" class="primary" disabled>Generate Rig</button>
+          <button id="btn-br-controlrig" disabled>Generate Control Rig (IK/FK)</button>
+        </div>
+        <div class="row">
+          <button id="btn-br-addbone" disabled>Thêm xương (Single Bone)</button>
+          <button id="btn-br-extrude" disabled>Extrude xương đang chọn</button>
+          <label>Cha
+            <select id="br-manual-parent"><option value="">(gốc)</option></select>
+          </label>
+          <button id="btn-br-use-manual" disabled>Dùng rig thủ công</button>
+        </div>
+        <div class="row">
+          <label>Chuỗi IK
+            <select id="br-ik-chain">
+              <option value="armL">Tay trái (vai → khuỷu → cổ tay)</option>
+              <option value="armR">Tay phải (vai → khuỷu → cổ tay)</option>
+              <option value="legL">Chân trái (hông → gối → cổ chân)</option>
+              <option value="legR">Chân phải (hông → gối → cổ chân)</option>
+            </select>
+          </label>
+          <button id="btn-br-addik" disabled>Thêm IK cho chuỗi này</button>
+        </div>
+        <div class="result" id="br-step2-result">Chưa tạo rig.</div>
+      </section>
+
+      <section class="panel" id="br-step3">
+        <h2>Bước 3 — Liên kết da (Parenting)</h2>
+        <p class="muted">Chọn mesh trước, rồi armature — Ctrl+P → Armature Deform → With Automatic Weights (Bone Heat).</p>
+        <div class="row">
+          <label>Trọng số
+            <select id="br-weight-mode">
+              <option value="boneheat" selected>Bone Heat (tự động, mượt)</option>
+              <option value="nearest">Nearest-bone (so sánh)</option>
+            </select>
+          </label>
+          <label>Sigma <input type="number" id="br-sigma" value="0.08" min="0.02" max="0.3" step="0.01" style="width:80px"></label>
+          <button id="btn-br-bind" class="primary" disabled>Parent — Armature Deform / With Automatic Weights</button>
+        </div>
+        <div class="result" id="br-step3-result">Chưa Bind. Tạo rig ở Bước 2 trước (hoặc file đã rig sẵn thì giữ xương gốc).</div>
+      </section>
+
+      <section class="panel" id="br-step4">
+        <h2>Bước 4 — Sửa trọng số (Weight Paint)</h2>
+        <p class="muted">Đỏ = ảnh hưởng cao, xanh = không ảnh hưởng. Tô ở nách / bẹn / khuỷu tay / đầu gối / cổ, xong xoay thử khớp.</p>
+        <div class="row">
+          <label>Xương
+            <select id="br-paint-bone"></select>
+          </label>
+          <label>Cọ
+            <select id="br-brush-mode">
+              <option value="add" selected>Add (tăng ảnh hưởng)</option>
+              <option value="subtract">Subtract (giảm ảnh hưởng)</option>
+              <option value="smooth">Smooth (làm mượt)</option>
+            </select>
+          </label>
+        </div>
+        <div class="row">
+          <label>Cỡ cọ <input type="range" id="br-brush-size" min="0.01" max="0.2" step="0.01" value="0.06"> <span id="br-brush-size-label">0.06 m</span></label>
+          <label>Độ mạnh <input type="range" id="br-brush-strength" min="0.05" max="1" step="0.05" value="0.3"> <span id="br-brush-strength-label">0.30</span></label>
+        </div>
+        <div class="row">
+          <button id="btn-br-paint-on" disabled>Bật Weight Paint</button>
+          <button id="btn-br-paint-off" disabled>Tắt Weight Paint</button>
+          <button id="btn-br-paint-reset" disabled>Reset về Bone Heat</button>
+        </div>
+        <div class="result" id="br-step4-result">Chưa Bind — chưa có trọng số để tô.</div>
+      </section>
+
+      <section class="panel" id="br-step5">
+        <h2>Bước 5 — Tạo Animation</h2>
+        <p class="muted">Pose Mode: chọn xương điều khiển, xoay/di chuyển, bấm I để chèn keyframe. Blender nội suy giữa keyframe bắt đầu và kết thúc.</p>
+        <div class="row">
+          <button id="btn-br-pose-mode" disabled>Pose Mode: Tắt</button>
+          <label>Xương
+            <select id="br-pose-bone"></select>
+          </label>
+          <button id="btn-br-keyframe" class="primary" disabled>Chèn keyframe (I)</button>
+        </div>
+        <div class="row">
+          <label>Xoay X <input type="range" id="br-rot-x" min="-180" max="180" value="0"> <span id="br-rot-x-label">0°</span></label>
+          <label>Xoay Y <input type="range" id="br-rot-y" min="-180" max="180" value="0"> <span id="br-rot-y-label">0°</span></label>
+          <label>Xoay Z <input type="range" id="br-rot-z" min="-180" max="180" value="0"> <span id="br-rot-z-label">0°</span></label>
+        </div>
+        <div class="row">
+          <label>Dời X <input type="range" id="br-pos-x" min="-0.3" max="0.3" step="0.01" value="0"> <span id="br-pos-x-label">0.00</span></label>
+          <label>Dời Y <input type="range" id="br-pos-y" min="-0.3" max="0.3" step="0.01" value="0"> <span id="br-pos-y-label">0.00</span></label>
+          <label>Dời Z <input type="range" id="br-pos-z" min="-0.3" max="0.3" step="0.01" value="0"> <span id="br-pos-z-label">0.00</span></label>
+        </div>
+        <div class="result" id="br-step5-result">Chưa có keyframe nào.</div>
+        <div id="br-key-list" class="key-list"></div>
+      </section>
+
+      <section class="panel" id="br-step6">
+        <h2>Bước 6 — Tinh chỉnh và xuất</h2>
+        <p class="muted">Graph Editor: chọn kiểu nội suy cho từng keyframe (linear / smooth / step). Xem trước rồi xuất GLB.</p>
+        <div class="row">
+          <button id="btn-br-smooth-all" disabled>Smooth tất cả keyframe</button>
+          <button id="btn-br-preview" disabled>Xem trước animation</button>
+          <button id="btn-br-export" class="primary" disabled>Xuất GLB</button>
+        </div>
+        <div class="result" id="br-step6-result">Chưa sẵn sàng xuất. FBX không xuất được trong trình duyệt — muốn FBX thì mở file GLB này trong Blender rồi xuất FBX.</div>
+        <div id="br-graph-list" class="key-list"></div>
+      </section>
+
+      <section class="panel" id="br-log-panel">
+        <h2>Nhật ký Auto Gen</h2>
+        <div id="br-log" class="log">Chưa chạy Auto Gen.</div>
+      </section>
+    </section>
+  </div>
+</main>
+<script type="module" src="../js/basicrig.js"></script>
+</body>
+</html>

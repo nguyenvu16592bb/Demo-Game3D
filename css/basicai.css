@@ -1,0 +1,63 @@
+/* basicai.css — Basic AI Studio page (tools/basicAI.html).
+   Own stylesheet for this page only. Layout: desktop = viewport left +
+   5 step panels right; mobile = single column, viewport first.
+   Buttons sit in wrapping flex rows with gaps, so two buttons can never
+   overlap (verified by screenshots at 390px and 1919px). */
+.bai-page { background: #10141b; color: #e8ecf3; font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+.bai-header { display: flex; align-items: center; gap: 16px; padding: 12px 16px; background: #171d28; border-bottom: 1px solid #2a3345; flex-wrap: wrap; }
+.bai-home { color: #8fb8ff; text-decoration: none; white-space: nowrap; }
+.bai-title h1 { font-size: 20px; margin: 0; }
+.bai-sub { margin: 2px 0 0; color: #9aa7bd; font-size: 13px; }
+.bai-status { margin-left: auto; font-size: 13px; color: #c9d4e6; max-width: 420px; }
+
+.bai-main { display: grid; grid-template-columns: minmax(0, 1fr) 460px; gap: 12px; padding: 12px; align-items: start; }
+.bai-stage { position: sticky; top: 12px; }
+.bai-viewport { width: 100%; height: 520px; background: #14181f; border: 1px solid #2a3345; border-radius: 8px; overflow: hidden; }
+.bai-viewport canvas { display: block; }
+.bai-playback { display: flex; align-items: center; gap: 10px; margin-top: 8px; flex-wrap: wrap; }
+
+.bai-progress { margin-top: 10px; background: #171d28; border: 1px solid #2a3345; border-radius: 8px; padding: 10px 12px; }
+.bai-progress-top { display: flex; justify-content: space-between; gap: 8px; font-size: 13px; }
+.bai-progress-bar { height: 10px; background: #0c1017; border-radius: 5px; margin: 8px 0; overflow: hidden; }
+#bai-progress-fill { height: 100%; width: 0%; background: #3aa675; transition: width 0.2s ease; }
+.bai-progress-bottom { display: flex; justify-content: space-between; align-items: center; gap: 8px; font-size: 12px; color: #9aa7bd; }
+
+.bai-log-box { margin-top: 10px; background: #171d28; border: 1px solid #2a3345; border-radius: 8px; padding: 8px 12px; }
+.bai-log-box summary { cursor: pointer; font-size: 13px; color: #c9d4e6; }
+#bai-log { white-space: pre-wrap; word-break: break-word; font-size: 12px; color: #9aa7bd; max-height: 220px; overflow: auto; margin: 8px 0 0; }
+
+.bai-steps { display: flex; flex-direction: column; gap: 12px; min-width: 0; }
+.bai-step { background: #171d28; border: 1px solid #2a3345; border-radius: 8px; padding: 12px; }
+.bai-step h2 { font-size: 16px; margin: 0 0 10px; color: #ffd23f; }
+.bai-subhead { font-size: 13px; font-weight: 600; color: #c9d4e6; margin: 12px 0 6px; }
+.bai-row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin: 6px 0; }
+.bai-row label { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; min-width: 0; }
+.bai-row input[type="number"], .bai-row input[type="text"], .bai-row select { background: #0c1017; color: #e8ecf3; border: 1px solid #2a3345; border-radius: 6px; padding: 6px 8px; font-size: 13px; max-width: 100%; min-width: 0; }
+.bai-row input[type="text"] { min-width: 0; }
+.bai-note { font-size: 12px; color: #9aa7bd; margin: 6px 0; line-height: 1.5; }
+.bai-muted { color: #9aa7bd; font-size: 12px; }
+.bai-result { font-size: 13px; line-height: 1.6; background: #0c1017; border: 1px solid #232a38; border-radius: 6px; padding: 8px 10px; margin-top: 8px; word-break: break-word; }
+.bai-check { cursor: pointer; }
+
+.bai-btn { background: #232c3d; color: #e8ecf3; border: 1px solid #38445a; border-radius: 6px; padding: 8px 12px; font-size: 13px; cursor: pointer; white-space: nowrap; }
+.bai-btn:hover:not(:disabled) { background: #2c384e; }
+.bai-btn:disabled { opacity: 0.45; cursor: not-allowed; }
+.bai-btn-primary { background: #2f6f4f; border-color: #3aa675; }
+.bai-btn-primary:hover:not(:disabled) { background: #3a8663; }
+.bai-btn-danger { background: #6f2f2f; border-color: #a63a3a; }
+
+.bai-clip-list { display: flex; flex-direction: column; gap: 2px; max-height: 260px; overflow: auto; }
+.bai-pack-head { font-size: 13px; margin: 8px 0 2px; color: #c9d4e6; }
+.bai-clip-row { display: flex; align-items: center; gap: 8px; padding: 2px 0; }
+.bai-clip-play { background: none; border: none; color: #8fb8ff; cursor: pointer; font-size: 13px; text-align: left; padding: 2px 0; }
+.bai-clip-play:hover { text-decoration: underline; }
+.bai-retarget-pick { font-size: 12px; color: #9aa7bd; cursor: pointer; display: inline-flex; align-items: center; gap: 4px; margin-left: auto; }
+.bai-chip { background: #232c3d; color: #e8ecf3; border: 1px solid #38445a; border-radius: 12px; padding: 4px 10px; font-size: 12px; cursor: pointer; }
+
+@media (max-width: 900px) {
+  .bai-main { grid-template-columns: minmax(0, 1fr); }
+  .bai-stage { position: static; }
+  .bai-viewport { height: 380px; }
+  .bai-status { margin-left: 0; max-width: none; }
+  .bai-btn { white-space: normal; }
+}

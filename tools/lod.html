@@ -71,6 +71,15 @@
         <p class="muted" data-i18n="lodKeepNote1">% được giữ so với lưới gốc.</p>
         <p class="muted" data-i18n="lodKeepNote2">Nhỏ hơn có thể làm mất chi tiết — hãy so sánh kết quả.</p>
       </details>
+      <!-- === AUTO-GEN SUITE === (item 6: LOD theo ngân sách) -->
+      <h2 style="margin-top:14px" data-i18n="agsLodBudgetTitle">Ngân sách LOD</h2>
+      <label><span data-i18n="agsLodBudgetLabel">Ngân sách (tris)</span>
+        <input id="lod-budget-tris" type="number" min="1000" max="2000000" step="1000" value="25000" style="width:100%"></label>
+      <div class="actions">
+        <button id="btn-lod-budget" class="primary" disabled data-i18n="agsLodBudgetBtn">Tìm mức LOD tối ưu</button>
+      </div>
+      <div id="lod-budget-slot" style="display:none"></div>
+      <div id="lod-budget-report" class="muted" style="margin-top:6px"></div>
     </aside>
   </div>
   <main class="workspace">

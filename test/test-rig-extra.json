@@ -1,0 +1,446 @@
+{
+  "passed": 88,
+  "failed": 0,
+  "results": [
+    {
+      "name": "IK: reachable target, end error < 1mm",
+      "pass": true,
+      "detail": "end error 0.000000 m, reachable=true"
+    },
+    {
+      "name": "IK: mid joint keeps segment lengths",
+      "pass": true,
+      "detail": "L1 0.1360 L2 0.1414"
+    },
+    {
+      "name": "IK: unreachable target clamped, reachable=false",
+      "pass": true,
+      "detail": "end dist 0.2773 vs max 0.2774"
+    },
+    {
+      "name": "IK: applyIKToJoints moves hand to target < 1mm",
+      "pass": true,
+      "detail": "err 0.000000 m"
+    },
+    {
+      "name": "IK: root joint untouched",
+      "pass": true,
+      "detail": ""
+    },
+    {
+      "name": "IK: chain style detected = standard64",
+      "pass": true,
+      "detail": ""
+    },
+    {
+      "name": "IK: chain style detected = basic35",
+      "pass": true,
+      "detail": ""
+    },
+    {
+      "name": "FK->IK: end position kept < 1mm",
+      "pass": true,
+      "detail": "endError 0.000000 m"
+    },
+    {
+      "name": "FK->IK: elbow angle change < 0.5 deg",
+      "pass": true,
+      "detail": "elbowDelta 0.0000 deg"
+    },
+    {
+      "name": "FK->IK: max angle change < 0.5 deg",
+      "pass": true,
+      "detail": "max 0.0000 deg"
+    },
+    {
+      "name": "FK->IK: straight limb end kept < 1mm",
+      "pass": true,
+      "detail": "endError 0.000000 m"
+    },
+    {
+      "name": "Control rig: 7 controls (master, cog, 4 IK, head)",
+      "pass": true,
+      "detail": "master,cog,ik-armL,ik-armR,ik-legL,ik-legR,head"
+    },
+    {
+      "name": "Control rig: style standard64",
+      "pass": true,
+      "detail": ""
+    },
+    {
+      "name": "Foot roll 0 = flat foot",
+      "pass": true,
+      "detail": "{\"heelDeg\":0,\"ballDeg\":0,\"toeDeg\":0}"
+    },
+    {
+      "name": "Foot roll 1 = heel 30 / ball 45 / toe 30",
+      "pass": true,
+      "detail": "{\"heelDeg\":30,\"ballDeg\":45,\"toeDeg\":30}"
+    },
+    {
+      "name": "Foot roll 0.5: heel done, ball mid, toe 0",
+      "pass": true,
+      "detail": "{\"heelDeg\":30,\"ballDeg\":19.285714,\"toeDeg\":0}"
+    },
+    {
+      "name": "Control rig: COG move keeps feet planted",
+      "pass": true,
+      "detail": "foot 0.07,0.06,0 -> 0.07,0.06,0"
+    },
+    {
+      "name": "Control rig: COG move shifts pelvis +0.05 x",
+      "pass": true,
+      "detail": "pelvis x 0.05"
+    },
+    {
+      "name": "Control rig: Master move shifts all joints +0.1 y",
+      "pass": true,
+      "detail": "moved 64"
+    },
+    {
+      "name": "Quadruped: 26 joints",
+      "pass": true,
+      "detail": "26 joints"
+    },
+    {
+      "name": "Quadruped: every parent exists",
+      "pass": true,
+      "detail": ""
+    },
+    {
+      "name": "Quadruped: spine is horizontal (z spread > y spread)",
+      "pass": true,
+      "detail": ""
+    },
+    {
+      "name": "Quadruped: 4 paws near the ground (y < 0.05)",
+      "pass": true,
+      "detail": ""
+    },
+    {
+      "name": "Quadruped: role map covers 21/23 roles (toes null)",
+      "pass": true,
+      "detail": "21/23"
+    },
+    {
+      "name": "Quadruped: soidown GLB detected as quadruped",
+      "pass": true,
+      "detail": "ratio 1.23, body length 1.23x height, 4/4 leg quadrants"
+    },
+    {
+      "name": "Quadruped: nv2 NeckFix NOT a quadruped",
+      "pass": true,
+      "detail": "ratio 0.75"
+    },
+    {
+      "name": "Quadruped: synthetic biped box rejected",
+      "pass": true,
+      "detail": ""
+    },
+    {
+      "name": "Quadruped: synthetic wolf box accepted",
+      "pass": true,
+      "detail": ""
+    },
+    {
+      "name": "Normalize: arms hang down at rest (~17 deg)",
+      "pass": true,
+      "detail": "armL 17.1 deg"
+    },
+    {
+      "name": "Normalize: T-pose arm angle 90 deg +-2",
+      "pass": true,
+      "detail": "L 90.00 R 90.00"
+    },
+    {
+      "name": "Normalize: A-pose arm angle 45 deg +-2",
+      "pass": true,
+      "detail": "L 45.00 R 45.00"
+    },
+    {
+      "name": "Normalize: height scaled to 1.0 m",
+      "pass": true,
+      "detail": "scale 0.9470 before 1.056 after 1.0000"
+    },
+    {
+      "name": "Mirror: mid plane found at x~0",
+      "pass": true,
+      "detail": "x0 0.0000 conf 1.00"
+    },
+    {
+      "name": "Mirror: swapSide round-trips",
+      "pass": true,
+      "detail": ""
+    },
+    {
+      "name": "Mirror: joint asymmetry 0.02 -> ~0 after mirror",
+      "pass": true,
+      "detail": "before 0.0200 after 0.000000"
+    },
+    {
+      "name": "Mirror: weight asymmetry drops after mirror",
+      "pass": true,
+      "detail": "before 0.100 after 0.000"
+    },
+    {
+      "name": "Mirror: weights mirrored on 2 right verts",
+      "pass": true,
+      "detail": "mirrored 2"
+    },
+    {
+      "name": "Poses: T-pose raises the hand (y 0.49 -> >0.75)",
+      "pass": true,
+      "detail": "hand y 0.820"
+    },
+    {
+      "name": "Poses: 16 built-in presets (T/A + 14 Test Rig incl. Rest)",
+      "pass": true,
+      "detail": "16 presets"
+    },
+    {
+      "name": "Poses: unknown joint reported as skipped",
+      "pass": true,
+      "detail": ""
+    },
+    {
+      "name": "Poses: snapshot restores the posed hand",
+      "pass": true,
+      "detail": "applied 64/64"
+    },
+    {
+      "name": "Poses: saved pose listed",
+      "pass": true,
+      "detail": ""
+    },
+    {
+      "name": "Poses: loadAllPoses round-trips",
+      "pass": true,
+      "detail": ""
+    },
+    {
+      "name": "Presets: 5 extra presets listed",
+      "pass": true,
+      "detail": "mixamo22,unityHumanoid,rigify,chibi21,quadruped26"
+    },
+    {
+      "name": "Presets: quadruped has 26 joint names",
+      "pass": true,
+      "detail": ""
+    },
+    {
+      "name": "Presets: Mixamo 22/22 joints map to Mixamo 22",
+      "pass": true,
+      "detail": "mapped 22/22, unmapped: "
+    },
+    {
+      "name": "Presets: Mixamo -> Rigify renames Hips to spine",
+      "pass": true,
+      "detail": ""
+    },
+    {
+      "name": "Presets: Mixamo -> Rigify renames LeftArm to upper_arm.L",
+      "pass": true,
+      "detail": ""
+    },
+    {
+      "name": "Presets: Mixamo -> Chibi 21 reports the Spine1/Spine2 collision",
+      "pass": true,
+      "detail": "collisions: [{\"old\":\"Spine2\",\"wanted\":\"Spine1\"}]"
+    },
+    {
+      "name": "Presets: unknown preset returns an error",
+      "pass": true,
+      "detail": ""
+    },
+    {
+      "name": "Health: stock Standard 64 flags Root->Pelvis zero-length (known)",
+      "pass": true,
+      "detail": "issues: zero-length:Pelvis, duplicate-pos:Pelvis"
+    },
+    {
+      "name": "Health: detects knee off-center",
+      "pass": true,
+      "detail": "knee is 0.055 m off the hip-ankle line (12.5% of leg length)"
+    },
+    {
+      "name": "Health: detects disconnected parent",
+      "pass": true,
+      "detail": ""
+    },
+    {
+      "name": "Health: score < 100 when issues exist",
+      "pass": true,
+      "detail": "score 26"
+    },
+    {
+      "name": "Health: auto-fix removes knee off-center",
+      "pass": true,
+      "detail": "fixed: zero-length:Pelvis, disconnected:Hand_R, duplicate-pos:Pelvis, asymmetry:CalfTwist_L / CalfTwist_R, knee-off-center:Calf_L"
+    },
+    {
+      "name": "Health: auto-fix removes disconnected parent",
+      "pass": true,
+      "detail": ""
+    },
+    {
+      "name": "Health: auto-fix reports every fix",
+      "pass": true,
+      "detail": "5 fixes"
+    },
+    {
+      "name": "Spring: 3 chain joints added to Head",
+      "pass": true,
+      "detail": "Head_Spring01,Head_Spring02,Head_Spring03"
+    },
+    {
+      "name": "Spring: chain joints hang below the head",
+      "pass": true,
+      "detail": ""
+    },
+    {
+      "name": "Spring: unknown anchor returns an error",
+      "pass": true,
+      "detail": ""
+    },
+    {
+      "name": "Spring: moving anchor swings the tip > 1 cm",
+      "pass": true,
+      "detail": "maxSwing 0.1588 m, 39.1 deg"
+    },
+    {
+      "name": "Spring: static anchor barely swings (< 1 cm)",
+      "pass": true,
+      "detail": "maxSwing 0.00000 m"
+    },
+    {
+      "name": "Spring: stiffer chain swings less than loose chain",
+      "pass": true,
+      "detail": "stiff 0.0800 vs loose 0.2066"
+    },
+    {
+      "name": "Root motion: total distance = 0.5 m",
+      "pass": true,
+      "detail": "total 0.5"
+    },
+    {
+      "name": "Root motion: net displacement = 0.5 m, heading +x (90 deg)",
+      "pass": true,
+      "detail": "net 0.5 dir 90"
+    },
+    {
+      "name": "Root motion: avg speed 0.25 m/s",
+      "pass": true,
+      "detail": "avg 0.25"
+    },
+    {
+      "name": "Root motion: bake-off removes 0.5 m and zeroes the tracks",
+      "pass": true,
+      "detail": ""
+    },
+    {
+      "name": "Root motion: original clip untouched by bake-off",
+      "pass": true,
+      "detail": ""
+    },
+    {
+      "name": "Root motion: clip without root tracks reports unmeasured",
+      "pass": true,
+      "detail": "no root translation tracks (hips/root x/z, unit m) — this clip has no root travel"
+    },
+    {
+      "name": "Blender: script has 64 bone entries",
+      "pass": true,
+      "detail": "64 bone lines"
+    },
+    {
+      "name": "Blender: script creates the armature",
+      "pass": true,
+      "detail": ""
+    },
+    {
+      "name": "Blender: script converts Y-up to Z-up",
+      "pass": true,
+      "detail": ""
+    },
+    {
+      "name": "Blender: script loads rig_weights.json",
+      "pass": true,
+      "detail": ""
+    },
+    {
+      "name": "Blender: generated script passes py_compile",
+      "pass": true,
+      "detail": "python3 -m py_compile OK"
+    },
+    {
+      "name": "Blender: weights JSON groups verts per bone",
+      "pass": true,
+      "detail": "{\"UpperArm_L\":[[0,0.9]],\"ForeArm_L\":[[0,0.1],[1,1]]}"
+    },
+    {
+      "name": "Blender: usage steps listed (7 steps)",
+      "pass": true,
+      "detail": ""
+    },
+    {
+      "name": "Blender: quadruped script has 26 bone entries",
+      "pass": true,
+      "detail": ""
+    },
+    {
+      "name": "IK descendants: hand->finger segment preserved",
+      "pass": true,
+      "detail": "0.0328 -> 0.0328 m"
+    },
+    {
+      "name": "IK descendants: forearm->twist segment preserved",
+      "pass": true,
+      "detail": "0.0354 -> 0.0354 m"
+    },
+    {
+      "name": "IK descendants: finger moved with hand delta",
+      "pass": true,
+      "detail": "finger moved 0.3830 m, hand moved 0.3830 m"
+    },
+    {
+      "name": "Normalize out-of-plane: right arm lands on 90 deg +-2",
+      "pass": true,
+      "detail": "before 72.5 -> after 90.0"
+    },
+    {
+      "name": "Normalize out-of-plane: left arm lands on 90 deg +-2",
+      "pass": true,
+      "detail": "before 20.9 -> after 90.0"
+    },
+    {
+      "name": "Normalize: finger segment preserved",
+      "pass": true,
+      "detail": "0.0520 -> 0.0520 m"
+    },
+    {
+      "name": "Health fix: injected asymmetry is diagnosed",
+      "pass": true,
+      "detail": "3 issues, score 71"
+    },
+    {
+      "name": "Health fix: asymmetry issue is gone after fix",
+      "pass": true,
+      "detail": "0 asymmetry issues left, score 100"
+    },
+    {
+      "name": "Health fix: score improves after fix",
+      "pass": true,
+      "detail": "71 -> 100"
+    },
+    {
+      "name": "Health fix: child segment preserved (descendants carried)",
+      "pass": true,
+      "detail": "0.0132 -> 0.0132 m"
+    },
+    {
+      "name": "Health fix: both sides equal after fix",
+      "pass": true,
+      "detail": "L 0.0492 m vs R 0.0492 m"
+    }
+  ]
+}

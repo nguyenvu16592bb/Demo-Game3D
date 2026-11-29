@@ -20,6 +20,8 @@ import { clone as cloneSkinned } from 'three/addons/utils/SkeletonUtils.js';
 import { Viewer } from '../js/viewer.js';
 import { loadCharacterFile } from '../js/import.js';
 import { generateLODs, suggestLevels, formatBytes, estimateGLBSize } from '../js/lod.js';
+import { chooseLODLevelAsync, decimateToKeep } from '../js/autogen-budget.js';
+import { ProgressBar } from '../js/progress-bar.js';
 import { isSkinnedStats } from '../js/skinned.js';
 import { stripSkinToStatic } from '../js/static-export.js';
 import { downloadBlob } from '../js/export.js';
@@ -155,6 +157,7 @@ async function onFile(file) {
     LEVEL_NAMES.forEach((_, i) => { $(`lod-keep-${i + 1}`).disabled = false; });
     $('btn-generate').disabled = false;
     $('btn-suggest').disabled = false;
+    $('btn-lod-budget').disabled = false;
     $('results-empty').hidden = true;
     $('results-table').hidden = true;
     $('results-stale').hidden = true;
@@ -304,6 +307,82 @@ async function exportCurrent() {
   }
 }
 
+// ---------- Auto Gen — LOD theo ngân sách (item 6) ----------
+// Tries the reduction levels on the LARGEST indexed mesh, measures the
+// silhouette against the original at each level, and picks the smallest
+// level that still fits the tri budget AND keeps >= 95% silhouette. The
+// chosen keep is applied to the LOD1 slider and all levels regenerate.
+// Localized display strings for the budget progress bar (js/i18n.js pb* keys).
+function pbTexts() {
+  return {
+    cancelBtn: t(lang, 'pbCancelBtn'),
+    running: (d) => t(lang, 'pbRunning', { dur: d }),
+    done: (d) => t(lang, 'pbDone', { dur: d }),
+    stopped: (d) => t(lang, 'pbStopped', { dur: d }),
+    cancelledLabel: t(lang, 'pbCancelledLabel'),
+    cancelledAfter: (d) => t(lang, 'pbCancelledAfter', { dur: d }),
+    almostDone: t(lang, 'pbAlmostDone'),
+    remaining: (d) => t(lang, 'pbRemaining', { dur: d }),
+  };
+}
+let lodBudgetBar = null;
+let lodBudgetController = null;
+async function onLodBudget() {
+  if (!original) return;
+  const budgetTris = parseInt($('lod-budget-tris').value, 10) || 25000;
+  let ref = null;
+  original.object.traverse((o) => {
+    if ((!o.isMesh && !o.isSkinnedMesh) || !o.geometry) return;
+    const input = geometryToInput(o.geometry);
+    if (!input || !input.indices) return; // silhouette needs indexed geometry
+    const tris = input.indices.length / 3;
+    if (!ref || tris > ref.tris) ref = { input, tris };
+  });
+  if (!ref) { toast(t(lang, 'lodLoadError')); return; }
+  const slot = $('lod-budget-slot');
+  if (!lodBudgetBar) lodBudgetBar = new ProgressBar(slot, { cancellable: true, label: '', texts: pbTexts() });
+  lodBudgetController = new AbortController();
+  lodBudgetBar.onCancel = () => lodBudgetController.abort();
+  $('btn-lod-budget').disabled = true;
+  lodBudgetBar.start(8, t(lang, 'agsLodBudgetBtn'));
+  try {
+    const res = await chooseLODLevelAsync({
+      triangles: ref.tris, budgetTris,
+      decimateTo: (keep) => decimateToKeep(ref.input.positions, ref.input.indices, keep),
+      refPositions: ref.input.positions, refIndices: ref.input.indices,
+      onProgress: (done, total, label, info) => {
+        let l = label;
+        if (info) {
+          l = info.triangles != null
+            ? t(lang, 'agsLodTriedLevel', { done, total, tris: fmtN(info.triangles), sil: (info.silhouette * 100).toFixed(1) })
+            : t(lang, 'agsLodTrying', { done: done + 1, total, keep: Math.round(info.keep * 100) });
+        }
+        lodBudgetBar.setProgress(done, total, l);
+      },
+      signal: lodBudgetController.signal,
+    });
+    lodBudgetBar.complete();
+    const lines = res.tried.map((x) => t(lang, 'agsLodTried', { keep: Math.round(x.keep * 100), tris: fmtN(x.triangles), sil: (x.silhouette * 100).toFixed(1), mark: x.fits ? '✓' : '✗' }));
+    if (res.chosen) {
+      const slider = $('lod-keep-1');
+      slider.value = Math.round(res.chosen.keep * 100);
+      sliderLabels();
+      $('lod-budget-report').innerHTML = `<b>${t(lang, 'agsLodBudgetDone', { budget: fmtN(budgetTris), keep: Math.round(res.chosen.keep * 100), tris: fmtN(res.chosen.triangles), sil: (res.chosen.silhouette * 100).toFixed(1) })}</b><br>` + lines.join('<br>');
+      toast(t(lang, 'agsLodBudgetDone', { budget: fmtN(budgetTris), keep: Math.round(res.chosen.keep * 100), tris: fmtN(res.chosen.triangles), sil: (res.chosen.silhouette * 100).toFixed(1) }));
+      await generateAll();
+    } else {
+      const smallest = res.tried[res.tried.length - 1];
+      $('lod-budget-report').innerHTML = `<b>${t(lang, 'agsBudgetNoReach', { budget: fmtN(budgetTris), detail: `${fmtN(smallest.triangles)} tris` })}</b><br>` + lines.join('<br>');
+      toast(t(lang, 'agsBudgetNoReach', { budget: fmtN(budgetTris), detail: `${fmtN(smallest.triangles)} tris` }));
+    }
+  } catch (e) {
+    if (e && e.message === 'cancelled') { lodBudgetBar.cancel(); toast(t(lang, 'agsCancelled')); }
+    else { lodBudgetBar.fail(String(e && e.message || e)); toast(t(lang, 'lodLoadError')); }
+  } finally {
+    $('btn-lod-budget').disabled = false;
+  }
+}
+
 // ---------- wire up ----------
 function init() {
   viewer = new Viewer($('viewport'));
@@ -326,6 +405,7 @@ function init() {
   $('btn-upload').onclick = () => $('file-input').click();
   $('btn-generate').onclick = generateAll;
   $('btn-generate-all').onclick = generateAll;
+  $('btn-lod-budget').onclick = onLodBudget;
   $('btn-export').onclick = exportCurrent;
   $('btn-suggest').onclick = () => {
     if (!original) return;

@@ -160,7 +160,7 @@ export function applyPosePoint(v, pj) {
   return q;
 }
 
-function poseJointsFromRoles(roleRots, jointPositions, mapping) {
+export function poseJointsFromRoles(roleRots, jointPositions, mapping) {
   // roleRots: [{role, axis, angleDeg}] or [{role, rots: [{axis, angleDeg}]}]
   // Returns {boneName: {pos, rots: [{axis, angle(rad)}]}} or null + missing role.
   const out = {};
@@ -416,7 +416,7 @@ function countVertsNearFlat(positions, point, radius = 0.05) {
   }
   return n;
 }
-function neckHeadCounts(positions, height) {
+export function neckHeadCounts(positions, height) {
   const neckPts = [[0, 0.80*height, 0], [0, 0.78*height, 0], [0, 0.82*height, 0]];
   const headPts = [[0, 0.90*height, 0], [0, 0.88*height, 0], [0, 0.92*height, 0]];
   return {
@@ -544,6 +544,173 @@ export function measureTestRig(input) {
     const passed = r.p95 != null && r.p95 <= POSE_P95_MAX && r.max != null && r.max <= POSE_MAX_MAX;
     return { id: pose.id, label: pose.label, passed, p95: r.p95, max: r.max, reason: null };
   });
+  const poseChecks = {
+    passed: poseResults.filter((r) => r.passed).length,
+    total: POSES.length,
+    results: poseResults,
+  };
+
+  return {
+    weightMaxDev, unweightedFrac,
+    jointsInsideFrac: jointsInside,
+    jointsInsideDetail: inside,
+    feetMinY, symmetryDiff: sym,
+    neckVertsNear: nh.neckVertsNear, headVertsNear: nh.headVertsNear,
+    stretchP95, stretchMax, stretchEdge, stretchSamples: stretchN,
+    poseChecks, skinSource, unmeasured,
+  };
+}
+
+// Async twin of measureTestRig: the SAME phases in the SAME order with the
+// SAME arithmetic, but it yields to the event loop between phases (and
+// between poses) so a progress bar can paint real per-pose progress, and
+// it honours an AbortSignal (checked between phases/poses — a cancel
+// stops cleanly between steps, never mid-measurement). The sync function
+// above is untouched and stays the reference: the test suite asserts this
+// async version returns identical numbers on the real nv2 files.
+// Progress units (total 23): skin 4, joints-inside 2, symmetry+neck 1,
+// extreme stretch 2, poses 1 each x 14. onProgress(done, total, label).
+export async function measureTestRigAsync(input, { onProgress = null, signal = null, yieldFn = null } = {}) {
+  const yieldStep = yieldFn || (() => new Promise((r) => setTimeout(r, 0)));
+  const total = 23;
+  let done = 0;
+  const report = (label) => { if (onProgress) onProgress(done, total, label); };
+  const checkCancel = () => { if (signal && signal.aborted) throw new Error('cancelled'); };
+  const positions = input.positions || [];
+  const n = Math.floor(positions.length / 3);
+  const indices = input.indices || null;
+  const jointPositions = input.jointPositions || {};
+  const jointNames = input.jointNames || Object.keys(jointPositions);
+  const mapping = input.mapping || null;
+  const unmeasured = [];
+
+  let minX = Infinity, maxX = -Infinity, minY = Infinity, maxY = -Infinity;
+  for (let i = 0; i + 2 < positions.length; i += 3) {
+    if (positions[i] < minX) minX = positions[i];
+    if (positions[i] > maxX) maxX = positions[i];
+    if (positions[i + 1] < minY) minY = positions[i + 1];
+    if (positions[i + 1] > maxY) maxY = positions[i + 1];
+  }
+  const height = input.height != null ? input.height : (isFinite(maxY) ? maxY - minY : 1);
+  const feetMinY = input.feetMinY != null ? input.feetMinY : (isFinite(minY) ? minY : null);
+
+  // ---- skin weights (same 3 branches as the sync version) ----
+  checkCancel();
+  report('Đang tính trọng số da…');
+  await yieldStep();
+  let weightFor = null;
+  let weightMaxDev = null;
+  let unweightedFrac = null;
+  let skinSource = null;
+  if (input.skinJoints && input.skinWeights) {
+    skinSource = 'real';
+    const sj = input.skinJoints, sw = input.skinWeights;
+    weightMaxDev = 0;
+    let unweighted = 0, counted = 0;
+    for (let vi = 0; vi < n; vi++) {
+      let sum = 0, mx = 0;
+      for (let k = 0; k < 4; k++) { const w = sw[vi * 4 + k] || 0; sum += w; if (w > mx) mx = w; }
+      weightMaxDev = Math.max(weightMaxDev, Math.abs(sum - 1));
+      if (mx === 0) unweighted++;
+      counted++;
+    }
+    unweightedFrac = counted ? unweighted / counted : null;
+    weightFor = (vi) => {
+      const out = [];
+      for (let k = 0; k < 4; k++) {
+        const w = sw[vi * 4 + k] || 0;
+        if (w <= 0) continue;
+        const ji = sj[vi * 4 + k];
+        const name = jointNames[ji];
+        if (name) out.push({ jointKey: name, w });
+      }
+      return out;
+    };
+  } else if (input.segments && input.segments.length) {
+    skinSource = 'nearest-bone';
+    const triples = [];
+    for (let vi = 0; vi < n; vi++) triples.push([positions[vi * 3], positions[vi * 3 + 1], positions[vi * 3 + 2]]);
+    const segs = input.segments.map((s) => ({ a: s.a, b: s.b }));
+    const skin = nearestBoneSkinWeights(triples, segs);
+    weightMaxDev = skin.maxDev;
+    unweightedFrac = n ? skin.unweighted / n : null;
+    weightFor = (vi) => (skin.weights[vi] || []).map(({ bone, w }) => {
+      const seg = input.segments[bone];
+      return { jointKey: seg && seg.joint ? seg.joint : jointNames[bone], w };
+    });
+  } else {
+    skinSource = null;
+    weightMaxDev = null;
+    unweightedFrac = null;
+    unmeasured.push('skin weights (no skin attributes and no rig segments)');
+    weightFor = () => [];
+  }
+  done += 4;
+  report('Đã tính trọng số da');
+
+  // ---- joints-inside (ray casting) ----
+  checkCancel();
+  report('Đang đo khớp trong mesh…');
+  await yieldStep();
+  const inside = jointsInsideFrac(positions, indices, jointPositions);
+  const jointsInside = inside.frac;
+  if (inside.unmeasured) unmeasured.push(`joints-inside (${inside.reason})`);
+  done += 2;
+  report(`Khớp trong mesh: ${inside.inside ?? '?'}/${inside.total ?? '?'}`);
+
+  // ---- symmetry + neck/head ----
+  checkCancel();
+  const sym = symmetryDiff(jointPositions);
+  if (sym == null) unmeasured.push('symmetry (no left/right bone pair found)');
+  const nh = (input.neckVertsNear != null && input.headVertsNear != null)
+    ? { neckVertsNear: input.neckVertsNear, headVertsNear: input.headVertsNear }
+    : neckHeadCounts(positions, height);
+  done += 1;
+  report('Đã đo đối xứng + cổ/đầu');
+  await yieldStep();
+
+  // ---- main stretch (extreme pose) ----
+  checkCancel();
+  report('Đang đo biến dạng (tư thế cực đoan)…');
+  await yieldStep();
+  let stretchP95 = null, stretchMax = null, stretchEdge = null, stretchN = 0;
+  const extreme = poseJointsFromRoles(EXTREME_POSE, jointPositions, mapping);
+  if (skinSource && extreme.poseJoints && weightFor) {
+    const samples = buildSamples(positions, weightFor, input.stretchSampleCap || 12000);
+    stretchEdge = edgeStretch(positions, indices, weightFor, extreme.poseJoints);
+    const instab = neighborRatiosGrid(samples, poseSamples(samples, extreme.poseJoints));
+    stretchP95 = instab.p95; stretchMax = instab.max; stretchN = instab.n;
+  } else if (!skinSource) {
+    unmeasured.push('stretch (no skin weights)');
+  } else {
+    unmeasured.push(`stretch (extreme pose needs bones${extreme.missingRole ? `: missing ${extreme.missingRole}` : ''})`);
+  }
+  done += 2;
+  report('Đã đo biến dạng');
+
+  // ---- 14 pose checks, one yield + one progress report per pose ----
+  const poseSamplesCache = weightFor ? buildSamples(positions, weightFor, input.poseSampleCap || 4000) : [];
+  const poseResults = [];
+  for (let pi = 0; pi < POSES.length; pi++) {
+    checkCancel();
+    const pose = POSES[pi];
+    report(`Đang đo tư thế ${pi + 1}/14: ${pose.label}`);
+    await yieldStep();
+    if (!skinSource) {
+      poseResults.push({ id: pose.id, label: pose.label, passed: false, p95: null, max: null, reason: 'no skin weights' });
+    } else {
+      const { poseJoints, missingRole } = poseJointsFromRoles(pose.rots, jointPositions, mapping);
+      if (!poseJoints) {
+        poseResults.push({ id: pose.id, label: pose.label, passed: false, p95: null, max: null, reason: `missing bone for role ${missingRole}` });
+      } else {
+        const r = neighborRatiosGrid(poseSamplesCache, poseSamples(poseSamplesCache, poseJoints));
+        const passed = r.p95 != null && r.p95 <= POSE_P95_MAX && r.max != null && r.max <= POSE_MAX_MAX;
+        poseResults.push({ id: pose.id, label: pose.label, passed, p95: r.p95, max: r.max, reason: null });
+      }
+    }
+    done += 1;
+    report(`Đã đo tư thế ${pi + 1}/14: ${pose.label}`);
+  }
   const poseChecks = {
     passed: poseResults.filter((r) => r.passed).length,
     total: POSES.length,
