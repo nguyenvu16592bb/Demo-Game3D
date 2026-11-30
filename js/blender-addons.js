@@ -16,7 +16,19 @@ import { Viewer } from '../js/viewer.js';
 import { loadCharacterFile } from '../js/import.js';
 import { generateRig, checkNeckHeadGeometry } from '../js/rig.js';
 import * as RigNS from '../js/rig.js'; // guard: detectBodyForm (builder người) có thể chưa có
-import { buildQuadrupedRig as buildQuadrupedRigFromMesh, detectQuadruped } from '../js/quadruped-rig.js';
+import { t, getLang } from '../js/i18n.js';
+// Lazy load js/quadruped-rig.js: file này từng chưa có trên GitHub Pages
+// (404) thì import tĩnh ở đây giết CẢ module → trang không nhập được file
+// mà không báo lỗi nào (2026-12-01). Chỉ tải lười khi bấm "Rig thú 4 chân";
+// tải lỗi thì nút đó báo rõ, các nút khác vẫn sống.
+let _quadMod = null;
+let _quadTried = false;
+async function quadModule() {
+  if (_quadTried) return _quadMod;
+  _quadTried = true;
+  try { _quadMod = await import('../js/quadruped-rig.js'); } catch (e) { _quadMod = null; }
+  return _quadMod;
+}
 import { computeNeckAutofix } from '../js/neck-autofix.js';
 import { normalizeMeshTransforms, characterWorldBBox, collectCharacterMeshes, computeSkinForCharacter, bindRealBones, rebindAutoRig, measureBoneRotation } from '../js/auto-rig.js';
 import { autoMap, autoMapQuadruped } from '../js/mapping.js';
@@ -1094,6 +1106,14 @@ async function runQuadrupedRig() {
   Prog.start('Rig thú 4 chân…', { cancellable: true });
   const cancelled = () => Prog.cancelled;
   try {
+    const quad = await quadModule();
+    if (!quad) {
+      const errMsg = t(getLang(), 'baQuadModuleMissing');
+      Prog.finish(errMsg);
+      setResult('ba-modular-result', errMsg + ' ' + t(getLang(), 'baQuadModuleMissingDetail'));
+      return null;
+    }
+    const { detectQuadruped, buildQuadrupedRig: buildQuadrupedRigFromMesh } = quad;
     Prog.step('Đo bbox + cụm chân + đuôi…', 0.05);
     normalizeMeshTransforms(S.object);
     const bbox = characterWorldBBox(S.object);

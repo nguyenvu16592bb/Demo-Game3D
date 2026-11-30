@@ -12,6 +12,12 @@
   "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/"
 } }
 </script>
+<style>
+/* Rigbiendang (js/rigbiendang.js mount): nut + chu thich + cong tac Auto Gen + bao cao. */
+.rigbiendang-note { font-size: 12px; color: var(--muted, #888); margin-left: 6px; }
+.rigbiendang-autogen { display: block; margin-top: 4px; font-size: 13px; }
+.rigbiendang-report { margin-top: 6px; font-size: 13px; white-space: pre-wrap; overflow-wrap: anywhere; }
+</style>
 </head>
 <body class="ba-page">
 <header class="top">
@@ -22,7 +28,30 @@
   <input type="file" id="ba-file" accept=".glb,.fbx" hidden>
   <button id="btn-ba-smart" class="primary" disabled data-addon="arp">Smart Rig (ARP Full)</button>
 </header>
+<div id="ba-boot-error" hidden>Không tải được mô-đun trang Blender Addons (js/blender-addons.js) — kiểm tra mạng rồi tải lại trang. Nếu vẫn lỗi, file js/quadruped-rig.js có thể chưa có trên máy chủ.</div>
+<script>
+(function () {
+  // Boot-check (2026-12-01): mo-dun chinh tung chet IM LANG vi 1 import
+  // tinh 404 (js/quadruped-rig.js) — o nhap file khong co listener, trang
+  // van "Chua tai mo hinh". Tu nay loi tai mo-dun PHAI hien ro o #ba-status.
+  function show() {
+    var st = document.getElementById('ba-status');
+    var msg = document.getElementById('ba-boot-error');
+    if (st && msg) st.textContent = msg.textContent;
+  }
+  window.addEventListener('error', function (ev) {
+    var t = ev.target;
+    if (t && t.tagName === 'SCRIPT' && /blender-addons\.js$/.test(t.src || '')) show();
+  }, true);
+  var n = 0;
+  var timer = setInterval(function () {
+    if (window.__blenderaddons) { clearInterval(timer); return; }
+    if (++n >= 30) { clearInterval(timer); show(); }
+  }, 1000);
+})();
+</script>
 <main class="ba-main">
+  <div id="rigbiendang-box" style="margin-bottom:8px"><!-- Rigbiendang: js/rigbiendang.js mount nut "Rigbiendang" + cong tac Auto Gen + bao cao vao day --></div>
   <div class="navlinks">
     <a href="../index.html">← Tất cả công cụ</a>
     <a href="animation.html">Hoạt ảnh (7 phase)</a>
@@ -129,6 +158,7 @@
         </div>
         <div class="row">
           <button id="btn-ba-quad" disabled>Rig quadruped 26 khớp (soidown)</button>
+          <button id="btn-ba-quad-rig" disabled>Rig thú 4 chân (theo mesh — soidown)</button>
         </div>
         <div class="result" id="ba-modular-result">Chưa chạy.</div>
 
@@ -733,5 +763,90 @@
 
 </main>
 <script type="module" src="../js/blender-addons.js"></script>
+<script type="module">
+// Rigbiendang — nut CHO adapter (khong sua js/*.js).
+// Trang nay chua lo state/viewer ra window de module inline doc duoc
+// (xem bao cao Rigbiendang: muc "can builder chu quan"). Script nay chi
+// thu noi window.__HOOK__; chua du thi nut bao ro thieu gi, khong gia vo
+// da sua. Khi builder chu quan them dong lo state, nut tu mount that
+// (bam lai la chay) ma khong can sua lai HTML nay.
+import { mountRigbiendangButton } from '../js/rigbiendang.js';
+
+const PAGE = 'blender-addons';
+const SLOT = document.getElementById('rigbiendang-box');
+const MISSING = ['getRestPose chua co — viewer.restPose chua lo (can them vao window.__blenderaddons trong js/blender-addons.js)', 'runTestRig chua co — trang khong do Test Rig', 'runNeckCheck chua co — ket qua neck-check luc import chua lo'];
+
+function renderPending(missing) {
+  SLOT.innerHTML = '';
+  const root = document.createElement('div');
+  root.className = 'rigbiendang';
+  root.setAttribute('data-rigbiendang', 'pending');
+  const btn = document.createElement('button');
+  btn.type = 'button';
+  btn.id = 'btn-rigbiendang';
+  btn.textContent = 'Rigbiendang';
+  const note = document.createElement('span');
+  note.className = 'rigbiendang-note';
+  note.textContent = 'Sửa biến dạng';
+  const report = document.createElement('div');
+  report.className = 'rigbiendang-report';
+  report.id = 'rigbiendang-report';
+  const showMissing = (list) => {
+    report.textContent = 'Chưa nối được adapter — ' + list.join('; ') + '.';
+  };
+  showMissing(missing);
+  btn.addEventListener('click', async () => {
+    const again = buildAdapter();
+    if (again && again.complete) {
+      SLOT.innerHTML = '';
+      const mount = mountRigbiendangButton(SLOT, again.adapter);
+      window.__rigbiendangPage = { page: PAGE, adapters: again.adapter, mount };
+      await mount.run();
+    } else {
+      showMissing(again ? again.missing : missing);
+    }
+  });
+  root.appendChild(btn);
+  root.appendChild(note);
+  root.appendChild(report);
+  SLOT.appendChild(root);
+}
+
+// blender-addons: window.__blenderaddons CO SAN mot phan — nhung thieu
+// getRestPose (viewer.restPose khong lo) nen chua mount that duoc.
+// Can builder chu quan them 2 dong vao object window.__blenderaddons
+// trong js/blender-addons.js (viewer da co san trong file):
+//   resetPose: () => viewer.resetPose(),
+//   getRestPose: () => { const o={}; for (const [b,v] of viewer.restPose) o[b.name]=[v.quaternion.x,v.quaternion.y,v.quaternion.z,v.quaternion.w]; return o; },
+// Them nua (cong kiem): runTestRig/runNeckCheck — file da import san
+// measureTestRig? KHONG (chi co autoMap/checkNeckHeadGeometry/computeNeckAutofix);
+// owner can noi measureTestRig + lo ket qua neck-check luc import.
+function buildAdapter() {
+  const h = window.__blenderaddons;
+  const missing = [];
+  if (!h) {
+    missing.push('window.__blenderaddons chua xuat hien (js/blender-addons.js chua tai xong?)');
+    return { complete: false, missing };
+  }
+  if (typeof h.getRestPose !== 'function') {
+    missing.push('getRestPose chua co — viewer.restPose chua lo (can them 1 dong vao window.__blenderaddons, xem ghi chu tren script)');
+  }
+  if (typeof h.resetPose !== 'function' && typeof h.stopClip !== 'function') {
+    missing.push('resetPose chua co (stopClip co san dung tam duoc — can them resetPose: () => viewer.resetPose())');
+  }
+  if (typeof h.runTestRig !== 'function') missing.push('runTestRig chua co — trang khong do Test Rig');
+  if (typeof h.runNeckCheck !== 'function') missing.push('runNeckCheck chua co — ket qua neck-check luc import (S.neckWarning) chua lo');
+  if (missing.length) return { complete: false, missing };
+  return { complete: true, adapter: h };
+}
+
+const first = buildAdapter();
+if (first && first.complete) {
+  const mount = mountRigbiendangButton(SLOT, first.adapter);
+  window.__rigbiendangPage = { page: PAGE, adapters: first.adapter, mount };
+} else {
+  renderPending(first ? first.missing : MISSING);
+}
+</script>
 </body>
 </html>
