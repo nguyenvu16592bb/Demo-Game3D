@@ -1,0 +1,134 @@
+[
+  {
+    "file": "140_06.bvh",
+    "state": "Idle",
+    "cmu_label": "Idle",
+    "bytes": 2692800,
+    "joints": 31,
+    "frames": 3563,
+    "fps": 120.0,
+    "seconds": 29.69,
+    "valid": true
+  },
+  {
+    "file": "02_01.bvh",
+    "state": "Walk",
+    "cmu_label": "walk",
+    "bytes": 260091,
+    "joints": 31,
+    "frames": 344,
+    "fps": 120.0,
+    "seconds": 2.87,
+    "valid": true
+  },
+  {
+    "file": "09_01.bvh",
+    "state": "Run",
+    "cmu_label": "run",
+    "bytes": 116013,
+    "joints": 31,
+    "frames": 149,
+    "fps": 120.0,
+    "seconds": 1.24,
+    "valid": true
+  },
+  {
+    "file": "13_11.bvh",
+    "state": "Jump",
+    "cmu_label": "forward jump",
+    "bytes": 313989,
+    "joints": 31,
+    "frames": 416,
+    "fps": 120.0,
+    "seconds": 3.47,
+    "valid": true
+  },
+  {
+    "file": "111_37.bvh",
+    "state": "Wave",
+    "cmu_label": "Wave",
+    "bytes": 245301,
+    "joints": 31,
+    "frames": 325,
+    "fps": 120.0,
+    "seconds": 2.71,
+    "valid": true
+  },
+  {
+    "file": "111_02.bvh",
+    "state": "Bow",
+    "cmu_label": "Bow",
+    "bytes": 317625,
+    "joints": 31,
+    "frames": 424,
+    "fps": 120.0,
+    "seconds": 3.53,
+    "valid": true
+  },
+  {
+    "file": "02_05.bvh",
+    "state": "Attack",
+    "cmu_label": "punch/strike",
+    "bytes": 1400429,
+    "joints": 31,
+    "frames": 1855,
+    "fps": 120.0,
+    "seconds": 15.46,
+    "valid": true
+  },
+  {
+    "file": "02_07.bvh",
+    "state": "Slash",
+    "cmu_label": "swordplay",
+    "bytes": 1706582,
+    "joints": 31,
+    "frames": 2252,
+    "fps": 120.0,
+    "seconds": 18.77,
+    "valid": true
+  },
+  {
+    "file": "135_09.bvh",
+    "state": "Thrust",
+    "cmu_label": "Oiduki",
+    "bytes": 1629354,
+    "joints": 31,
+    "frames": 2151,
+    "fps": 120.0,
+    "seconds": 17.92,
+    "valid": true
+  },
+  {
+    "file": "144_13.bvh",
+    "state": "Jab",
+    "cmu_label": "Left_Punch_Sequence001",
+    "bytes": 1480910,
+    "joints": 31,
+    "frames": 1947,
+    "fps": 120.0,
+    "seconds": 16.22,
+    "valid": true
+  },
+  {
+    "file": "144_20.bvh",
+    "state": "Cross",
+    "cmu_label": "Punch_Sequence",
+    "bytes": 1717048,
+    "joints": 31,
+    "frames": 2271,
+    "fps": 120.0,
+    "seconds": 18.92,
+    "valid": true
+  },
+  {
+    "file": "143_23.bvh",
+    "state": "Combo",
+    "cmu_label": "Punching",
+    "bytes": 621290,
+    "joints": 31,
+    "frames": 815,
+    "fps": 120.0,
+    "seconds": 6.79,
+    "valid": true
+  }
+]
