@@ -352,3 +352,39 @@ Module dùng lại: `js/rig.js` (`generateRig` — Advanced 133 đã có sẵn),
   - GLB xuất theo preset đổi tên xương nên không kèm animation; BVH + script
     Blender có đủ tên đã đổi.
 - Chưa thử trên điện thoại thật.
+
+## Thiết kế lại bố cục (2026-11-30, chưa đẩy)
+
+- Grid 3 vùng ở desktop: trái viewport + thanh phát + Nhật ký Auto Gen,
+  giữa Bước 1/2/3, phải Bước 4/5/6 + Humanoid Nâng cao. Bỏ cap 1240px
+  (trang width 100%, mọi cột minmax(0,1fr)). 768–1199px: 2 cột, viewport
+  chiếm trọn hàng trên (aspect 16/9). ≤767px: 1 cột xếp chồng, viewer trong
+  luồng sau header. Viewport dùng aspect-ratio 4/3 thay cho height cố định
+  460px (resizeViewport() đọc clientWidth/clientHeight + ResizeObserver nên
+  tương thích). Nhật ký chuyển từ cuối cột wizard (phải cuộn qua hết panel
+  Humanoid mới thấy) sang cột trái ngay dưới viewport.
+- Chỉ đổi tools/basicrig.html + css/basicrig.css; không sửa JS nào, không
+  xóa nút nào, mọi id giữ nguyên. Test giữ nguyên: test-basicrig.js 90/0,
+  test-basicrig-human.js 141/0.
+- Trình duyệt thật 31/31 PASS ở 390/768/1280/1919px (0 tràn ngang, 0 nút
+  chồng trong 71 nút kể cả nút disabled, 8/8 section id ×1, viewer không che
+  panel nào, canvas lấp đầy viewport, log max-height 240px + scrollbar
+  riêng, Humanoid 49 nút nằm trọn trong trang, 0 console error). Import
+  nhanvat2_NeckFix.glb thật: 39.753 đỉnh, 52.016 tris, cao 1,00 m, canvas
+  746×559 ở 1919px. Bằng chứng: ~/workspace/basicrig-redesign-test/
+  (report.json + shot-*.png).
+- **Kiểm tra ảnh user gửi (Gemini_Generated_Image — mockup AI, không phải
+  chụp trang thật):** các lỗi sau CHỈ có trong ảnh, KHÔNG tồn tại trong code
+  (grep 0 kết quả trong tools/basicrig.html, css/basicrig.css,
+  js/basicrig.js, js/basicrig-human.js) nên không có gì để sửa: "Skeletập
+  preset", "Wọng Influence", "Thỉnh lát", "Khần kết", "Thong niễm",
+  "Muti kết", "Đối xứng X", "Skeletal preset", "Influence", panel "Skeletal
+  option" (Spine/Head/Arms/Legs), Bước 3 xuất hiện 2 lần (trong code
+  br-step3 chỉ ×1), Head/Arms lặp. Bản làm lại lấy đúng ý đồ dashboard
+  trong mockup (viewport trái, 6 bước + Humanoid bên phải) với chữ thật
+  trong code ("Chuỗi IK", "Weight Paint" là thật, giữ nguyên).
+- Còn chưa hoàn hảo: trang 1 cột ở 390px rất dài (~7.900px full-page, panel
+  Humanoid 16 mục chiếm phần lớn) — xem hết được bằng cuộn trang nhưng phải
+  cuộn nhiều; cột giữa ngắn hơn 2 cột bên nên có khoảng trống dưới log ở
+  desktop (cố ý, align-items: start); chỉ kiểm chứng bằng headless Chromium,
+  chưa thử trên điện thoại thật.

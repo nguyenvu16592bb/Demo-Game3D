@@ -26,435 +26,441 @@
 </header>
 
 <main class="mp-main">
-  <!-- Viewport + playback + progress + log -->
-  <section class="mp-stage">
-    <div class="mp-viewport" id="mp-viewport"><div class="mp-marker-overlay" id="mp-marker-overlay"></div></div>
-    <div class="mp-playback">
-      <button type="button" id="mp-play-btn" class="mp-btn mp-btn-primary">▶ Phát</button>
-      <button type="button" id="mp-stop-btn" class="mp-btn">■ Dừng</button>
-      <span class="mp-muted">Kéo chuột để xoay · lăn chuột để zoom.</span>
-    </div>
-    <div class="mp-progress" id="mp-progress" style="display:none">
-      <div class="mp-progress-top">
-        <span id="mp-progress-label">Đang chạy…</span>
-        <span id="mp-progress-pct">0%</span>
-      </div>
-      <div class="mp-progress-bar"><div class="mp-progress-fill" id="mp-progress-fill"></div></div>
-      <div class="mp-progress-bottom">
-        <span id="mp-progress-time"></span>
-        <button type="button" id="mp-progress-cancel" class="mp-btn mp-btn-small">Hủy</button>
-      </div>
-    </div>
-    <pre class="mp-log" id="mp-log"></pre>
-  </section>
+  <div class="mp-grid">
+    <div class="mp-col mp-col-left">
+      <!-- ============ BƯỚC 1 — TẠO / UPLOAD ============ -->
+      <section class="mp-step" id="mp-step1">
+        <h2>Bước 1 — Tạo hoặc upload model</h2>
+        <p class="mp-note"><b>Trung thực:</b> Text-to-3D / Image-to-3D của Meshy thật cần tài khoản + credit Meshy, không chạy được trong trình duyệt này. Trang làm đường upload + nút tạo nhân vật mẫu để demo pipeline không cần file ngoài.</p>
+        <div class="mp-row">
+          <button type="button" id="mp-autopipe-btn" class="mp-btn mp-btn-primary">⚡ Auto Pipeline — 1 bấm chạy hết 5 bước</button>
+          <span class="mp-muted">Check → remesh nếu cần → rig → animate → export, có thanh loading + nhật ký task_id + tổng credit ước tính. Hủy giữa chừng dừng sạch.</span>
+        </div>
+        <div class="mp-result" id="mp-autopipe-result">Chưa chạy Auto Pipeline.</div>
+        <div class="mp-row">
+          <input type="file" id="mp-import-file" accept=".glb,.gltf,.fbx" hidden>
+          <button type="button" id="mp-import-btn" class="mp-btn mp-btn-primary">📂 Upload GLB / FBX</button>
+          <button type="button" id="mp-sample-btn" class="mp-btn">🧍 Tạo nhân vật mẫu (procedural)</button>
+        </div>
+        <div class="mp-form">
+          <label>Loài / kiểu dáng:
+            <select id="mp-sample-species">
+              <option value="human">Người</option>
+              <option value="orc">Orc (vai rộng, nanh, sừng)</option>
+              <option value="elf">Elf (tai dài)</option>
+              <option value="robot">Robot (ăng-ten, đèn ngực)</option>
+              <option value="cat">Mèo (quadruped)</option>
+              <option value="wolf">Sói (quadruped)</option>
+            </select>
+          </label>
+          <label>Tư thế:
+            <select id="mp-sample-pose">
+              <option value="A">A-pose (tay dang ~30°)</option>
+              <option value="T">T-pose (tay ngang)</option>
+              <option value="relaxed">Thả lỏng (tay xuôi)</option>
+            </select>
+          </label>
+          <label>Chiều cao mẫu (m): <input type="number" id="mp-sample-height" value="1.0" min="0.5" max="2.0" step="0.1"></label>
+          <label>Tỉ lệ đầu (% chiều cao): <input type="number" id="mp-sample-head" value="22" min="12" max="35" step="1"></label>
+          <label>Màu áo: <input type="color" id="mp-sample-color" value="#7b5cff"></label>
+        </div>
+        <div class="mp-form" id="mp-sample-accessories"></div>
+        <h3>Sinh vật mẫu cho Smart Rig (Beta)</h3>
+        <p class="mp-note">Sinh vật nhiều chi — Smart Rig sinh skeleton best-effort, <b>chỉ xuất GLB, không có animation library</b> (cả preset lẫn Text-to-Motion).</p>
+        <div class="mp-row">
+          <button type="button" class="mp-btn" data-creature="spider">🕷 Nhện 8 chân</button>
+          <button type="button" class="mp-btn" data-creature="bird">🐦 Chim (2 chân + 2 cánh)</button>
+          <button type="button" class="mp-btn" data-creature="dragon">🐉 Rồng (4 chân + 2 cánh + đuôi)</button>
+        </div>
+        <div class="mp-result" id="mp-step1-result">Chưa có model.</div>
+        <div class="mp-result" id="mp-upload-report"></div>
 
-  <!-- ============ BƯỚC 1 — TẠO / UPLOAD ============ -->
-  <section class="mp-step" id="mp-step1">
-    <h2>Bước 1 — Tạo hoặc upload model</h2>
-    <p class="mp-note"><b>Trung thực:</b> Text-to-3D / Image-to-3D của Meshy thật cần tài khoản + credit Meshy, không chạy được trong trình duyệt này. Trang làm đường upload + nút tạo nhân vật mẫu để demo pipeline không cần file ngoài.</p>
-    <div class="mp-row">
-      <button type="button" id="mp-autopipe-btn" class="mp-btn mp-btn-primary">⚡ Auto Pipeline — 1 bấm chạy hết 5 bước</button>
-      <span class="mp-muted">Check → remesh nếu cần → rig → animate → export, có thanh loading + nhật ký task_id + tổng credit ước tính. Hủy giữa chừng dừng sạch.</span>
-    </div>
-    <div class="mp-result" id="mp-autopipe-result">Chưa chạy Auto Pipeline.</div>
-    <div class="mp-row">
-      <input type="file" id="mp-import-file" accept=".glb,.gltf,.fbx" hidden>
-      <button type="button" id="mp-import-btn" class="mp-btn mp-btn-primary">📂 Upload GLB / FBX</button>
-      <button type="button" id="mp-sample-btn" class="mp-btn">🧍 Tạo nhân vật mẫu (procedural)</button>
-    </div>
-    <div class="mp-form">
-      <label>Loài / kiểu dáng:
-        <select id="mp-sample-species">
-          <option value="human">Người</option>
-          <option value="orc">Orc (vai rộng, nanh, sừng)</option>
-          <option value="elf">Elf (tai dài)</option>
-          <option value="robot">Robot (ăng-ten, đèn ngực)</option>
-          <option value="cat">Mèo (quadruped)</option>
-          <option value="wolf">Sói (quadruped)</option>
-        </select>
-      </label>
-      <label>Tư thế:
-        <select id="mp-sample-pose">
-          <option value="A">A-pose (tay dang ~30°)</option>
-          <option value="T">T-pose (tay ngang)</option>
-          <option value="relaxed">Thả lỏng (tay xuôi)</option>
-        </select>
-      </label>
-      <label>Chiều cao mẫu (m): <input type="number" id="mp-sample-height" value="1.0" min="0.5" max="2.0" step="0.1"></label>
-      <label>Tỉ lệ đầu (% chiều cao): <input type="number" id="mp-sample-head" value="22" min="12" max="35" step="1"></label>
-      <label>Màu áo: <input type="color" id="mp-sample-color" value="#7b5cff"></label>
-    </div>
-    <div class="mp-form" id="mp-sample-accessories"></div>
-    <h3>Sinh vật mẫu cho Smart Rig (Beta)</h3>
-    <p class="mp-note">Sinh vật nhiều chi — Smart Rig sinh skeleton best-effort, <b>chỉ xuất GLB, không có animation library</b> (cả preset lẫn Text-to-Motion).</p>
-    <div class="mp-row">
-      <button type="button" class="mp-btn" data-creature="spider">🕷 Nhện 8 chân</button>
-      <button type="button" class="mp-btn" data-creature="bird">🐦 Chim (2 chân + 2 cánh)</button>
-      <button type="button" class="mp-btn" data-creature="dragon">🐉 Rồng (4 chân + 2 cánh + đuôi)</button>
-    </div>
-    <div class="mp-result" id="mp-step1-result">Chưa có model.</div>
-    <div class="mp-result" id="mp-upload-report"></div>
+        <h3>Ví dụ tốt / Ví dụ xấu — chuẩn bị model trước khi rig</h3>
+        <div class="mp-examples">
+          <figure class="mp-example mp-example-good">
+            <canvas id="mp-good-canvas" width="200" height="200" aria-label="Silhouette ví dụ tốt"></canvas>
+            <figcaption><b class="mp-ok">✓ Ví dụ TỐT — A/T-pose, tay chân tách rõ</b></figcaption>
+            <ul class="mp-list" id="mp-good-traits"></ul>
+            <p class="mp-note">AI nhận diện khớp vai/khuỷu/gối + tính weight chính xác.</p>
+          </figure>
+          <figure class="mp-example mp-example-bad">
+            <canvas id="mp-bad-canvas" width="200" height="200" aria-label="Silhouette ví dụ xấu"></canvas>
+            <figcaption><b class="mp-bad">✗ Ví dụ XẤU — áo choàng trùm kín, tay chắp</b></figcaption>
+            <ul class="mp-list" id="mp-bad-traits"></ul>
+            <p class="mp-note">Weight sai hoàn toàn — rig xong cử động sẽ rách / dính như 1 khối.</p>
+          </figure>
+        </div>
+        <div class="mp-row">
+          <button type="button" id="mp-eval-pose-btn" class="mp-btn mp-btn-primary">🔍 Đánh giá file đã import (tốt hay xấu?)</button>
+        </div>
+        <div class="mp-result" id="mp-pose-eval-result">Chưa đánh giá — nhập model ở trên rồi bấm nút.</div>
+      </section>
 
-    <h3>Ví dụ tốt / Ví dụ xấu — chuẩn bị model trước khi rig</h3>
-    <div class="mp-examples">
-      <figure class="mp-example mp-example-good">
-        <canvas id="mp-good-canvas" width="200" height="200" aria-label="Silhouette ví dụ tốt"></canvas>
-        <figcaption><b class="mp-ok">✓ Ví dụ TỐT — A/T-pose, tay chân tách rõ</b></figcaption>
-        <ul class="mp-list" id="mp-good-traits"></ul>
-        <p class="mp-note">AI nhận diện khớp vai/khuỷu/gối + tính weight chính xác.</p>
-      </figure>
-      <figure class="mp-example mp-example-bad">
-        <canvas id="mp-bad-canvas" width="200" height="200" aria-label="Silhouette ví dụ xấu"></canvas>
-        <figcaption><b class="mp-bad">✗ Ví dụ XẤU — áo choàng trùm kín, tay chắp</b></figcaption>
-        <ul class="mp-list" id="mp-bad-traits"></ul>
-        <p class="mp-note">Weight sai hoàn toàn — rig xong cử động sẽ rách / dính như 1 khối.</p>
-      </figure>
-    </div>
-    <div class="mp-row">
-      <button type="button" id="mp-eval-pose-btn" class="mp-btn mp-btn-primary">🔍 Đánh giá file đã import (tốt hay xấu?)</button>
-    </div>
-    <div class="mp-result" id="mp-pose-eval-result">Chưa đánh giá — nhập model ở trên rồi bấm nút.</div>
-  </section>
+      <!-- ============ BƯỚC 1B — REMESH ============ -->
+      <section class="mp-step" id="mp-remesh">
+        <h2>Bước 1B — Remesh (trước khi rig)</h2>
+        <p class="mp-note">Giảm polycount bằng vertex clustering — đo tris trước/sau + % giữ silhouette. Giới hạn Meshy: ≤ 300.000 tris (≤ 150.000 nếu quad topology). <b>Remesh sau khi rig sẽ phá skin</b> nên trang từ chối khi đã rig.</p>
+        <div class="mp-form">
+          <label>Target polycount: <input type="range" id="mp-remesh-target" min="5000" max="300000" step="5000" value="25000"> <span id="mp-remesh-target-val">25,000</span> tris</label>
+          <label class="mp-check"><input type="checkbox" id="mp-remesh-quad"> Quad topology (cap 150.000 thay vì 300.000)</label>
+        </div>
+        <div class="mp-row">
+          <button type="button" id="mp-remesh-btn" class="mp-btn mp-btn-primary">🔻 Remesh về target</button>
+        </div>
+        <div class="mp-result" id="mp-remesh-result">Chưa remesh — nhập model ở Bước 1 trước.</div>
+      </section>
 
-  <!-- ============ BƯỚC 1B — REMESH ============ -->
-  <section class="mp-step" id="mp-remesh">
-    <h2>Bước 1B — Remesh (trước khi rig)</h2>
-    <p class="mp-note">Giảm polycount bằng vertex clustering — đo tris trước/sau + % giữ silhouette. Giới hạn Meshy: ≤ 300.000 tris (≤ 150.000 nếu quad topology). <b>Remesh sau khi rig sẽ phá skin</b> nên trang từ chối khi đã rig.</p>
-    <div class="mp-form">
-      <label>Target polycount: <input type="range" id="mp-remesh-target" min="5000" max="300000" step="5000" value="25000"> <span id="mp-remesh-target-val">25,000</span> tris</label>
-      <label class="mp-check"><input type="checkbox" id="mp-remesh-quad"> Quad topology (cap 150.000 thay vì 300.000)</label>
-    </div>
-    <div class="mp-row">
-      <button type="button" id="mp-remesh-btn" class="mp-btn mp-btn-primary">🔻 Remesh về target</button>
-    </div>
-    <div class="mp-result" id="mp-remesh-result">Chưa remesh — nhập model ở Bước 1 trước.</div>
-  </section>
+      <!-- ============ BƯỚC 2 — TEXTURE ============ -->
+      <section class="mp-step" id="mp-step2">
+        <h2>Bước 2 — Texture (khuyến nghị)</h2>
+        <p class="mp-note">Kiểm tra UV coverage, overlap, số texture, độ phân giải — báo <b>đạt / không đạt</b> trước khi rig. Meshy thật texture trước khi rig để tránh lỗi skin sau này.</p>
+        <div class="mp-row">
+          <button type="button" id="mp-texture-check-btn" class="mp-btn mp-btn-primary">🔍 Kiểm tra texture</button>
+          <button type="button" id="mp-texture-optimize-btn" class="mp-btn">🗜 Tối ưu texture (về tối đa 1024px)</button>
+        </div>
+        <div class="mp-result" id="mp-step2-result">Chưa kiểm tra — nhập model ở Bước 1 trước.</div>
 
-  <!-- ============ BƯỚC 2 — TEXTURE ============ -->
-  <section class="mp-step" id="mp-step2">
-    <h2>Bước 2 — Texture (khuyến nghị)</h2>
-    <p class="mp-note">Kiểm tra UV coverage, overlap, số texture, độ phân giải — báo <b>đạt / không đạt</b> trước khi rig. Meshy thật texture trước khi rig để tránh lỗi skin sau này.</p>
-    <div class="mp-row">
-      <button type="button" id="mp-texture-check-btn" class="mp-btn mp-btn-primary">🔍 Kiểm tra texture</button>
-      <button type="button" id="mp-texture-optimize-btn" class="mp-btn">🗜 Tối ưu texture (về tối đa 1024px)</button>
+        <h3>Vẽ texture procedural + xem UV islands / heatmap chồng lấn</h3>
+        <div class="mp-form">
+          <label>Màu nền: <input type="color" id="mp-proc-base" value="#c47b4a"></label>
+          <label>Chi tiết:
+            <select id="mp-proc-detail">
+              <option value="fabric">Vải (weave)</option>
+              <option value="scales">Vảy</option>
+              <option value="metal">Kim loại</option>
+              <option value="none">Trơn</option>
+            </select>
+          </label>
+          <label>Độ biến thiên roughness: <input type="range" id="mp-proc-rough" min="0" max="1" step="0.05" value="0.35"></label>
+          <label>Kích thước:
+            <select id="mp-proc-size">
+              <option value="128">128×128</option>
+              <option value="256" selected>256×256</option>
+              <option value="512">512×512</option>
+            </select>
+          </label>
+        </div>
+        <div class="mp-row">
+          <button type="button" id="mp-proc-texture-btn" class="mp-btn mp-btn-primary">🎨 Vẽ texture procedural + gán lên model</button>
+          <button type="button" id="mp-uv-btn" class="mp-btn">🗺 Phân tích UV islands + heatmap overlap</button>
+        </div>
+        <div class="mp-row">
+          <canvas id="mp-proc-texture-canvas" width="256" height="256" class="mp-tex-canvas" aria-label="Texture procedural"></canvas>
+          <canvas id="mp-uv-heatmap" width="160" height="160" class="mp-tex-canvas" aria-label="Heatmap chồng lấn UV"></canvas>
+        </div>
+        <div class="mp-result" id="mp-proc-texture-result">Chưa vẽ texture procedural.</div>
+        <div class="mp-result" id="mp-uv-result">Chưa phân tích UV — cần mesh có UV + index.</div>
+      </section>
     </div>
-    <div class="mp-result" id="mp-step2-result">Chưa kiểm tra — nhập model ở Bước 1 trước.</div>
+    <div class="mp-col mp-col-center">
+      <!-- Viewport + playback + progress + log -->
+      <section class="mp-stage">
+        <div class="mp-viewport" id="mp-viewport"><div class="mp-marker-overlay" id="mp-marker-overlay"></div></div>
+        <div class="mp-playback">
+          <button type="button" id="mp-play-btn" class="mp-btn mp-btn-primary">▶ Phát</button>
+          <button type="button" id="mp-stop-btn" class="mp-btn">■ Dừng</button>
+          <span class="mp-muted">Kéo chuột để xoay · lăn chuột để zoom.</span>
+        </div>
+        <div class="mp-progress" id="mp-progress" style="display:none">
+          <div class="mp-progress-top">
+            <span id="mp-progress-label">Đang chạy…</span>
+            <span id="mp-progress-pct">0%</span>
+          </div>
+          <div class="mp-progress-bar"><div class="mp-progress-fill" id="mp-progress-fill"></div></div>
+          <div class="mp-progress-bottom">
+            <span id="mp-progress-time"></span>
+            <button type="button" id="mp-progress-cancel" class="mp-btn mp-btn-small">Hủy</button>
+          </div>
+        </div>
+        <pre class="mp-log" id="mp-log"></pre>
+      </section>
+    </div>
+    <div class="mp-col mp-col-right">
+      <!-- ============ BƯỚC 2A — CĂN CHỈNH (TRANSFORM) ============ -->
+      <section class="mp-step" id="mp-transform">
+        <h2>Bước 2A — Căn chỉnh (Transform) — trước khi đặt marker</h2>
+        <p class="mp-note">Xoay mặt về phía trước, đưa về giữa tâm, chân lên mặt đất. Xem trước trực tiếp trong viewport (có bóng silhouette mờ dưới chân). <b>Phải đạt đủ 3 điều kiện mới được bấm "Tiếp theo".</b></p>
+        <p class="mp-note">⚠️ <b>Lưu ý Orc:</b> mũ giáp có sừng + giáp vai có gai là hình học lồi lõm phức tạp, dễ khiến AI nhầm khớp vai/cổ. Khi đặt marker vai ở bước sau, BỎ QUA giáp vai lồi lõm. Gợi ý: tách riêng giáp vai ra và gắn lại bằng tay trong Blender sau khi rig xong.</p>
+        <div class="mp-form">
+          <label>Xoay Y (quan trọng nhất):
+            <span class="mp-rot-presets">
+              <button type="button" class="mp-btn mp-btn-small" data-rot-y="0">0°</button>
+              <button type="button" class="mp-btn mp-btn-small" data-rot-y="90">90°</button>
+              <button type="button" class="mp-btn mp-btn-small" data-rot-y="180">180°</button>
+              <button type="button" class="mp-btn mp-btn-small" data-rot-y="-90">-90°</button>
+            </span>
+            <input type="range" id="mp-rot-y" min="-180" max="180" step="1" value="0"> <span id="mp-rot-y-val">0°</span>
+          </label>
+          <label>Xoay X: <input type="range" id="mp-rot-x" min="-30" max="30" step="1" value="0"> <span id="mp-rot-x-val">0°</span></label>
+          <label>Xoay Z: <input type="range" id="mp-rot-z" min="-30" max="30" step="1" value="0"> <span id="mp-rot-z-val">0°</span></label>
+          <label>Offset X (chỉ humanoid): <input type="range" id="mp-off-x" min="-0.5" max="0.5" step="0.01" value="0"> <span id="mp-off-x-val">0.00 m</span></label>
+          <label>Offset Y (chỉ humanoid): <input type="range" id="mp-off-y" min="-0.5" max="0.5" step="0.01" value="0"> <span id="mp-off-y-val">0.00 m</span></label>
+          <label>Chiều cao (m): <input type="number" id="mp-transform-height" value="1.7" min="0.3" max="3.0" step="0.05"> <span class="mp-muted">Mặc định 1.7 m cho humanoid; quadruped giữ nguyên kích thước gốc.</span></label>
+        </div>
+        <div class="mp-row">
+          <button type="button" id="mp-apply-transform-btn" class="mp-btn mp-btn-primary">↻ Áp dụng căn chỉnh</button>
+          <button type="button" id="mp-transform-next-btn" class="mp-btn" disabled>Tiếp theo: Đặt Marker →</button>
+        </div>
+        <div class="mp-result" id="mp-transform-result">Chưa căn chỉnh — nhập model ở Bước 1 rồi bấm "Áp dụng căn chỉnh".</div>
+        <div class="mp-result" id="mp-armor-warn"></div>
+      </section>
 
-    <h3>Vẽ texture procedural + xem UV islands / heatmap chồng lấn</h3>
-    <div class="mp-form">
-      <label>Màu nền: <input type="color" id="mp-proc-base" value="#c47b4a"></label>
-      <label>Chi tiết:
-        <select id="mp-proc-detail">
-          <option value="fabric">Vải (weave)</option>
-          <option value="scales">Vảy</option>
-          <option value="metal">Kim loại</option>
-          <option value="none">Trơn</option>
-        </select>
-      </label>
-      <label>Độ biến thiên roughness: <input type="range" id="mp-proc-rough" min="0" max="1" step="0.05" value="0.35"></label>
-      <label>Kích thước:
-        <select id="mp-proc-size">
-          <option value="128">128×128</option>
-          <option value="256" selected>256×256</option>
-          <option value="512">512×512</option>
-        </select>
-      </label>
-    </div>
-    <div class="mp-row">
-      <button type="button" id="mp-proc-texture-btn" class="mp-btn mp-btn-primary">🎨 Vẽ texture procedural + gán lên model</button>
-      <button type="button" id="mp-uv-btn" class="mp-btn">🗺 Phân tích UV islands + heatmap overlap</button>
-    </div>
-    <div class="mp-row">
-      <canvas id="mp-proc-texture-canvas" width="256" height="256" class="mp-tex-canvas" aria-label="Texture procedural"></canvas>
-      <canvas id="mp-uv-heatmap" width="160" height="160" class="mp-tex-canvas" aria-label="Heatmap chồng lấn UV"></canvas>
-    </div>
-    <div class="mp-result" id="mp-proc-texture-result">Chưa vẽ texture procedural.</div>
-    <div class="mp-result" id="mp-uv-result">Chưa phân tích UV — cần mesh có UV + index.</div>
-  </section>
+      <!-- ============ BƯỚC 2B — ĐẶT MARKER ============ -->
+      <section class="mp-step" id="mp-marker">
+        <h2>Bước 2B — Đặt Marker (7 nhóm, màu đúng Meshy)</h2>
+        <p class="mp-note">AI tự đặt trước, rồi <b>kéo-thả từng marker</b> trong viewport vào đúng vị trí <b>giải phẫu</b>. Symmetry bật mặc định — kéo 1 bên, bên kia đối xứng theo.</p>
+        <div class="mp-row">
+          <button type="button" id="mp-auto-markers-btn" class="mp-btn mp-btn-primary">🎯 AI tự đặt marker</button>
+          <label class="mp-check"><input type="checkbox" id="mp-marker-symmetry" checked> Symmetry (đối xứng 2 bên)</label>
+          <button type="button" id="mp-marker-walk-btn" class="mp-btn">▶ Xem trước đi bộ (2 giây)</button>
+          <button type="button" id="mp-apply-markers-btn" class="mp-btn mp-btn-primary">✓ Áp dụng marker vào rig</button>
+        </div>
+        <div class="mp-result" id="mp-marker-list">Chưa đặt marker — bấm "AI tự đặt marker" (cần model ở Bước 1).</div>
+        <div class="mp-result" id="mp-marker-result"></div>
+        <div class="mp-result" id="mp-marker-attempts">Số lần đặt lại: 0 / 2 (đặt lại lần 2 vẫn tệ thì phải sửa mesh, không cho đặt lần 3).</div>
+      </section>
 
-  <!-- ============ BƯỚC 2A — CĂN CHỈNH (TRANSFORM) ============ -->
-  <section class="mp-step" id="mp-transform">
-    <h2>Bước 2A — Căn chỉnh (Transform) — trước khi đặt marker</h2>
-    <p class="mp-note">Xoay mặt về phía trước, đưa về giữa tâm, chân lên mặt đất. Xem trước trực tiếp trong viewport (có bóng silhouette mờ dưới chân). <b>Phải đạt đủ 3 điều kiện mới được bấm "Tiếp theo".</b></p>
-    <p class="mp-note">⚠️ <b>Lưu ý Orc:</b> mũ giáp có sừng + giáp vai có gai là hình học lồi lõm phức tạp, dễ khiến AI nhầm khớp vai/cổ. Khi đặt marker vai ở bước sau, BỎ QUA giáp vai lồi lõm. Gợi ý: tách riêng giáp vai ra và gắn lại bằng tay trong Blender sau khi rig xong.</p>
-    <div class="mp-form">
-      <label>Xoay Y (quan trọng nhất):
-        <span class="mp-rot-presets">
-          <button type="button" class="mp-btn mp-btn-small" data-rot-y="0">0°</button>
-          <button type="button" class="mp-btn mp-btn-small" data-rot-y="90">90°</button>
-          <button type="button" class="mp-btn mp-btn-small" data-rot-y="180">180°</button>
-          <button type="button" class="mp-btn mp-btn-small" data-rot-y="-90">-90°</button>
-        </span>
-        <input type="range" id="mp-rot-y" min="-180" max="180" step="1" value="0"> <span id="mp-rot-y-val">0°</span>
-      </label>
-      <label>Xoay X: <input type="range" id="mp-rot-x" min="-30" max="30" step="1" value="0"> <span id="mp-rot-x-val">0°</span></label>
-      <label>Xoay Z: <input type="range" id="mp-rot-z" min="-30" max="30" step="1" value="0"> <span id="mp-rot-z-val">0°</span></label>
-      <label>Offset X (chỉ humanoid): <input type="range" id="mp-off-x" min="-0.5" max="0.5" step="0.01" value="0"> <span id="mp-off-x-val">0.00 m</span></label>
-      <label>Offset Y (chỉ humanoid): <input type="range" id="mp-off-y" min="-0.5" max="0.5" step="0.01" value="0"> <span id="mp-off-y-val">0.00 m</span></label>
-      <label>Chiều cao (m): <input type="number" id="mp-transform-height" value="1.7" min="0.3" max="3.0" step="0.05"> <span class="mp-muted">Mặc định 1.7 m cho humanoid; quadruped giữ nguyên kích thước gốc.</span></label>
-    </div>
-    <div class="mp-row">
-      <button type="button" id="mp-apply-transform-btn" class="mp-btn mp-btn-primary">↻ Áp dụng căn chỉnh</button>
-      <button type="button" id="mp-transform-next-btn" class="mp-btn" disabled>Tiếp theo: Đặt Marker →</button>
-    </div>
-    <div class="mp-result" id="mp-transform-result">Chưa căn chỉnh — nhập model ở Bước 1 rồi bấm "Áp dụng căn chỉnh".</div>
-    <div class="mp-result" id="mp-armor-warn"></div>
-  </section>
+      <!-- ============ BƯỚC 3 — AUTO-RIG ============ -->
+      <section class="mp-step" id="mp-step3">
+        <h2>Bước 3 — Auto-Rig (3 loại skeleton kiểu Meshy)</h2>
 
-  <!-- ============ BƯỚC 2B — ĐẶT MARKER ============ -->
-  <section class="mp-step" id="mp-marker">
-    <h2>Bước 2B — Đặt Marker (7 nhóm, màu đúng Meshy)</h2>
-    <p class="mp-note">AI tự đặt trước, rồi <b>kéo-thả từng marker</b> trong viewport vào đúng vị trí <b>giải phẫu</b>. Symmetry bật mặc định — kéo 1 bên, bên kia đối xứng theo.</p>
-    <div class="mp-row">
-      <button type="button" id="mp-auto-markers-btn" class="mp-btn mp-btn-primary">🎯 AI tự đặt marker</button>
-      <label class="mp-check"><input type="checkbox" id="mp-marker-symmetry" checked> Symmetry (đối xứng 2 bên)</label>
-      <button type="button" id="mp-marker-walk-btn" class="mp-btn">▶ Xem trước đi bộ (2 giây)</button>
-      <button type="button" id="mp-apply-markers-btn" class="mp-btn mp-btn-primary">✓ Áp dụng marker vào rig</button>
-    </div>
-    <div class="mp-result" id="mp-marker-list">Chưa đặt marker — bấm "AI tự đặt marker" (cần model ở Bước 1).</div>
-    <div class="mp-result" id="mp-marker-result"></div>
-    <div class="mp-result" id="mp-marker-attempts">Số lần đặt lại: 0 / 2 (đặt lại lần 2 vẫn tệ thì phải sửa mesh, không cho đặt lần 3).</div>
-  </section>
+        <h3>Rigging Check — kiểm tra trước khi rig (mô phỏng 1 credit)</h3>
+        <p class="mp-note">Mô phỏng Rigging Check của Meshy API (1 credit / lần trên API thật). <b>Fail ở đây KHÔNG chặn pipeline local</b> — chỉ báo trước khả năng fail khi gọi API Meshy thật.</p>
+        <div class="mp-row">
+          <button type="button" id="mp-rigcheck-btn" class="mp-btn mp-btn-primary">✅ Chạy Rigging Check (mô phỏng 1 credit)</button>
+        </div>
+        <div class="mp-result" id="mp-rigcheck-result">Chưa chạy — nhập model ở Bước 1 trước.</div>
 
-  <!-- ============ BƯỚC 3 — AUTO-RIG ============ -->
-  <section class="mp-step" id="mp-step3">
-    <h2>Bước 3 — Auto-Rig (3 loại skeleton kiểu Meshy)</h2>
+        <h3>Chọn skeleton + template</h3>
+        <div class="mp-form">
+          <label>Loại skeleton:
+            <select id="mp-rig-type">
+              <option value="auto">Tự nhận diện (khuyến nghị)</option>
+              <option value="humanoid">Humanoid (biped)</option>
+              <option value="quadruped">Quadruped (4 chân)</option>
+              <option value="smartrig">Smart Rig (Beta) — sinh vật nhiều chi</option>
+            </select>
+          </label>
+          <label>Preset loài quadruped:
+            <select id="mp-quad-species">
+              <option value="wolf" selected>Sói — cao 0.80 m, dài 1.15 m</option>
+              <option value="dog">Chó — cao 0.55 m, dài 0.85 m</option>
+              <option value="cat">Mèo — cao 0.35 m, dài 0.55 m</option>
+              <option value="horse">Ngựa — cao 1.60 m, dài 2.10 m</option>
+            </select>
+            <span class="mp-muted">Tỉ lệ thân của loài được scale theo chiều cao thật của model.</span>
+          </label>
+          <label>Skeleton Template:
+            <select id="mp-template">
+              <option value="meshyrig">MeshyRig v1 (mặc định, 24 xương, tính bằng cm)</option>
+              <option value="mixamo">Mixamo (22 xương)</option>
+              <option value="ue5_mannequin">UE5 Mannequin (23 xương lõi)</option>
+              <option value="max_biped">3ds Max Biped</option>
+              <option value="unity_humanoid">Unity Humanoid</option>
+              <option value="maya_human_ik">Maya HumanIK</option>
+              <option value="blender_rigify_basic_human">Blender Rigify (Basic Human)</option>
+              <option value="cc5_hd_neutral_base">CC5 HD Neutral Base</option>
+              <option value="daz_genesis9">DAZ Genesis 9</option>
+            </select>
+          </label>
+          <label>Chiều cao — height_meters (m):
+            <input type="number" id="mp-height" value="1.7" min="0.1" max="3" step="0.1">
+            <span class="mp-muted">Mặc định biped 1.7 m; quadruped giữ nguyên kích thước gốc.</span>
+          </label>
+          <label>Loại bàn tay:
+            <select id="mp-handtype">
+              <option value="normal">Bình thường (5 ngón)</option>
+              <option value="mitten">Găng tay / mitten (ít finger bone hơn)</option>
+              <option value="block">Khối đặc (không tách được ngón → 422)</option>
+            </select>
+          </label>
+          <label title="Chỉ biped. Chỉ là bone ngón tay — cử động tinh xảo vẫn cần keyframe thủ công.">
+            <input type="checkbox" id="mp-fingers"> Include Fingers (chỉ biped, không tăng credit)
+          </label>
+        </div>
+        <p class="mp-note" id="mp-template-note">MeshyRig v1 — 24 xương theo tài liệu Meshy CLI; tên xương theo convention Mixamo; file tính bằng cm. Template khác → file chuyển sang mét + dùng bone của skeleton đó. Animation sau đó kế thừa skeleton đã chọn.</p>
 
-    <h3>Rigging Check — kiểm tra trước khi rig (mô phỏng 1 credit)</h3>
-    <p class="mp-note">Mô phỏng Rigging Check của Meshy API (1 credit / lần trên API thật). <b>Fail ở đây KHÔNG chặn pipeline local</b> — chỉ báo trước khả năng fail khi gọi API Meshy thật.</p>
-    <div class="mp-row">
-      <button type="button" id="mp-rigcheck-btn" class="mp-btn mp-btn-primary">✅ Chạy Rigging Check (mô phỏng 1 credit)</button>
-    </div>
-    <div class="mp-result" id="mp-rigcheck-result">Chưa chạy — nhập model ở Bước 1 trước.</div>
+        <h3>Bảng Rig — tham số đầy đủ (theo tài liệu Meshy)</h3>
+        <table class="mp-table">
+          <thead><tr><th>Tham số</th><th>Mặc định / hợp lệ</th><th>Lỗi khi sai</th></tr></thead>
+          <tbody>
+            <tr><td>animation_type</td><td>biped (mặc định) / quadruped</td><td>400 — invalid_animation_type</td></tr>
+            <tr><td>skeleton_template</td><td>meshyrig (mặc định, 24 bone, cm) · mixamo · ue5_mannequin · max_biped · unity_humanoid · maya_human_ik · blender_rigify_basic_human · cc5_hd_neutral_base · daz_genesis9</td><td>400 — invalid_skeleton_template; kèm quadruped → 400</td></tr>
+            <tr><td>include_fingers</td><td>false (mặc định) · chỉ biped · tên bone ngón theo Mixamo · tay mitten ít bone hơn · không tăng credit</td><td>400 kèm quadruped; 422 khi chỉ rig được không có finger bone → không tính credit</td></tr>
+            <tr><td>height_meters</td><td>biped mặc định 1.7 m · quadruped không mặc định, giữ nguyên kích thước gốc</td><td>400 — invalid_height_meters (âm / = 0)</td></tr>
+            <tr><td>Giới hạn hình học</td><td>Tối đa 380.000 tris · remesh ≤ 300.000 (≤ 150.000 nếu quad topology)</td><td>400 — too_many_faces</td></tr>
+            <tr><td>Định dạng file</td><td>GLB bắt buộc cho API · 400 MB (URL) / 100 MB (data URI) · file &gt; 100 MB: tối đa 10.000.000 face · không Draco</td><td>400 — invalid_file_format / file_too_large / draco_not_supported</td></tr>
+            <tr><td>Hướng mặt</td><td>+Z</td><td>400 — facing_wrong (trang tự xoay được)</td></tr>
+            <tr><td>Asset bị từ chối</td><td>Mesh không texture · không phải humanoid/quadruped · chi không rõ · bas-relief · nhiều nhân vật trong 1 mesh</td><td>403 — bas_relief_rejected / untextured_mesh / multiple_characters; 422 — limbs_not_separated (không tính credit)</td></tr>
+          </tbody>
+        </table>
+        <p class="mp-note">Trang validate từng tham số đúng mã lỗi trên trước khi rig. Lỗi 422 (skeleton không khả dụng) không tính credit; lỗi 400/403 là lỗi validate trước khi task chạy nên cũng không tính credit.</p>
+        <div class="mp-row">
+          <button type="button" id="mp-rig-btn" class="mp-btn mp-btn-primary">🦴 Chạy Auto-Rig</button>
+        </div>
+        <div class="mp-result" id="mp-step3-result">Chưa rig.</div>
+        <div class="mp-result" id="mp-redzone-result"></div>
 
-    <h3>Chọn skeleton + template</h3>
-    <div class="mp-form">
-      <label>Loại skeleton:
-        <select id="mp-rig-type">
-          <option value="auto">Tự nhận diện (khuyến nghị)</option>
-          <option value="humanoid">Humanoid (biped)</option>
-          <option value="quadruped">Quadruped (4 chân)</option>
-          <option value="smartrig">Smart Rig (Beta) — sinh vật nhiều chi</option>
-        </select>
-      </label>
-      <label>Preset loài quadruped:
-        <select id="mp-quad-species">
-          <option value="wolf" selected>Sói — cao 0.80 m, dài 1.15 m</option>
-          <option value="dog">Chó — cao 0.55 m, dài 0.85 m</option>
-          <option value="cat">Mèo — cao 0.35 m, dài 0.55 m</option>
-          <option value="horse">Ngựa — cao 1.60 m, dài 2.10 m</option>
-        </select>
-        <span class="mp-muted">Tỉ lệ thân của loài được scale theo chiều cao thật của model.</span>
-      </label>
-      <label>Skeleton Template:
-        <select id="mp-template">
-          <option value="meshyrig">MeshyRig v1 (mặc định, 24 xương, tính bằng cm)</option>
-          <option value="mixamo">Mixamo (22 xương)</option>
-          <option value="ue5_mannequin">UE5 Mannequin (23 xương lõi)</option>
-          <option value="max_biped">3ds Max Biped</option>
-          <option value="unity_humanoid">Unity Humanoid</option>
-          <option value="maya_human_ik">Maya HumanIK</option>
-          <option value="blender_rigify_basic_human">Blender Rigify (Basic Human)</option>
-          <option value="cc5_hd_neutral_base">CC5 HD Neutral Base</option>
-          <option value="daz_genesis9">DAZ Genesis 9</option>
-        </select>
-      </label>
-      <label>Chiều cao — height_meters (m):
-        <input type="number" id="mp-height" value="1.7" min="0.1" max="3" step="0.1">
-        <span class="mp-muted">Mặc định biped 1.7 m; quadruped giữ nguyên kích thước gốc.</span>
-      </label>
-      <label>Loại bàn tay:
-        <select id="mp-handtype">
-          <option value="normal">Bình thường (5 ngón)</option>
-          <option value="mitten">Găng tay / mitten (ít finger bone hơn)</option>
-          <option value="block">Khối đặc (không tách được ngón → 422)</option>
-        </select>
-      </label>
-      <label title="Chỉ biped. Chỉ là bone ngón tay — cử động tinh xảo vẫn cần keyframe thủ công.">
-        <input type="checkbox" id="mp-fingers"> Include Fingers (chỉ biped, không tăng credit)
-      </label>
-    </div>
-    <p class="mp-note" id="mp-template-note">MeshyRig v1 — 24 xương theo tài liệu Meshy CLI; tên xương theo convention Mixamo; file tính bằng cm. Template khác → file chuyển sang mét + dùng bone của skeleton đó. Animation sau đó kế thừa skeleton đã chọn.</p>
+        <h3>So sánh 3 skeleton template trên cùng 1 model</h3>
+        <p class="mp-note">Đo lại Bone Heat + Test Rig cho từng template (meshyrig vs mixamo vs ue5_mannequin) trên cùng geometry — không đụng rig hiện tại.</p>
+        <div class="mp-row">
+          <button type="button" id="mp-compare-templates-btn" class="mp-btn mp-btn-primary">⚖️ So sánh 3 template</button>
+        </div>
+        <div class="mp-result" id="mp-template-compare-result">Chưa so sánh — chạy Auto-Rig trước.</div>
 
-    <h3>Bảng Rig — tham số đầy đủ (theo tài liệu Meshy)</h3>
-    <table class="mp-table">
-      <thead><tr><th>Tham số</th><th>Mặc định / hợp lệ</th><th>Lỗi khi sai</th></tr></thead>
-      <tbody>
-        <tr><td>animation_type</td><td>biped (mặc định) / quadruped</td><td>400 — invalid_animation_type</td></tr>
-        <tr><td>skeleton_template</td><td>meshyrig (mặc định, 24 bone, cm) · mixamo · ue5_mannequin · max_biped · unity_humanoid · maya_human_ik · blender_rigify_basic_human · cc5_hd_neutral_base · daz_genesis9</td><td>400 — invalid_skeleton_template; kèm quadruped → 400</td></tr>
-        <tr><td>include_fingers</td><td>false (mặc định) · chỉ biped · tên bone ngón theo Mixamo · tay mitten ít bone hơn · không tăng credit</td><td>400 kèm quadruped; 422 khi chỉ rig được không có finger bone → không tính credit</td></tr>
-        <tr><td>height_meters</td><td>biped mặc định 1.7 m · quadruped không mặc định, giữ nguyên kích thước gốc</td><td>400 — invalid_height_meters (âm / = 0)</td></tr>
-        <tr><td>Giới hạn hình học</td><td>Tối đa 380.000 tris · remesh ≤ 300.000 (≤ 150.000 nếu quad topology)</td><td>400 — too_many_faces</td></tr>
-        <tr><td>Định dạng file</td><td>GLB bắt buộc cho API · 400 MB (URL) / 100 MB (data URI) · file &gt; 100 MB: tối đa 10.000.000 face · không Draco</td><td>400 — invalid_file_format / file_too_large / draco_not_supported</td></tr>
-        <tr><td>Hướng mặt</td><td>+Z</td><td>400 — facing_wrong (trang tự xoay được)</td></tr>
-        <tr><td>Asset bị từ chối</td><td>Mesh không texture · không phải humanoid/quadruped · chi không rõ · bas-relief · nhiều nhân vật trong 1 mesh</td><td>403 — bas_relief_rejected / untextured_mesh / multiple_characters; 422 — limbs_not_separated (không tính credit)</td></tr>
-      </tbody>
-    </table>
-    <p class="mp-note">Trang validate từng tham số đúng mã lỗi trên trước khi rig. Lỗi 422 (skeleton không khả dụng) không tính credit; lỗi 400/403 là lỗi validate trước khi task chạy nên cũng không tính credit.</p>
-    <div class="mp-row">
-      <button type="button" id="mp-rig-btn" class="mp-btn mp-btn-primary">🦴 Chạy Auto-Rig</button>
-    </div>
-    <div class="mp-result" id="mp-step3-result">Chưa rig.</div>
-    <div class="mp-result" id="mp-redzone-result"></div>
+        <h3>Finger bones — chất lượng phụ thuộc topology bàn tay</h3>
+        <p class="mp-note">Ngón tách rõ → đủ bone (5 ngón × 2 đoạn / tay, tên theo Mixamo, vd <code>LeftHandThumb1</code>). Tay khối găng tay / mitten / stylized → ít bone hơn, animate cả bàn tay như 1 khối. Skeleton có thể có thêm bone phụ cho tóc / quần áo.</p>
+        <div class="mp-result" id="mp-finger-result">Chưa rig — đánh giá topology bàn tay sau khi rig.</div>
+        <table class="mp-table">
+          <thead><tr><th>Trường hợp bị từ chối</th><th>Mã lỗi</th><th>Credit</th><th>Cách xử lý</th></tr></thead>
+          <tbody id="mp-finger-cases"></tbody>
+        </table>
+        <p class="mp-note"><b>Quadruped:</b> tặng kèm walking + running. Nếu Meshy không tạo được 1 trong 2 thì URL tương ứng rỗng nhưng task vẫn thành công. Animation quadruped dùng được trên mọi rig quadruped bất kể tên loài.</p>
+      </section>
 
-    <h3>So sánh 3 skeleton template trên cùng 1 model</h3>
-    <p class="mp-note">Đo lại Bone Heat + Test Rig cho từng template (meshyrig vs mixamo vs ue5_mannequin) trên cùng geometry — không đụng rig hiện tại.</p>
-    <div class="mp-row">
-      <button type="button" id="mp-compare-templates-btn" class="mp-btn mp-btn-primary">⚖️ So sánh 3 template</button>
-    </div>
-    <div class="mp-result" id="mp-template-compare-result">Chưa so sánh — chạy Auto-Rig trước.</div>
+      <!-- ============ BƯỚC 4 — GÁN ANIMATION ============ -->
+      <section class="mp-step" id="mp-step4">
+        <h2>Bước 4 — Gán animation</h2>
+        <p class="mp-note"><b>Bản clone có 81 clip procedural + 2 clip quadruped mẫu; Meshy thật có 600+ preset.</b> Mọi clip ở đây là procedural (tổng hợp theo luật), không phải mocap thật. Hệ thống tự co giãn animation theo tỉ lệ model (đo scale factor).</p>
+        <div class="mp-result mp-hidden" id="mp-smartrig-warn">⚠️ <b>Smart Rig (Beta) KHÔNG dùng được animation library</b> (cả preset lẫn Text-to-Motion) — chỉ tải xuống dạng GLB. Đây là bước đệm; muốn animate phải export sang DCC (Blender/Maya).</div>
+        <p class="mp-note"><b>Ghi chú Animate (theo ảnh Meshy thật):</b> thư viện 600+ preset tự co giãn theo tỉ lệ model (kể cả Orc to lớn); Text-to-Motion mô tả bằng tiếng Việt hoặc tiếng Anh, tối đa 400 ký tự; quadruped chỉ có đi bộ; <b>KHÔNG có facial rig</b> — biểu cảm nhíu mày / gầm gừ phải export sang Blender/Maya làm blendshape.</p>
 
-    <h3>Finger bones — chất lượng phụ thuộc topology bàn tay</h3>
-    <p class="mp-note">Ngón tách rõ → đủ bone (5 ngón × 2 đoạn / tay, tên theo Mixamo, vd <code>LeftHandThumb1</code>). Tay khối găng tay / mitten / stylized → ít bone hơn, animate cả bàn tay như 1 khối. Skeleton có thể có thêm bone phụ cho tóc / quần áo.</p>
-    <div class="mp-result" id="mp-finger-result">Chưa rig — đánh giá topology bàn tay sau khi rig.</div>
-    <table class="mp-table">
-      <thead><tr><th>Trường hợp bị từ chối</th><th>Mã lỗi</th><th>Credit</th><th>Cách xử lý</th></tr></thead>
-      <tbody id="mp-finger-cases"></tbody>
-    </table>
-    <p class="mp-note"><b>Quadruped:</b> tặng kèm walking + running. Nếu Meshy không tạo được 1 trong 2 thì URL tương ứng rỗng nhưng task vẫn thành công. Animation quadruped dùng được trên mọi rig quadruped bất kể tên loài.</p>
-  </section>
+        <h3>Thư viện preset theo 5 category của Meshy</h3>
+        <p class="mp-note">Mỗi preset có ID / Name / Category / SubCategory / rig_type / Preview. <b>Quadruped chỉ có Walking</b> — rig quadruped mà chọn preset khác walking sẽ bị từ chối rõ ràng.</p>
+        <div class="mp-result" id="mp-clip-list">Chưa có rig — chạy Auto-Rig ở Bước 3 trước (thư viện vẫn xem được sau khi rig).</div>
 
-  <!-- ============ BƯỚC 4 — GÁN ANIMATION ============ -->
-  <section class="mp-step" id="mp-step4">
-    <h2>Bước 4 — Gán animation</h2>
-    <p class="mp-note"><b>Bản clone có 81 clip procedural + 2 clip quadruped mẫu; Meshy thật có 600+ preset.</b> Mọi clip ở đây là procedural (tổng hợp theo luật), không phải mocap thật. Hệ thống tự co giãn animation theo tỉ lệ model (đo scale factor).</p>
-    <div class="mp-result mp-hidden" id="mp-smartrig-warn">⚠️ <b>Smart Rig (Beta) KHÔNG dùng được animation library</b> (cả preset lẫn Text-to-Motion) — chỉ tải xuống dạng GLB. Đây là bước đệm; muốn animate phải export sang DCC (Blender/Maya).</div>
-    <p class="mp-note"><b>Ghi chú Animate (theo ảnh Meshy thật):</b> thư viện 600+ preset tự co giãn theo tỉ lệ model (kể cả Orc to lớn); Text-to-Motion mô tả bằng tiếng Việt hoặc tiếng Anh, tối đa 400 ký tự; quadruped chỉ có đi bộ; <b>KHÔNG có facial rig</b> — biểu cảm nhíu mày / gầm gừ phải export sang Blender/Maya làm blendshape.</p>
+        <h3>Text-to-Motion (tổng hợp theo luật — KHÔNG phải API Meshy thật)</h3>
+        <p class="mp-note">Text-to-Motion thật của Meshy cần API + credit, chỉ biped, task chỉ giữ 3 ngày. Bản trong trang tổng hợp theo luật + Motion Matching trên clip có sẵn.</p>
+        <div class="mp-form mp-t2m">
+          <label class="mp-t2m-prompt">Mô tả động tác:
+            <input type="text" id="mp-t2m-prompt" maxlength="400" placeholder="vd: một người nhảy lên và xoay người" value="một người nhảy lên và xoay người">
+            <span class="mp-muted" id="mp-t2m-chars">0 / 400 ký tự</span>
+          </label>
+          <label>Mode:
+            <select id="mp-t2m-mode">
+              <option value="prime" selected>Prime — 10 credit, trả FBX, chất lượng cao hơn (mặc định)</option>
+              <option value="swift">Swift — 3 credit, trả BVH, nhanh/rẻ</option>
+            </select>
+          </label>
+          <label>Duration (giây):
+            <select id="mp-t2m-duration">
+              <option>2</option><option>2.5</option><option>3</option><option>3.5</option><option>4</option>
+              <option>4.5</option><option selected>5</option><option>5.5</option><option>6</option>
+              <option>6.5</option><option>7</option><option>7.5</option><option>8</option>
+              <option>8.5</option><option>9</option><option>9.5</option><option>10</option>
+            </select>
+          </label>
+          <button type="button" id="mp-t2m-btn" class="mp-btn mp-btn-primary">✨ Sinh clip từ mô tả</button>
+        </div>
+        <div class="mp-result" id="mp-t2m-result"></div>
 
-    <h3>Thư viện preset theo 5 category của Meshy</h3>
-    <p class="mp-note">Mỗi preset có ID / Name / Category / SubCategory / rig_type / Preview. <b>Quadruped chỉ có Walking</b> — rig quadruped mà chọn preset khác walking sẽ bị từ chối rõ ràng.</p>
-    <div class="mp-result" id="mp-clip-list">Chưa có rig — chạy Auto-Rig ở Bước 3 trước (thư viện vẫn xem được sau khi rig).</div>
+        <h3>Blend 2 preset</h3>
+        <p class="mp-note">Trộn 2 preset theo trọng số (ví dụ đi bộ + vẫy tay) — đo độ lệch góc khớp so với 2 clip gốc.</p>
+        <div class="mp-form">
+          <label>Clip A: <select id="mp-blend-a"></select></label>
+          <label>Clip B: <select id="mp-blend-b"></select></label>
+          <label>Trọng số B: <input type="range" id="mp-blend-w" min="0" max="1" step="0.05" value="0.5"> <span id="mp-blend-w-val">50%</span></label>
+        </div>
+        <div class="mp-row">
+          <button type="button" id="mp-blend-btn" class="mp-btn mp-btn-primary">🔀 Blend 2 preset</button>
+          <button type="button" id="mp-blend-play-btn" class="mp-btn">▶ Phát blend</button>
+          <button type="button" id="mp-blend-add-btn" class="mp-btn">+ Thêm blend vào danh sách ghép</button>
+        </div>
+        <div class="mp-result" id="mp-blend-result">Chưa blend.</div>
 
-    <h3>Text-to-Motion (tổng hợp theo luật — KHÔNG phải API Meshy thật)</h3>
-    <p class="mp-note">Text-to-Motion thật của Meshy cần API + credit, chỉ biped, task chỉ giữ 3 ngày. Bản trong trang tổng hợp theo luật + Motion Matching trên clip có sẵn.</p>
-    <div class="mp-form mp-t2m">
-      <label class="mp-t2m-prompt">Mô tả động tác:
-        <input type="text" id="mp-t2m-prompt" maxlength="400" placeholder="vd: một người nhảy lên và xoay người" value="một người nhảy lên và xoay người">
-        <span class="mp-muted" id="mp-t2m-chars">0 / 400 ký tự</span>
-      </label>
-      <label>Mode:
-        <select id="mp-t2m-mode">
-          <option value="prime" selected>Prime — 10 credit, trả FBX, chất lượng cao hơn (mặc định)</option>
-          <option value="swift">Swift — 3 credit, trả BVH, nhanh/rẻ</option>
-        </select>
-      </label>
-      <label>Duration (giây):
-        <select id="mp-t2m-duration">
-          <option>2</option><option>2.5</option><option>3</option><option>3.5</option><option>4</option>
-          <option>4.5</option><option selected>5</option><option>5.5</option><option>6</option>
-          <option>6.5</option><option>7</option><option>7.5</option><option>8</option>
-          <option>8.5</option><option>9</option><option>9.5</option><option>10</option>
-        </select>
-      </label>
-      <button type="button" id="mp-t2m-btn" class="mp-btn mp-btn-primary">✨ Sinh clip từ mô tả</button>
-    </div>
-    <div class="mp-result" id="mp-t2m-result"></div>
+        <h3>Cầu nối video-mocap → rig Meshy</h3>
+        <p class="mp-note">Dùng video người thật để tạo motion rồi áp lên rig Meshy — tái dùng flow MediaPipe của repo (PoseLandmarker, fps 5, model lite). Video là mocap thật, không phải clip procedural.</p>
+        <div class="mp-form">
+          <label>Video (mp4, người thật, toàn thân): <input type="file" id="mp-video-file" accept="video/*"></label>
+          <label>FPS trích xuất:
+            <select id="mp-video-fps">
+              <option value="3">3 fps (nhanh nhất)</option>
+              <option value="5" selected>5 fps (khuyến nghị)</option>
+              <option value="10">10 fps (chậm hơn)</option>
+            </select>
+          </label>
+        </div>
+        <div class="mp-row">
+          <button type="button" id="mp-video-mocap-btn" class="mp-btn mp-btn-primary">🎥 Video → Motion (MediaPipe)</button>
+        </div>
+        <div class="mp-result" id="mp-video-result">Chưa chạy video-mocap — cần rig trước (Bước 3).</div>
 
-    <h3>Blend 2 preset</h3>
-    <p class="mp-note">Trộn 2 preset theo trọng số (ví dụ đi bộ + vẫy tay) — đo độ lệch góc khớp so với 2 clip gốc.</p>
-    <div class="mp-form">
-      <label>Clip A: <select id="mp-blend-a"></select></label>
-      <label>Clip B: <select id="mp-blend-b"></select></label>
-      <label>Trọng số B: <input type="range" id="mp-blend-w" min="0" max="1" step="0.05" value="0.5"> <span id="mp-blend-w-val">50%</span></label>
-    </div>
-    <div class="mp-row">
-      <button type="button" id="mp-blend-btn" class="mp-btn mp-btn-primary">🔀 Blend 2 preset</button>
-      <button type="button" id="mp-blend-play-btn" class="mp-btn">▶ Phát blend</button>
-      <button type="button" id="mp-blend-add-btn" class="mp-btn">+ Thêm blend vào danh sách ghép</button>
-    </div>
-    <div class="mp-result" id="mp-blend-result">Chưa blend.</div>
+        <h3>Bảng Animation — tham số Animation API</h3>
+        <table class="mp-table">
+          <thead><tr><th>Tham số</th><th>Mặc định / hợp lệ</th><th>Lỗi khi sai</th></tr></thead>
+          <tbody>
+            <tr><td>rig_task_id</td><td>Bắt buộc, phải SUCCEEDED</td><td>400 — missing_rig_task_id / rig_task_not_succeeded</td></tr>
+            <tr><td>action_id / action_ids</td><td>1–10 action, không trùng lặp, rig_type phải khớp; mỗi action 1 clip riêng; tính credit từng action; danh sách 1 ID = action_id</td><td>400 — no_actions / too_many_actions / duplicate_action / rig_type_mismatch</td></tr>
+            <tr><td>motion_task_id</td><td>Copy-on-create: animation task copy clip của motion task lúc tạo; clip đầu ra tên retarget_clip; hết hạn 3 ngày</td><td>—</td></tr>
+            <tr><td>post_process</td><td>change_fps 24/25/30/60 (mặc định 30) · fbx2usdz · extract_armature</td><td>400 — invalid_fps; không có FBX → task fail + hoàn credit</td></tr>
+          </tbody>
+        </table>
+        <h3>Text-to-Motion — Prime vs Swift</h3>
+        <table class="mp-table">
+          <thead><tr><th></th><th>Prime (mặc định)</th><th>Swift</th></tr></thead>
+          <tbody>
+            <tr><td>Credit</td><td>10 credit</td><td>3 credit</td></tr>
+            <tr><td>Trả về</td><td>FBX</td><td>BVH</td></tr>
+            <tr><td>Chất lượng</td><td>Cao hơn</td><td>Cơ bản, nhanh/rẻ</td></tr>
+            <tr><td>Prompt</td><td colspan="2">Tối đa 400 ký tự (vượt → 400)</td></tr>
+            <tr><td>Duration</td><td colspan="2">2–10 giây, bước 0.5s (ngoài khoảng/sai bước → 400)</td></tr>
+            <tr><td>Rig</td><td colspan="2">Chỉ biped (quadruped → từ chối 400); task giữ 3 ngày</td></tr>
+          </tbody>
+        </table>
+        <h3>Tùy chọn tải xuống</h3>
+        <div class="mp-form">
+          <label><input type="radio" name="mp-download-mode" value="all" checked> All Added — tất cả clip đã thêm, 1 file</label>
+          <label><input type="radio" name="mp-download-mode" value="current"> Current — chỉ clip đang phát</label>
+        </div>
+        <p class="mp-note">Định dạng đầu ra: FBX / GLB / USDZ — <b>trình duyệt chỉ xuất được GLB</b> (FBX/USDZ cần Blender hoặc công cụ ngoài).</p>
 
-    <h3>Cầu nối video-mocap → rig Meshy</h3>
-    <p class="mp-note">Dùng video người thật để tạo motion rồi áp lên rig Meshy — tái dùng flow MediaPipe của repo (PoseLandmarker, fps 5, model lite). Video là mocap thật, không phải clip procedural.</p>
-    <div class="mp-form">
-      <label>Video (mp4, người thật, toàn thân): <input type="file" id="mp-video-file" accept="video/*"></label>
-      <label>FPS trích xuất:
-        <select id="mp-video-fps">
-          <option value="3">3 fps (nhanh nhất)</option>
-          <option value="5" selected>5 fps (khuyến nghị)</option>
-          <option value="10">10 fps (chậm hơn)</option>
-        </select>
-      </label>
-    </div>
-    <div class="mp-row">
-      <button type="button" id="mp-video-mocap-btn" class="mp-btn mp-btn-primary">🎥 Video → Motion (MediaPipe)</button>
-    </div>
-    <div class="mp-result" id="mp-video-result">Chưa chạy video-mocap — cần rig trước (Bước 3).</div>
+        <h3>Danh sách ghép (tối đa 10 preset / 1 file — như Animation API Meshy)</h3>
+        <div class="mp-form">
+          <label>FPS xuất:
+            <select id="mp-fps">
+              <option>24</option><option>25</option><option selected>30</option><option>60</option>
+            </select>
+          </label>
+          <span class="mp-muted" id="mp-scale-info">Chưa đo scale.</span>
+        </div>
+        <div class="mp-result" id="mp-merge-list">Chưa chọn clip nào.</div>
+        <div class="mp-result" id="mp-step4-result"></div>
+      </section>
 
-    <h3>Bảng Animation — tham số Animation API</h3>
-    <table class="mp-table">
-      <thead><tr><th>Tham số</th><th>Mặc định / hợp lệ</th><th>Lỗi khi sai</th></tr></thead>
-      <tbody>
-        <tr><td>rig_task_id</td><td>Bắt buộc, phải SUCCEEDED</td><td>400 — missing_rig_task_id / rig_task_not_succeeded</td></tr>
-        <tr><td>action_id / action_ids</td><td>1–10 action, không trùng lặp, rig_type phải khớp; mỗi action 1 clip riêng; tính credit từng action; danh sách 1 ID = action_id</td><td>400 — no_actions / too_many_actions / duplicate_action / rig_type_mismatch</td></tr>
-        <tr><td>motion_task_id</td><td>Copy-on-create: animation task copy clip của motion task lúc tạo; clip đầu ra tên retarget_clip; hết hạn 3 ngày</td><td>—</td></tr>
-        <tr><td>post_process</td><td>change_fps 24/25/30/60 (mặc định 30) · fbx2usdz · extract_armature</td><td>400 — invalid_fps; không có FBX → task fail + hoàn credit</td></tr>
-      </tbody>
-    </table>
-    <h3>Text-to-Motion — Prime vs Swift</h3>
-    <table class="mp-table">
-      <thead><tr><th></th><th>Prime (mặc định)</th><th>Swift</th></tr></thead>
-      <tbody>
-        <tr><td>Credit</td><td>10 credit</td><td>3 credit</td></tr>
-        <tr><td>Trả về</td><td>FBX</td><td>BVH</td></tr>
-        <tr><td>Chất lượng</td><td>Cao hơn</td><td>Cơ bản, nhanh/rẻ</td></tr>
-        <tr><td>Prompt</td><td colspan="2">Tối đa 400 ký tự (vượt → 400)</td></tr>
-        <tr><td>Duration</td><td colspan="2">2–10 giây, bước 0.5s (ngoài khoảng/sai bước → 400)</td></tr>
-        <tr><td>Rig</td><td colspan="2">Chỉ biped (quadruped → từ chối 400); task giữ 3 ngày</td></tr>
-      </tbody>
-    </table>
-    <h3>Tùy chọn tải xuống</h3>
-    <div class="mp-form">
-      <label><input type="radio" name="mp-download-mode" value="all" checked> All Added — tất cả clip đã thêm, 1 file</label>
-      <label><input type="radio" name="mp-download-mode" value="current"> Current — chỉ clip đang phát</label>
+      <!-- ============ BƯỚC 5 — EXPORT ============ -->
+      <section class="mp-step" id="mp-step5">
+        <h2>Bước 5 — Export</h2>
+        <p class="mp-note"><b>Trung thực:</b> trình duyệt KHÔNG xuất được FBX / USDZ — chỉ GLB + BVH + script Blender. FBX làm trong Blender / Unity / Unreal từ file GLB. Rigged GLB tặng kèm walk + run (như Meshy API thật tặng kèm 2 clip cơ bản).</p>
+        <div class="mp-form">
+          <label>Preset theo đích:
+            <select id="mp-export-preset">
+              <option value="unity">Unity (Humanoid)</option>
+              <option value="unreal">Unreal (Mannequin)</option>
+              <option value="blender">Blender</option>
+              <option value="godot">Godot</option>
+              <option value="apple-ar">Apple AR (USDZ — cần convert ngoài)</option>
+            </select>
+          </label>
+        </div>
+        <h3>Post-processing (kiểu Animation API)</h3>
+        <div class="mp-form">
+          <label><input type="checkbox" id="mp-pp-fps" checked> change_fps (đổi FPS khi xuất)</label>
+          <label><input type="checkbox" id="mp-pp-usdz"> fbx2usdz (cần FBX — trình duyệt không có → task fail + hoàn credit)</label>
+          <label><input type="checkbox" id="mp-pp-armature"> extract_armature (cần FBX — trình duyệt không có → task fail + hoàn credit)</label>
+        </div>
+        <div class="mp-row">
+          <button type="button" id="mp-export-glb-btn" class="mp-btn mp-btn-primary">📦 Xuất GLB (N clip trong 1 file)</button>
+          <button type="button" id="mp-export-bvh-btn" class="mp-btn">📄 Xuất BVH</button>
+          <button type="button" id="mp-export-blender-btn" class="mp-btn">🐍 Xuất script Blender .py</button>
+          <button type="button" id="mp-export-manifest-btn" class="mp-btn">🧾 Tải biên nhận (manifest JSON)</button>
+        </div>
+        <div class="mp-result" id="mp-receipt">Chưa xuất.</div>
+        <div class="mp-result" id="mp-step5-result"></div>
+      </section>
     </div>
-    <p class="mp-note">Định dạng đầu ra: FBX / GLB / USDZ — <b>trình duyệt chỉ xuất được GLB</b> (FBX/USDZ cần Blender hoặc công cụ ngoài).</p>
+  </div>
 
-    <h3>Danh sách ghép (tối đa 10 preset / 1 file — như Animation API Meshy)</h3>
-    <div class="mp-form">
-      <label>FPS xuất:
-        <select id="mp-fps">
-          <option>24</option><option>25</option><option selected>30</option><option>60</option>
-        </select>
-      </label>
-      <span class="mp-muted" id="mp-scale-info">Chưa đo scale.</span>
-    </div>
-    <div class="mp-result" id="mp-merge-list">Chưa chọn clip nào.</div>
-    <div class="mp-result" id="mp-step4-result"></div>
-  </section>
-
-  <!-- ============ BƯỚC 5 — EXPORT ============ -->
-  <section class="mp-step" id="mp-step5">
-    <h2>Bước 5 — Export</h2>
-    <p class="mp-note"><b>Trung thực:</b> trình duyệt KHÔNG xuất được FBX / USDZ — chỉ GLB + BVH + script Blender. FBX làm trong Blender / Unity / Unreal từ file GLB. Rigged GLB tặng kèm walk + run (như Meshy API thật tặng kèm 2 clip cơ bản).</p>
-    <div class="mp-form">
-      <label>Preset theo đích:
-        <select id="mp-export-preset">
-          <option value="unity">Unity (Humanoid)</option>
-          <option value="unreal">Unreal (Mannequin)</option>
-          <option value="blender">Blender</option>
-          <option value="godot">Godot</option>
-          <option value="apple-ar">Apple AR (USDZ — cần convert ngoài)</option>
-        </select>
-      </label>
-    </div>
-    <h3>Post-processing (kiểu Animation API)</h3>
-    <div class="mp-form">
-      <label><input type="checkbox" id="mp-pp-fps" checked> change_fps (đổi FPS khi xuất)</label>
-      <label><input type="checkbox" id="mp-pp-usdz"> fbx2usdz (cần FBX — trình duyệt không có → task fail + hoàn credit)</label>
-      <label><input type="checkbox" id="mp-pp-armature"> extract_armature (cần FBX — trình duyệt không có → task fail + hoàn credit)</label>
-    </div>
-    <div class="mp-row">
-      <button type="button" id="mp-export-glb-btn" class="mp-btn mp-btn-primary">📦 Xuất GLB (N clip trong 1 file)</button>
-      <button type="button" id="mp-export-bvh-btn" class="mp-btn">📄 Xuất BVH</button>
-      <button type="button" id="mp-export-blender-btn" class="mp-btn">🐍 Xuất script Blender .py</button>
-      <button type="button" id="mp-export-manifest-btn" class="mp-btn">🧾 Tải biên nhận (manifest JSON)</button>
-    </div>
-    <div class="mp-result" id="mp-receipt">Chưa xuất.</div>
-    <div class="mp-result" id="mp-step5-result"></div>
-  </section>
-
-  <!-- ============ MESHY CLOUD (mô phỏng) ============ -->
+    <!-- ============ MESHY CLOUD (mô phỏng) ============ -->
   <section class="mp-step" id="mp-cloud">
     <h2>Meshy Cloud — mô phỏng trong trình duyệt</h2>
     <p class="mp-note">Chạy local nhưng theo đúng mô hình task của Meshy: chuỗi job nối nhau bằng task_id, trạng thái queued / processing / succeeded / failed, poll trạng thái, giới hạn đồng thời, retry khi fail, timeout 300s.</p>
@@ -503,7 +509,7 @@
     <div class="mp-result" id="mp-savings-result"></div>
 
     <h3>Credit optimizer + ngân sách tháng</h3>
-    <p class="mp-note">Nhập danh sách nhân vật + animation → tính phương án rẻ nhất (web miễn phí vs API, Swift vs Prime, gom batch) + theo dõi hạn mức Free 100 credit/tháng.</p>
+    <p class="mp-note">Nhập danh sách nhân vật + animation → tính phương án rẻ nhất (web miễn phí vs API, Swift vs Prime, gom batch) + theo dõi hạn mức gói Free hàng tháng (xem bảng credit ở trên).</p>
     <div class="mp-form">
       <label>Số nhân vật: <input type="number" id="mp-opt-chars" value="2" min="1" max="20" step="1" style="width:4em"></label>
       <label>Action / nhân vật: <input type="number" id="mp-opt-actions" value="3" min="0" max="10" step="1" style="width:4em"></label>
@@ -537,7 +543,7 @@
     <div class="mp-result" id="mp-task-history-note"></div>
   </section>
 
-  <!-- ============ API CODE GENERATOR ============ -->
+    <!-- ============ API CODE GENERATOR ============ -->
   <section class="mp-step" id="mp-codegen">
     <h2>API Code Generator — sinh code theo cấu hình đã chọn</h2>
     <p class="mp-note"><b>Trang KHÔNG BAO GIỜ hỏi hoặc lưu API key.</b> Code sinh ra dùng placeholder <code>MESHY_API_KEY</code> — thay bằng key thật trong biến môi trường của bạn. Code chạy được (curl / Python / JS) theo đúng template / fingers / height / action_ids / prompt đã chọn trên trang.</p>
@@ -558,7 +564,7 @@
     <div class="mp-result" id="mp-codegen-note"></div>
   </section>
 
-  <!-- ============ CHẨN ĐOÁN & KHẮC PHỤC ============ -->
+    <!-- ============ CHẨN ĐOÁN & KHẮC PHỤC ============ -->
   <section class="mp-step" id="mp-diagnosis">
     <h2>Chẩn đoán &amp; khắc phục — 4 lỗi phổ biến</h2>
     <p class="mp-note">Mỗi lỗi gắn với nút kiểm tra trong trang. Bấm "Chạy tất cả" để chẩn đoán nhân vật hiện tại.</p>
@@ -587,7 +593,7 @@
     <div class="mp-result" id="mp-diag5-result">Chưa chẩn đoán rig — nhập model + rig trước.</div>
   </section>
 
-  <!-- ============ BẢNG MÃ LỖI ============ -->
+    <!-- ============ BẢNG MÃ LỖI ============ -->
   <section class="mp-step" id="mp-errors">
     <h2>Bảng mã lỗi — tra cứu</h2>
     <p class="mp-note">Validator trong trang trả đúng mã dưới đây. Lỗi 422 (skeleton không khả dụng) không tính credit; lỗi 400/403 là lỗi validate trước khi task chạy nên cũng không tính credit. 429: chờ theo header Retry-After rồi thử lại.</p>
@@ -603,7 +609,7 @@
     </table>
   </section>
 
-  <!-- ============ MESHYRIG NGHIÊN CỨU ============ -->
+    <!-- ============ MESHYRIG NGHIÊN CỨU ============ -->
   <section class="mp-step" id="mp-meshyrig">
     <h2>MeshyRig — nghiên cứu (công bố 27/10/2026)</h2>
     <p class="mp-note"><b>Đây là nghiên cứu, chưa phải sản phẩm thương mại.</b> MeshyRig là hệ thống agent-driven dùng vision-language model để rig: 3 cấp — (1) template có sẵn, (2) skeleton primitives đặt bone trực tiếp lên model, (3) custom algorithm — agent tự viết code rig trong sandbox cho trường hợp lạ.</p>
@@ -626,7 +632,7 @@
     <div class="mp-result" id="mp-thickness-result">Chưa chạy demo.</div>
   </section>
 
-  <!-- ============ KIẾN THỨC ============ -->
+    <!-- ============ KIẾN THỨC ============ -->
   <section class="mp-step" id="mp-knowledge">
     <h2>Kiến thức — Meshy so với các công cụ khác</h2>
     <h3>So sánh Meshy vs AccuRIG vs Mixamo vs Rigify vs Auto-Rig Pro</h3>

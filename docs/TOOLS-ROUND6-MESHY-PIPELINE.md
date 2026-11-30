@@ -524,3 +524,50 @@ lại trong trình duyệt thật sau sửa + sửa 2 lỗi Medium M3/M4.
   dòng tổng kết** (chạy `node test/test-*.js` từng suite, chỉ cộng dòng
   tổng kết cuối mỗi suite; lưu ý: vòng chạy đầu bị sai mẫu grep nên
   3 suite basicaccurig báo NO-SUMMARY oan — đã sửa mẫu và chạy lại).
+
+## Thiết kế lại bố cục (2026-11-30) — grid 3 cột, viewer trong luồng
+
+- Lý do: ảnh user gửi (mockup Gemini) cho thấy viewer 3D nổi đè lên các
+  panel, cột phải tràn khỏi mép màn hình, nhiều panel trùng nhau, chữ lỗi.
+  Kiểm tra code thật: các chuỗi lỗi trong ảnh ("7 colorre", "sackyse",
+  "60F / F:X") và các panel trùng (Bước 2A/2B/5 ×2, "Polygon optimization"
+  ×2, "Material" ×3) KHÔNG có trong code — ảnh là mockup, không phải chụp
+  trang thật. Trang thật trước đây là 1 cột hẹp (max-width 1100px), không
+  có lỗi đè nhau nhưng không giống dashboard Meshy và bảng rộng vẫn có thể
+  tràn ở màn hẹp.
+- Đổi (chỉ `tools/meshy-pipeline.html` + `css/meshy-pipeline.css`, KHÔNG
+  sửa JS, KHÔNG đổi id/handler/nút nào):
+  - `.mp-grid` 3 cột `repeat(3, minmax(0,1fr))`: trái Bước 1/1B/2, giữa
+    viewer + log, phải Bước 2A/2B/3/4/5; trang width 100%, bỏ cap 1100px.
+    ≤1279px: 2 cột, viewer chiếm trọn hàng trên. ≤767px (390 portrait):
+    1 cột xếp chồng, viewer trong luồng sau nhóm Bước 1.
+  - Viewer trong luồng: `.mp-viewport` dùng `aspect-ratio: 4/3` (16/9 ở
+    2 cột) thay vì `height: 420px` cố định; canvas lấp đầy ô; nút Phát/
+    Dừng + progress + log nằm dưới canvas trong cùng panel; stage
+    `position: static` — không absolute/fixed, không modal tự mở.
+  - Chống tràn: `box-sizing: border-box` toàn trang, `min-width: 0` trên
+    mọi cột/panel/form, bảng `.mp-table` cuộn ngang trong panel của nó,
+    label trong form được `flex-wrap: wrap` (lỗi thật tìm ra: hàng "Xoay
+    Y" của Bước 2A không wrap nên tràn 31px ở 390px và 39px ở 768px —
+    đã sửa bằng cách cho label + preset wrap và slider co giãn).
+  - Dòng "Gói Free: 100 credit / tháng" nay chỉ còn đúng 1 lần (hàng
+    trong bảng credit); ghi chú ở máy tính credit đã bỏ số lặp. Dòng kết
+    quả ngân sách do JS sinh ("Ngân sách tháng (Free 100 credit)...")
+    vẫn giữ — đó là số liệu tính được, không phải nhãn trùng, và có test
+    Node giữ nguyên kỳ vọng (`opt: rẻ nhất vừa gói Free 100`).
+  - Tracking Log giữ `max-height: 220px` + `overflow: auto` trong luồng.
+- Kiểm chứng trình duyệt thật (headless Chromium, bằng chứng ở
+  `~/workspace/meshy-redesign-test/` — NGOÀI repo): **26/26 PASS, 0
+  console error** — 390/768/1280/1919px đều không tràn ngang
+  (`scrollWidth == innerWidth`), 139 nút kiểm tra không nút nào chồng
+  nhau, 14 section id mỗi cái đúng 1 lần, viewer không che panel nào,
+  canvas lấp đầy ô viewer, log có max-height + thanh cuộn riêng. Tạo
+  nhân vật mẫu Orc ở 1280px: render được (canvas 379×284).
+- Test Node sau thiết kế lại: **453 PASS / 0 FAIL** (không đổi kỳ vọng —
+  test này không kiểm tra DOM, chỉ kiểm tra module thuần).
+- Giới hạn còn lại: bảng nhiều cột (so sánh 6 cột, bảng Rig) cuộn ngang
+  trong panel ở màn hẹp — nội dung xem được hết nhưng phải vuốt ngang
+  trong panel; cột giữa ngắn hơn 2 cột bên nên có khoảng trống dưới
+  viewer ở desktop (cố ý, `align-items: start`); trang 1 cột ở 390px
+  rất dài (~32.700px) — là bản chất của trang nhiều nội dung; chưa thử
+  trên điện thoại thật.

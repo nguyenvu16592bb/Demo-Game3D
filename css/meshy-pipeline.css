@@ -1,5 +1,10 @@
-/* meshy-pipeline.css — Meshy Pipeline page styles (mp- prefix, self-contained). */
+/* meshy-pipeline.css — Meshy Pipeline page styles (mp- prefix, self-contained).
+   Layout (redesign 2026-11-30): 3-column CSS grid on desktop — left: Steps 1/1B/2,
+   center: 3D viewer + log (in-flow, never a floating overlay), right: Steps
+   2A/2B/3/4/5. No fixed page width, every column is minmax(0,1fr) so nothing
+   can overflow horizontally; secondary sections stack full-width below. */
 .mp-page { background: #0f1216; color: #e8ecf1; font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; margin: 0; }
+.mp-page *, .mp-page *::before, .mp-page *::after { box-sizing: border-box; }
 .mp-page a { color: #7fb3ff; }
 .mp-header { display: flex; flex-wrap: wrap; gap: 12px; align-items: flex-start; padding: 14px 18px; background: #171b21; border-bottom: 1px solid #2a313c; }
 .mp-home { color: #7fb3ff; text-decoration: none; font-weight: 600; padding-top: 6px; }
@@ -7,10 +12,17 @@
 .mp-title h1 { margin: 0; font-size: 22px; }
 .mp-sub { margin: 4px 0 0; color: #9aa5b1; font-size: 13px; line-height: 1.5; }
 .mp-status { background: #1e2530; border: 1px solid #2a313c; border-radius: 8px; padding: 8px 12px; font-size: 13px; max-width: 420px; }
-.mp-main { max-width: 1100px; margin: 0 auto; padding: 16px; display: flex; flex-direction: column; gap: 16px; }
-.mp-stage { background: #171b21; border: 1px solid #2a313c; border-radius: 10px; padding: 12px; }
-.mp-viewport { width: 100%; height: 420px; background: #14181f; border-radius: 8px; overflow: hidden; }
-.mp-viewport canvas { display: block; }
+
+/* ---- main layout: full width, no fixed cap ---- */
+.mp-main { width: 100%; margin: 0; padding: 16px; display: flex; flex-direction: column; gap: 16px; min-width: 0; }
+.mp-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px; align-items: start; width: 100%; min-width: 0; }
+.mp-col { display: flex; flex-direction: column; gap: 16px; min-width: 0; }
+.mp-col-center { min-width: 0; }
+
+/* ---- stage: viewer + playback + progress + log, all in-flow ---- */
+.mp-stage { background: #171b21; border: 1px solid #2a313c; border-radius: 10px; padding: 12px; position: static; min-width: 0; }
+.mp-viewport { position: relative; width: 100%; aspect-ratio: 4 / 3; height: auto; background: #14181f; border-radius: 8px; overflow: hidden; }
+.mp-viewport canvas { display: block; width: 100%; height: 100%; }
 .mp-playback { display: flex; gap: 8px; align-items: center; margin-top: 10px; flex-wrap: wrap; }
 .mp-muted { color: #9aa5b1; font-size: 12px; }
 .mp-btn { background: #232a35; color: #e8ecf1; border: 1px solid #39424f; border-radius: 8px; padding: 8px 14px; font-size: 14px; cursor: pointer; }
@@ -24,23 +36,24 @@
 .mp-progress-bar { height: 10px; background: #0f1216; border-radius: 6px; margin: 8px 0; overflow: hidden; }
 .mp-progress-fill { height: 100%; width: 0%; background: #2563eb; border-radius: 6px; transition: width 0.2s; }
 .mp-progress-bottom { display: flex; justify-content: space-between; align-items: center; gap: 8px; font-size: 12px; color: #9aa5b1; }
-.mp-log { background: #0f1216; border: 1px solid #2a313c; border-radius: 8px; padding: 10px; font-size: 12px; line-height: 1.5; max-height: 180px; overflow: auto; white-space: pre-wrap; margin: 10px 0 0; }
-.mp-step { background: #171b21; border: 1px solid #2a313c; border-radius: 10px; padding: 16px; }
+.mp-log { background: #0f1216; border: 1px solid #2a313c; border-radius: 8px; padding: 10px; font-size: 12px; line-height: 1.5; max-height: 220px; overflow: auto; white-space: pre-wrap; margin: 10px 0 0; }
+.mp-step { background: #171b21; border: 1px solid #2a313c; border-radius: 10px; padding: 16px; min-width: 0; overflow-wrap: break-word; }
 .mp-step h2 { margin: 0 0 8px; font-size: 18px; }
 .mp-step h3 { margin: 16px 0 8px; font-size: 15px; }
 .mp-note { color: #b9c2cd; font-size: 13px; line-height: 1.55; background: #1e2530; border-left: 3px solid #2563eb; padding: 8px 10px; border-radius: 0 6px 6px 0; }
-.mp-row { display: flex; gap: 8px; flex-wrap: wrap; margin: 10px 0; }
-.mp-form { display: flex; gap: 12px; flex-wrap: wrap; align-items: center; margin: 10px 0; font-size: 13px; }
-.mp-form label { display: flex; gap: 6px; align-items: center; }
-.mp-form input[type="number"], .mp-form input[type="text"], .mp-form select { background: #0f1216; color: #e8ecf1; border: 1px solid #39424f; border-radius: 6px; padding: 6px 8px; font-size: 13px; }
+.mp-row { display: flex; gap: 8px; flex-wrap: wrap; margin: 10px 0; min-width: 0; }
+.mp-form { display: flex; gap: 12px; flex-wrap: wrap; align-items: center; margin: 10px 0; font-size: 13px; min-width: 0; }
+.mp-form label { display: flex; gap: 6px; align-items: center; min-width: 0; max-width: 100%; flex-wrap: wrap; }
+.mp-form input[type="number"], .mp-form input[type="text"], .mp-form select { background: #0f1216; color: #e8ecf1; border: 1px solid #39424f; border-radius: 6px; padding: 6px 8px; font-size: 13px; max-width: 100%; min-width: 0; }
 .mp-t2m-prompt { flex: 1; min-width: 260px; }
 .mp-t2m-prompt input { flex: 1; }
-.mp-result { background: #0f1216; border: 1px solid #2a313c; border-radius: 8px; padding: 10px 12px; font-size: 13px; line-height: 1.6; margin: 8px 0; }
+.mp-result { background: #0f1216; border: 1px solid #2a313c; border-radius: 8px; padding: 10px 12px; font-size: 13px; line-height: 1.6; margin: 8px 0; min-width: 0; }
 .mp-result:empty { display: none; }
 .mp-ok { color: #4ade80; }
 .mp-bad { color: #f87171; }
 .mp-warn { color: #fbbf24; }
-.mp-table { width: 100%; border-collapse: collapse; font-size: 13px; margin: 8px 0; }
+/* Tables scroll inside their own panel instead of widening the page. */
+.mp-table { width: 100%; max-width: 100%; display: block; overflow-x: auto; border-collapse: collapse; font-size: 13px; margin: 8px 0; }
 .mp-table th, .mp-table td { border: 1px solid #2a313c; padding: 7px 9px; text-align: left; vertical-align: top; line-height: 1.45; }
 .mp-table th { background: #1e2530; }
 .mp-list { font-size: 13px; line-height: 1.65; color: #c6ced8; }
@@ -56,32 +69,44 @@
 .mp-state-processing { color: #fbbf24; }
 .mp-state-succeeded { color: #4ade80; }
 .mp-state-failed { color: #f87171; }
-@media (max-width: 600px) {
-  .mp-viewport { height: 300px; }
-  .mp-main { padding: 10px; }
-  .mp-status { max-width: 100%; }
-  .mp-form { flex-direction: column; align-items: flex-start; }
-}
 .mp-hidden { display: none; }
 .mp-win { background: rgba(34, 197, 94, 0.12); font-weight: 600; }
-.mp-viewport { position: relative; }
 .mp-marker-overlay { position: absolute; inset: 0; pointer-events: none; z-index: 5; }
 .mp-marker-dot { position: absolute; width: 18px; height: 18px; border-radius: 50%; border: 2px solid #fff; transform: translate(-50%, -50%); cursor: grab; pointer-events: auto; box-shadow: 0 0 4px rgba(0,0,0,0.6); touch-action: none; }
 .mp-marker-dot:active { cursor: grabbing; }
 .mp-marker-swatch { display: inline-block; width: 14px; height: 14px; border-radius: 50%; border: 2px solid #fff; flex: none; }
 .mp-examples { display: flex; gap: 16px; flex-wrap: wrap; }
-.mp-example { flex: 1 1 280px; margin: 0; padding: 10px; border: 1px solid var(--hatch-widget-border); border-radius: 8px; }
+.mp-example { flex: 1 1 280px; margin: 0; padding: 10px; border: 1px solid var(--hatch-widget-border); border-radius: 8px; min-width: 0; }
 .mp-example-good { border-color: #22c55e; }
 .mp-example-bad { border-color: #ef4444; }
-.mp-example canvas { display: block; margin: 0 auto; background: var(--hatch-widget-surface-muted); border-radius: 6px; }
-.mp-rot-presets { display: inline-flex; gap: 4px; }
+.mp-example canvas { display: block; margin: 0 auto; background: var(--hatch-widget-surface-muted); border-radius: 6px; max-width: 100%; height: auto; }
+.mp-rot-presets { display: inline-flex; gap: 4px; flex-wrap: wrap; min-width: 0; }
 .mp-check { display: inline-flex; align-items: center; gap: 6px; }
 /* ---- expansion: library filters / favorites / texture canvases / codegen ---- */
 .mp-filter-row { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; margin: 10px 0; }
-.mp-filter-row input[type="search"], .mp-filter-row select { background: #0f1216; color: #e8ecf1; border: 1px solid #39424f; border-radius: 6px; padding: 6px 8px; font-size: 13px; }
+.mp-filter-row input[type="search"], .mp-filter-row select { background: #0f1216; color: #e8ecf1; border: 1px solid #39424f; border-radius: 6px; padding: 6px 8px; font-size: 13px; max-width: 100%; min-width: 0; }
 .mp-filter-row input[type="search"] { flex: 1; min-width: 160px; }
 .mp-fav { color: #fbbf24; min-width: 34px; }
-.mp-tex-canvas { border: 1px solid #2a313c; border-radius: 8px; background: #0f1216; max-width: 100%; }
+.mp-tex-canvas { border: 1px solid #2a313c; border-radius: 8px; background: #0f1216; max-width: 100%; height: auto; }
 .mp-code { max-height: 420px; font-family: ui-monospace, monospace; }
-.mp-form input[type="file"] { font-size: 13px; color: #e8ecf1; }
-.mp-form input[type="range"] { accent-color: #2563eb; }
+.mp-form input[type="file"] { font-size: 13px; color: #e8ecf1; max-width: 100%; }
+.mp-form input[type="range"] { accent-color: #2563eb; max-width: 100%; flex: 1 1 120px; min-width: 0; }
+
+/* ---- breakpoints (redesign 2026-11-30) ---- */
+/* ≤1279px: 2 columns; the viewer spans the full row on top. */
+@media (max-width: 1279px) {
+  .mp-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .mp-col-center { grid-column: 1 / -1; grid-row: 1; }
+  .mp-viewport { aspect-ratio: 16 / 9; }
+}
+/* ≤767px (incl. 390px portrait): 1 column, everything stacked in-flow;
+   viewer sits after the Step 1 column (Steps 1, 1B, 2), before Steps 2A–5. */
+@media (max-width: 767px) {
+  .mp-grid { grid-template-columns: minmax(0, 1fr); }
+  .mp-col-center { grid-column: auto; grid-row: auto; }
+  .mp-main { padding: 10px; }
+  .mp-status { max-width: 100%; }
+  .mp-form { flex-direction: column; align-items: flex-start; }
+  .mp-viewport { aspect-ratio: 4 / 3; }
+  .mp-step { padding: 12px; }
+}

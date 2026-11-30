@@ -59,9 +59,13 @@
         <input type="file" id="br-bvh-file" accept=".bvh" hidden>
       </div>
       <div class="muted" id="br-view-hint">Kéo chuột: xoay camera · Lăn: zoom · Kéo chấm khớp: chỉnh vị trí khớp (Bật Mirror thì khớp đối xứng theo) · Kéo chấm IK: tay/chân theo mục tiêu.</div>
+      <section class="panel" id="br-log-panel">
+        <h2>Nhật ký Auto Gen</h2>
+        <div id="br-log" class="log">Chưa chạy Auto Gen.</div>
+      </section>
     </section>
 
-    <section class="br-wizard">
+    <div class="br-steps-a">
       <section class="panel" id="br-step1">
         <h2>Bước 1 — Chuẩn bị mô hình</h2>
         <p class="muted">Bake transform (Ctrl+A), kiểm tra topology ở khớp, kiểm tra tư thế T/A-Pose, sửa cổ nếu thiếu hình học.</p>
@@ -125,7 +129,9 @@
         </div>
         <div class="result" id="br-step3-result">Chưa Bind. Tạo rig ở Bước 2 trước (hoặc file đã rig sẵn thì giữ xương gốc).</div>
       </section>
+    </div>
 
+    <div class="br-steps-b">
       <section class="panel" id="br-step4">
         <h2>Bước 4 — Sửa trọng số (Weight Paint)</h2>
         <p class="muted">Đỏ = ảnh hưởng cao, xanh = không ảnh hưởng. Tô ở nách / bẹn / khuỷu tay / đầu gối / cổ, xong xoay thử khớp.</p>
@@ -415,12 +421,7 @@
           <div class="result" id="br-human-export-result">Chưa xuất. GLB theo preset đổi tên xương nên <b>không kèm animation</b> (tên track không khớp sau khi đổi tên) — BVH kèm clip + script Blender có đủ tên đã đổi. FBX không xuất được trong trình duyệt.</div>
         </div>
       </section>
-
-      <section class="panel" id="br-log-panel">
-        <h2>Nhật ký Auto Gen</h2>
-        <div id="br-log" class="log">Chưa chạy Auto Gen.</div>
-      </section>
-    </section>
+    </div>
   </div>
 </main>
 <script type="module" src="../js/basicrig.js"></script>

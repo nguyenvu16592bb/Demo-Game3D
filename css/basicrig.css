@@ -1,14 +1,17 @@
 /* basicrig.css — Basic Rig page (tools/basicrig.html) only.
-   Layout: viewport + wizard side by side on desktop, stacked on mobile.
-   All controls sit in normal flow (flex-wrap rows) — no absolute
-   positioning over other buttons, so nothing can overlap at 390px or
-   1920px (verified by CDP bounding-box checks, see docs). */
-.br-main { max-width: 1240px; margin: 0 auto; padding: 16px; display: flex; flex-direction: column; gap: 14px; }
+   Layout (thiết kế lại 2026-11-30 theo mockup dashboard):
+   desktop: 3 vùng — trái viewport + thanh phát + log, giữa Bước 1/2/3,
+   phải Bước 4/5/6 + Humanoid Nâng cao. 768–1199px: 2 cột, viewport chiếm
+   trọn hàng trên. <=767px: 1 cột xếp chồng, viewer trong luồng sau header.
+   Trang width 100% (không cap 1240px), mọi cột minmax(0,1fr) nên không
+   tràn ngang. Mọi control nằm trong luồng (flex-wrap rows) — không
+   absolute positioning đè lên nút khác, không gì bị khuất ở 390–1919px. */
+.br-main { width: 100%; max-width: none; box-sizing: border-box; margin: 0 auto; padding: 16px; display: flex; flex-direction: column; gap: 14px; }
 .br-main h2 { font-size: 15px; margin: 0 0 8px; }
-.br-layout { display: grid; grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr); gap: 16px; align-items: start; }
+.br-layout { display: grid; grid-template-columns: minmax(0, 1.35fr) minmax(0, 1fr) minmax(0, 1fr); gap: 16px; align-items: start; }
 .br-view { display: flex; flex-direction: column; gap: 12px; min-width: 0; }
-.br-wizard { display: flex; flex-direction: column; gap: 14px; min-width: 0; }
-#br-viewport { position: relative; height: 460px; background: #101218; border: 1px solid var(--border); border-radius: 10px; overflow: hidden; }
+.br-steps-a, .br-steps-b { display: flex; flex-direction: column; gap: 14px; min-width: 0; }
+#br-viewport { position: relative; height: auto; aspect-ratio: 4 / 3; background: #101218; border: 1px solid var(--border); border-radius: 10px; overflow: hidden; }
 #br-viewport canvas { display: block; width: 100%; height: 100%; touch-action: none; }
 .panel { background: var(--panel); border: 1px solid var(--border); border-radius: 10px; padding: 14px; }
 .panel p { margin: 0 0 10px; }
@@ -38,9 +41,20 @@
 .key-row button { min-height: 32px; padding: 4px 10px; font-size: 13px; }
 .playback input[type="range"] { flex: 1 1 120px; min-width: 120px; }
 .navlinks { display: flex; gap: 14px; flex-wrap: wrap; font-size: 14px; }
-@media (max-width: 900px) {
+/* Slider/select trong .row được phép co lại để không tràn ở màn hẹp
+   (tránh lỗi hàng "Xoay Y" tràn như lần làm lại meshy-pipeline). */
+.row label { min-width: 0; }
+.row input[type="range"] { flex: 1 1 100px; min-width: 0; }
+.row select, .row input[type="number"] { max-width: 100%; }
+@media (max-width: 1199px) {
+  .br-layout { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
+  .br-view { grid-column: 1 / -1; }
+  #br-viewport { aspect-ratio: 16 / 9; }
+}
+@media (max-width: 767px) {
   .br-layout { grid-template-columns: minmax(0, 1fr); }
-  #br-viewport { height: 340px; }
+  .br-view { grid-column: auto; }
+  #br-viewport { aspect-ratio: 4 / 3; }
   .br-main { padding: 12px; }
 }
 
