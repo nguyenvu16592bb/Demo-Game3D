@@ -19,6 +19,7 @@ import { isSkinnedStats, detectSkinnedGLTF } from './skinned.js';
 import { stripSkinToStatic } from './static-export.js';
 import { chooseTextureSetting } from './autogen-budget.js';
 import { ProgressBar } from './progress-bar.js';
+import { wireAutoGenBar } from './autogen-progress.js';
 import { t, applyI18n, getLang, setLang } from './i18n.js';
 
 const $ = (id) => document.getElementById(id);
@@ -233,8 +234,13 @@ async function onImport(file) {
 }
 
 // ---------- apply optimization ----------
-async function onApply() {
-  if (!original || !measurement) return;
+async function onApply({ onProgress = null, signal = null } = {}) {
+  if (!original || !measurement) return { ok: false, error: new Error('no model') };
+  // 3 bước lớn: (0) tạo UV cho mesh thiếu UV, (1) nén từng texture,
+  // (2) gán texture + bake AO/normal + kiểm chứng. onProgress(step, frac,
+  // label) báo tiến độ thật; signal hủy được giữa các texture và trước
+  // bước 2 (bản optimized là clone — hủy thì bỏ, bản gốc không đổi).
+  const cancelled = () => !!(signal && signal.aborted);
   const maxDim = parseInt($('sel-maxdim').value, 10);
   const format = $('sel-format').value;
   const quality = parseFloat($('opt-quality').value);
@@ -262,6 +268,7 @@ async function onApply() {
     let afterBytes = 0;
     const perTex = [];
     // 1) UV generation for meshes without UVs (box projection, then wrap to [0,1])
+    onProgress?.(0, 0, t(lang, 'texGenUv'));
     optimized.traverse((o) => {
       if (!o.isMesh) return;
       const g = o.geometry;
@@ -270,10 +277,15 @@ async function onApply() {
         g.setAttribute('uv', new THREE.BufferAttribute(wrapUVsToTile(gen), 2));
       }
     });
+    onProgress?.(0, 1, t(lang, 'texGenUv'));
     // 2) Resize + compress each embedded texture image (canvas toBlob)
     const texBySource = new Map(); // image index -> {canvas, blob, ...}
+    const texTotal = measurement.texList.filter((t) => t.bufferView !== null && t.bufferView !== undefined && bin).length;
+    let texDone = 0;
     for (const t of measurement.texList) {
       if (t.bufferView === null || t.bufferView === undefined || !bin) continue;
+      if (cancelled()) throw { code: 'cancelled' };
+      onProgress?.(1, texDone / Math.max(texTotal, 1), `Texture ${texDone + 1}/${texTotal}…`);
       const bv = json.bufferViews[t.bufferView];
       const bytes = bin.subarray(bv.byteOffset || 0, (bv.byteOffset || 0) + bv.byteLength);
       const blob = new Blob([bytes], { type: t.mimeType || 'image/jpeg' });
@@ -281,9 +293,13 @@ async function onApply() {
       texBySource.set(t.index, r);
       afterBytes += r.blob.size;
       perTex.push({ name: t.name, from: `${r.origWidth}×${r.origHeight} ${fmtBytes(t.byteLength)}`, to: `${r.width}×${r.height} ${fmtBytes(r.blob.size)} ${format.toUpperCase()}` });
+      texDone++;
+      onProgress?.(1, texDone / Math.max(texTotal, 1), `Texture ${texDone}/${texTotal}`);
     }
+    if (cancelled()) throw { code: 'cancelled' };
     // Swap material maps to the resized canvas textures (match by glTF texture source order:
     // materials in the loaded scene keep their map; replace each material's map once).
+    onProgress?.(2, 0, t(lang, 'agsTexApplying'));
     const usedCanvases = [...texBySource.values()];
     optimized.traverse((o) => {
       if (!o.isMesh) return;
@@ -332,10 +348,16 @@ async function onApply() {
         <p class="muted">${t(lang, 'texVerifyBakeNote', { bakeNote: doAO || doNormal ? t(lang, 'texBakeApprox') : '' })}</p>`;
     }
     toast(t(lang, 'texOptimizedToast', { before: fmtBytes(beforeBytes), after: fmtBytes(afterBytes) }));
+    onProgress?.(2, 1, t(lang, 'texApply'));
+    return { ok: true };
   } catch (e) {
+    // A cancel is not an error: do not log it as one (console.error here
+    // used to print "{code: cancelled}" on every cancel).
+    if (e && e.code === 'cancelled') { $('btn-apply').disabled = false; toast(t(lang, 'agsCancelled')); return { ok: false, cancelled: true }; }
     console.error(e);
     $('btn-apply').disabled = false;
     toast(t(lang, 'texOptimizeFailed', { msg: e.message }));
+    return { ok: false, error: e };
   }
 }
 
@@ -389,8 +411,13 @@ async function onTexBudget() {
       $('quality-val').textContent = String(chosen.quality);
       $('tex-budget-report').innerHTML = `<b>${t(lang, 'agsTexBudgetDone', { budget: fmtBytes(budgetBytes), dim: chosen.maxDim, fmt: chosen.format, q: chosen.quality, bytes: fmtBytes(chosen.estBytes), qual: (chosen.qualityProxy * 100).toFixed(0) })}</b><br>` + lines.join('<br>');
       toast(t(lang, 'agsTexBudgetDone', { budget: fmtBytes(budgetBytes), dim: chosen.maxDim, fmt: chosen.format, q: chosen.quality, bytes: fmtBytes(chosen.estBytes), qual: (chosen.qualityProxy * 100).toFixed(0) }));
-      await onApply();
-      texBudgetBar.complete();
+      // The budget bar's step 2 IS the Apply: report the Apply's 3 big
+      // steps as sub-progress of that step (no second bar on top of it).
+      const res = await onApply({
+        onProgress: (step, frac, label) => texBudgetBar.setProgress(1 + (step + frac) / 3, 2, label),
+      });
+      if (res?.ok) texBudgetBar.complete();
+      else texBudgetBar.fail(res?.cancelled ? t(lang, 'agsCancelled') : String(res?.error?.message || 'apply failed'));
     } else {
       texBudgetBar.complete();
       $('tex-budget-report').innerHTML = `<b>${t(lang, 'agsBudgetNoReach', { budget: fmtBytes(budgetBytes), detail: `${fmtBytes(chosen ? chosen.estBytes : 0)}` })}</b><br>` + lines.join('<br>');
@@ -434,7 +461,22 @@ $('btn-lang').onclick = () => {
 };
 $('btn-signin').onclick = () => alert(t(lang, 'signinDemo'));
 $('file-input').addEventListener('change', (e) => onImport(e.target.files[0]));
-$('btn-apply').onclick = onApply;
+let texApplyBar = null;
+$('btn-apply').onclick = async () => {
+  // Own bar for the standalone Apply (3 big steps + cancel). When Apply
+  // runs from the budget flow it reports into the budget bar instead —
+  // never two bars at once. wireAutoGenBar returns {bar, controller,
+  // signal} — bar methods live on .bar, the abort signal on .signal.
+  if (!texApplyBar) texApplyBar = wireAutoGenBar($('tex-apply-slot'), { texts: pbTexts() });
+  texApplyBar.bar.start(3, t(lang, 'texApply'));
+  const res = await onApply({
+    signal: texApplyBar.signal,
+    onProgress: (step, frac, label) => texApplyBar.bar.setProgress(step + frac, 3, label),
+  });
+  if (res?.ok) texApplyBar.bar.complete();
+  else if (res?.cancelled) { /* bar already shows "Đã hủy" via its button */ }
+  else texApplyBar.bar.fail(String(res?.error?.message || 'apply failed'));
+};
 $('btn-tex-budget').onclick = onTexBudget;
 $('btn-export').onclick = onExport;
 $('btn-what').onclick = () => $('what-box').classList.toggle('open');

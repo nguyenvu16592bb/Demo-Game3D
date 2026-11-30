@@ -22,6 +22,7 @@ import { loadCharacterFile } from '../js/import.js';
 import { generateLODs, suggestLevels, formatBytes, estimateGLBSize } from '../js/lod.js';
 import { chooseLODLevelAsync, decimateToKeep } from '../js/autogen-budget.js';
 import { ProgressBar } from '../js/progress-bar.js';
+import { wireAutoGenBar } from '../js/autogen-progress.js';
 import { isSkinnedStats } from '../js/skinned.js';
 import { stripSkinToStatic } from '../js/static-export.js';
 import { downloadBlob } from '../js/export.js';
@@ -200,9 +201,24 @@ async function generateAll() {
   await new Promise((r) => setTimeout(r, 30));
   try {
     const levels = readLevels();
+    // Progress: one bar for the whole run, % per LOD level (the big steps),
+    // cancellable between levels. A cancel discards the partial clones and
+    // leaves the previous LOD results untouched (renderResults needs ALL
+    // levels, so a partial table would be broken).
+    if (!generateBar) generateBar = wireAutoGenBar($('lod-generate-slot'), { texts: pbTexts() });
+    // wireAutoGenBar returns {bar, controller, signal} — the bar methods
+    // live on .bar, the abort signal on .signal. (Calling .start() on the
+    // wrapper itself throws; fixed 2026-11-30 after browser verification
+    // showed the bar constructed but never started.)
+    generateBar.bar.start(levels.length, t(lang, 'lodGenerate'));
     const groups = {};
     const totals = {};
-    for (const lv of levels) {
+    let cancelled = false;
+    for (let li = 0; li < levels.length; li++) {
+      const lv = levels[li];
+      if (generateBar.signal && generateBar.signal.aborted) { cancelled = true; break; }
+      generateBar.bar.setProgress(li, levels.length, `${lv.name} — ${Math.round(lv.keep * 100)}%`);
+      await new Promise((r) => setTimeout(r, 0)); // let the bar paint
       const clone = cloneSkinned(original.object);
       let tris = 0, verts = 0, meshes = 0, skipped = 0;
       clone.traverse((o) => {
@@ -220,6 +236,22 @@ async function generateAll() {
         // Rigged files export as STATIC GLB (skin stripped), so their
         // estimate carries no skin bytes.
         estBytes: estimateGLBSize({ triangles: tris, vertices: verts, hasNormals: true, hasUVs: true, hasSkin: !isSkinnedFile && original.stats.skinnedMeshes > 0 }) };
+      generateBar.bar.setProgress(li + 1, levels.length, `${lv.name} — ${fmtN(tris)} tris`);
+    }
+    // A cancel that lands during the LAST level's decimation is only seen
+    // after the loop: re-check the signal here so a late cancel still
+    // counts as cancelled (results discarded) instead of "completed".
+    if (!cancelled && generateBar.signal && generateBar.signal.aborted) cancelled = true;
+    if (cancelled) {
+      // Previous LOD results (if any) stay on screen untouched; restore
+      // their buttons so the user can still export them.
+      if (Object.keys(lodGroups).length) {
+        $('btn-generate-all').disabled = false;
+        $('btn-export').disabled = false;
+      }
+      setStatus(t(lang, 'agsCancelled'), false);
+      toast(t(lang, 'agsCancelled'));
+      return;
     }
     lodGroups = {};
     for (const lv of levels) lodGroups[lv.name] = { group: groups[lv.name], totals: totals[lv.name] };
@@ -230,8 +262,10 @@ async function generateAll() {
     updateViewButtons();
     setStatus(t(lang, 'lodGenerated', { n: levels.length }), true);
     toast(t(lang, 'lodCreatedToast'));
+    generateBar.bar.complete();
   } catch (e) {
     console.error(e);
+    if (generateBar) generateBar.bar.fail(String(e && e.message || e));
     toast(t(lang, 'lodGenerateFailedMsg', { msg: e.message }));
     setStatus(t(lang, 'lodGenerateFailed'), false);
   } finally {
@@ -327,6 +361,7 @@ function pbTexts() {
 }
 let lodBudgetBar = null;
 let lodBudgetController = null;
+let generateBar = null; // shared Auto Gen bar for "Tạo các mức LOD"
 async function onLodBudget() {
   if (!original) return;
   const budgetTris = parseInt($('lod-budget-tris').value, 10) || 25000;

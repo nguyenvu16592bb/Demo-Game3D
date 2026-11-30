@@ -65,6 +65,13 @@ export class ProgressBar {
     this.finished = false;
     this._timer = null;
     this._tickMs = opts.tickMs || 250;
+    // The bar owns its AbortController: cancel() aborts it, and reset()
+    // (called by start()) creates a FRESH controller + signal, so a bar
+    // reused for a second run never inherits the first run's abort.
+    // (2026-11-30: without this, a re-run after a cancel threw
+    // "cancelled" instantly — the signal stayed aborted forever.)
+    this._controller = (typeof AbortController !== 'undefined') ? new AbortController() : null;
+    this.signal = this._controller ? this._controller.signal : null;
     // Display strings: callers pass localized texts via opts.texts (see
     // js/i18n.js pb* keys). Defaults are English so the helper works
     // standalone (Node tests, no dictionary).
@@ -164,6 +171,9 @@ export class ProgressBar {
     this.startedAt = Date.now();
     this.done = 0;
     this.total = 0;
+    // Fresh abort signal for the new run (see constructor note).
+    this._controller = (typeof AbortController !== 'undefined') ? new AbortController() : null;
+    this.signal = this._controller ? this._controller.signal : null;
     if (this.root && this.root.classList) this.root.classList.remove('done', 'failed', 'cancelled');
     if (this.cancelBtn) this.cancelBtn.disabled = false;
     this._startTimer(this._tickMs);
@@ -211,6 +221,7 @@ export class ProgressBar {
     if (this.finished || this.cancelled) return this;
     this.cancelled = true;
     this._stopTimer();
+    if (this._controller) this._controller.abort();
     this.setLabel(this._texts.cancelledLabel);
     this.timeEl.textContent = this._texts.cancelledAfter(formatDuration(this._elapsed()));
     this.etaEl.textContent = '';
@@ -228,14 +239,20 @@ export class ProgressBar {
 }
 
 // Small helper for callers that only need the bar for a whole pipeline:
-// creates the bar, returns {bar, controller} where controller.abort()
-// cancels (wired to the bar's Cancel button).
+// creates the bar, returns {bar, controller, signal}. controller/signal
+// are live getters on the bar, so they always reflect the CURRENT run —
+// start()/reset() refreshes the signal, and a re-run after a cancel gets
+// a fresh un-aborted signal. Callers must read w.signal per run (never
+// cache it across runs); destructuring once is fine for a single run.
 export function createPipelineBar(container, opts = {}) {
-  const controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
   const bar = new ProgressBar(container, {
     ...opts,
     cancellable: true,
-    onCancel: () => { if (controller) controller.abort(); if (opts.onCancel) opts.onCancel(); },
+    onCancel: () => { if (opts.onCancel) opts.onCancel(); },
   });
-  return { bar, controller, signal: controller ? controller.signal : null };
+  return {
+    bar,
+    get controller() { return bar._controller; },
+    get signal() { return bar.signal; },
+  };
 }

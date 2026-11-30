@@ -797,32 +797,49 @@ $('bai-manual-rig-btn')?.addEventListener('click', async () => {
   if (!S.object || S.running) return;
   const pid = $('bai-profile-select').value;
   S.running = true;
+  // 3 bước lớn: (1) kiểm tra cổ, (2) tạo rig, (3) Bind — bước 3 báo tiến
+  // độ con theo từng mesh qua bindRig({onProgress}).
+  Prog.start('Rig tay', 3, { cancellable: true });
   try {
+    Prog.setStep(0, 'Kiểm tra cổ…', 0);
     const neckRes = await ensureNeck();
-    if (neckRes.needed && !neckRes.fixed) { setResult('bai-step2-result', `Không tự sửa được cổ: ${neckRes.reason}`); return; }
+    if (neckRes.needed && !neckRes.fixed) { setResult('bai-step2-result', `Không tự sửa được cổ: ${neckRes.reason}`); Prog.finish('Không tự sửa được cổ.', 0); return; }
+    if (Prog.isCancelled()) { Prog.finish('Đã hủy Rig tay.', 0); return; }
+    Prog.setStep(1, `Tạo rig (${pid})…`, 0);
     S.rig = generateRig(pid, S.height);
     S.worldJoints = worldJointsOf(S.rig.joints);
     updateOverlay();
-    const bind = await bindRig({});
+    Prog.setStep(2, 'Bind — Bone Heat…', 0);
+    const bind = await bindRig({ onProgress: (frac, label) => Prog.setStep(2, label, frac) });
+    if (!bind || bind.cancelled || Prog.isCancelled()) {
+      setResult('bai-step2-result', 'Đã hủy ở bước Bind — rig đã tạo nhưng chưa Bind. Bấm “Bind lại” để bind tiếp.');
+      Prog.finish('Đã hủy Rig tay ở bước Bind.', 0);
+      return;
+    }
     computeMapping();
     const tr = S.testRig;
     setResult('bai-step2-result',
       `<b>Rig tay (${pid}):</b> ${S.rig.jointCount} xương · Bind ${bind?.verts?.toLocaleString() || '?'} đỉnh · ${bind?.unweighted ?? '?'} chưa gán · xoay thử ${bind?.rotTest?.moved || '?'}<br>` +
       (tr ? `<b>Test Rig:</b> ${tr.score}/100 ${tr.passed ? 'PASS' : 'REVIEW'} · ${tr.poses ?? '?'}/14` : 'Test Rig: chưa đo được.'));
     log(`Bước 2 tay: profile ${pid}, Test Rig ${tr ? tr.score + '/100' : '?'}.`);
+    Prog.finish(`Rig tay (${pid}) xong — ${S.rig.jointCount} xương.`, 100);
     updateButtons();
   } finally { S.running = false; }
 });
 $('bai-rebind-btn')?.addEventListener('click', async () => {
   if (!S.rig || S.running) return;
   S.running = true;
+  // 1 bước lớn: Bind lại — tiến độ con theo từng mesh qua onProgress.
+  Prog.start('Bind lại', 1, { cancellable: true });
   try {
-    const bind = await bindRig({});
+    const bind = await bindRig({ onProgress: (frac, label) => Prog.setStep(0, label, frac) });
+    if (!bind || bind.cancelled || Prog.isCancelled()) { Prog.finish('Đã hủy Bind lại — skin chưa đổi.', 0); return; }
     const tr = S.testRig;
     setResult('bai-step2-result',
       `<b>Bind lại (${S.bindMode}):</b> ${bind.bones} xương · ${bind.verts.toLocaleString()} đỉnh · ${bind.unweighted} chưa gán · xoay thử ${bind.rotTest.moved}<br>` +
       (tr ? `<b>Test Rig:</b> ${tr.score}/100 ${tr.passed ? 'PASS' : 'REVIEW'} · ${tr.poses ?? '?'}/14` : ''));
     log(`Bind lại: ${bind.verts} đỉnh, Test Rig ${tr ? tr.score + '/100' : '?'}.`);
+    Prog.finish(`Bind lại xong — ${bind.verts.toLocaleString()} đỉnh.`, 100);
   } finally { S.running = false; }
 });
 $('bai-weight-mode')?.addEventListener('change', (e) => { S.bindMode = e.target.value; });

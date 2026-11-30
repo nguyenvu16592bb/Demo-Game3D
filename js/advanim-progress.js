@@ -52,14 +52,21 @@ export class AdvProgress {
     }, 100);
   }
   setLabel(text) { this.labelEl.textContent = text; }
-  // frac 0..1. etaSec: null = không đo được -> không hiện ETA (không bịa).
+  // frac 0..1. etaSec: null = tự tính từ tốc độ đo được (frac / thời gian
+  // đã chạy); không tính được (frac <= 0.02 hoặc chưa chạy) -> không hiện
+  // ETA, chỉ hiện thời gian đã chạy (không bịa ETA).
   set(frac, etaSec = null) {
     const p = Math.max(0, Math.min(1, frac));
     this.pctEl.textContent = `${Math.round(p * 100)}%`;
     this.fillEl.style.width = `${p * 100}%`;
     this.root.querySelector('.aa-progress-bar').setAttribute('aria-valuenow', String(Math.round(p * 100)));
-    if (etaSec != null && etaSec > 0 && p > 0.02) {
-      this.etaEl.textContent = `còn ~${etaSec < 60 ? Math.ceil(etaSec) + ' s' : (etaSec / 60).toFixed(1) + ' phút'}`;
+    let eta = etaSec;
+    if (eta == null && p > 0.02) {
+      const elapsed = (performance.now() - this.startedAt) / 1000;
+      if (elapsed > 0) eta = elapsed * (1 - p) / p;
+    }
+    if (eta != null && eta > 0 && p > 0.02) {
+      this.etaEl.textContent = `còn ~${eta < 60 ? Math.ceil(eta) + ' s' : (eta / 60).toFixed(1) + ' phút'}`;
     } else {
       this.etaEl.textContent = '';
     }

@@ -1,0 +1,17 @@
+{
+  "ETA computed from measured rate at 50% in 10 s": "PASS",
+  "pct + fill painted at 50%": "PASS",
+  "ETA over 60 s shows minutes": "PASS",
+  "no ETA at 0%": "PASS",
+  "no ETA at 1% (below threshold)": "PASS",
+  "no ETA at exactly 2% (threshold is strict)": "PASS",
+  "explicit etaSec 30 s shown": "PASS",
+  "explicit etaSec 125 s shows minutes": "PASS",
+  "ETA visible mid-run before finish": "PASS",
+  "finish clears ETA": "PASS",
+  "finish shows elapsed + label": "PASS",
+  "finish paints 100%": "PASS",
+  "cancel button enabled when cancellable": "PASS",
+  "cancel sets flag + label": "PASS",
+  "cancel button disabled when not cancellable": "PASS"
+}

@@ -46,7 +46,16 @@ const Prog = {
     $('ral-progress-pct').textContent = pct + '%';
     if (label) $('ral-progress-label').textContent = label;
     const s = ((performance.now() - this.t0) / 1000).toFixed(1);
-    $('ral-progress-time').textContent = `đã chạy ${s}s · chưa đo được ETA`;
+    // ETA chỉ khi đo được tốc độ (frac > 2% và đã chạy): còn = đã chạy *
+    // (1 - frac) / frac. Chưa đo được thì nói rõ, không bịa ETA.
+    let etaText = 'chưa đo được ETA';
+    const f = Math.max(0, Math.min(1, frac));
+    const elapsed = (performance.now() - this.t0) / 1000;
+    if (f > 0.02 && elapsed > 0) {
+      const eta = elapsed * (1 - f) / f;
+      etaText = eta < 1 ? 'còn < 1 s' : eta < 60 ? `còn ~${Math.ceil(eta)} s` : `còn ~${(eta / 60).toFixed(1)} phút`;
+    }
+    $('ral-progress-time').textContent = `đã chạy ${s}s · ${etaText}`;
   },
   hide() { $('ral-progress').style.display = 'none'; },
   cancel() { this.cancelled = true; },
@@ -433,10 +442,15 @@ $('ral-ik-compare-btn').addEventListener('click', async () => {
   Prog.show('Bảng so sánh IK — CCD / FABRIK / Jacobian DLS');
   try {
     const lambda = parseFloat($('ral-lambda').value) || 0.05;
+    Prog.update(0.15, 'Chạy CCD / FABRIK…');
     const { rows } = compareIK(S.ikChain, S.ikTarget);
+    if (Prog.isCancelled()) { log('ik compare: đã hủy'); return; }
     // Re-run Jacobian with the chosen lambda (compareIK uses the default).
+    Prog.update(0.55, 'Chạy Jacobian DLS…');
     const { solveJacobianDLS } = await import('../js/rigalgo-jacobian.js');
     const jac = solveJacobianDLS(S.ikChain, S.ikTarget, { lambda });
+    if (Prog.isCancelled()) { log('ik compare: đã hủy'); return; }
+    Prog.update(0.85, 'Vẽ 3 đường giải…');
     const jr = rows.find((r) => r.solver === 'Jacobian-DLS');
     if (jr) Object.assign(jr, { iterations: jac.iterations, timeMs: jac.timeMs, errorMm: +(jac.error * 1000).toFixed(2), reached: jac.reached, limitsOk: jac.limitsOk, jerkDeg: jac.jerkDeg, positions: jac.positions });
     drawIKSolutions(rows);
@@ -450,6 +464,7 @@ $('ral-ik-compare-btn').addEventListener('click', async () => {
     S.results.ik = { target: [...S.ikTarget], lambda, rows: rows.map((r) => ({ solver: r.solver, iterations: r.iterations, timeMs: r.timeMs, errorMm: r.errorMm, reached: r.reached, limitsOk: r.limitsOk, jerkDeg: r.jerkDeg })) };
     setStatus('Bảng IK xong — xem 3 đường giải trong viewport.');
     log('ik compare: ' + rows.map((r) => `${r.solver} ${r.iterations} it, ${r.errorMm}mm, jerk ${r.jerkDeg}°`).join(' · '));
+    Prog.update(1, 'Xong');
   } finally { Prog.hide(); }
 });
 // Drag the target sphere in the viewport.
