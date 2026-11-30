@@ -1,0 +1,151 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Video Mocap Batch — Demo-Game3D</title>
+<style>
+  :root { --bg:#0f1115; --panel:#171a21; --line:#2a2f3a; --text:#e8ecf1; --muted:#9aa3b2; --accent:#4da3ff; --ok:#3fb97f; --err:#e5534b; --warn:#d9a13b; }
+  * { box-sizing:border-box; }
+  body { margin:0; background:var(--bg); color:var(--text); font:15px/1.55 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif; }
+  a { color:var(--accent); }
+  .wrap { max-width:1180px; margin:0 auto; padding:16px; }
+  header h1 { font-size:22px; margin:4px 0; }
+  header p { color:var(--muted); margin:4px 0 0; }
+  .back { font-size:13px; }
+  .panel { background:var(--panel); border:1px solid var(--line); border-radius:10px; padding:14px; margin-top:14px; }
+  .panel h2 { font-size:16px; margin:0 0 8px; }
+  .note { color:var(--muted); font-size:13px; }
+  .note b { color:var(--text); }
+  .drop { border:2px dashed var(--accent); border-radius:10px; padding:26px 14px; text-align:center; color:var(--muted); margin-top:8px; }
+  .drop.over { background:#1d2b40; color:var(--text); }
+  .row { display:flex; flex-wrap:wrap; gap:10px; align-items:center; margin-top:10px; }
+  .row label { font-size:13px; color:var(--muted); }
+  select, input[type=file] { background:#0f1115; color:var(--text); border:1px solid var(--line); border-radius:6px; padding:6px 8px; max-width:100%; }
+  button { cursor:pointer; }
+  .btn { background:var(--accent); color:#04101f; border:0; border-radius:8px; padding:9px 14px; font-weight:600; }
+  .btn.secondary { background:#232833; color:var(--text); border:1px solid var(--line); }
+  .btn.danger { background:#3a1d1b; color:#ffb4ae; border:1px solid #5a2b28; }
+  .btn:disabled { opacity:.5; cursor:default; }
+  #vmb-status { margin-top:10px; font-size:13px; color:var(--muted); min-height:20px; }
+  .vmb-job { border:1px solid var(--line); border-radius:10px; padding:12px; margin-top:10px; background:#14171d; }
+  .vmb-job-head { display:flex; flex-wrap:wrap; gap:8px; align-items:baseline; }
+  .vmb-job-name { font-weight:600; overflow-wrap:anywhere; flex:1 1 200px; min-width:0; }
+  .vmb-job-size { color:var(--muted); font-size:13px; }
+  .vmb-job-status { font-size:12px; padding:2px 8px; border-radius:20px; background:#232833; }
+  .vmb-job-status[data-status="done"] { background:#123524; color:#7fd6a8; }
+  .vmb-job-status[data-status="error"] { background:#3a1d1b; color:#ffb4ae; }
+  .vmb-job-status[data-status="running"] { background:#1d2b40; color:#9cc8ff; }
+  .vmb-job-status[data-status="cancelled"] { background:#33270f; color:#e8c37a; }
+  .vmb-job-ai { font-size:13px; color:var(--muted); }
+  .vmb-job-detail, .vmb-job-flags { font-size:13px; color:var(--muted); margin-top:6px; overflow-wrap:anywhere; }
+  .vmb-job-actions { display:flex; flex-wrap:wrap; gap:8px; margin-top:8px; }
+  .vmb-btn { background:#232833; color:var(--text); border:1px solid var(--line); border-radius:6px; padding:6px 10px; }
+  .vmb-job-report { margin-top:8px; font-size:12px; }
+  .vmb-job-report pre { max-height:220px; overflow:auto; background:#0b0d10; padding:8px; border-radius:6px; white-space:pre-wrap; overflow-wrap:anywhere; }
+  .autogen-progress { margin-top:8px; }
+  .apb-track { background:#0b0d10; border:1px solid var(--line); border-radius:6px; height:12px; overflow:hidden; }
+  .apb-fill { background:var(--accent); height:100%; width:0; }
+  .apb-top, .apb-meta { display:flex; justify-content:space-between; gap:8px; font-size:13px; color:var(--muted); flex-wrap:wrap; }
+  .apb-cancel { background:#3a1d1b; color:#ffb4ae; border:1px solid #5a2b28; border-radius:6px; padding:2px 8px; }
+  table { width:100%; border-collapse:collapse; font-size:13px; }
+  th, td { border:1px solid var(--line); padding:6px 8px; text-align:left; overflow-wrap:anywhere; }
+  th { background:#1d2129; }
+  .table-wrap { overflow-x:auto; }
+  .limits li { margin-bottom:4px; }
+  @media (max-width:768px) {
+    body { font-size:14px; }
+    .wrap { padding:10px; }
+    header h1 { font-size:19px; }
+    .btn { padding:9px 10px; }
+  }
+  @media (max-width:420px) {
+    .row { gap:8px; }
+    select { max-width:100%; }
+  }
+</style>
+<script type="importmap">
+{
+  "imports": {
+    "three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js",
+    "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/"
+  }
+}
+</script>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <a class="back" href="../index.html">← Trang chủ Demo-Game3D</a>
+    <h1>Video Mocap Batch</h1>
+    <p>Nhập <b>nhiều video</b> cùng lúc → trích thành nhiều clip mocap trong <b>1 hàng đợi, chạy tuần tự</b> (không chạy song song để tránh hết RAM). Mỗi video 1 job: % riêng + % tổng + ETA + Hủy từng job / Hủy tất cả. Xong mỗi video: tải BVH / GLB riêng, hoặc “Tải tất cả”.</p>
+    <p class="note"><b>Chế độ Auto Gen AI Batch:</b> trích pose → làm mượt → kiểm khớp → tự sửa frame lỗi → retarget lên nhân vật đích → kiểm biến dạng + tự sửa → xuất BVH/GLB, bấm 1 nút chạy hết. <b>Trung thực:</b> tự sửa theo luật đo được, chạy hoàn toàn trong trình duyệt — <b>không phải model AI trên cloud, không gọi API ngoài</b>, không gửi video đi đâu.</p>
+  </header>
+
+  <section class="panel">
+    <h2>1. Thêm video</h2>
+    <div class="drop" id="vmb-drop">Kéo-thả nhiều file video mp4/webm vào đây<br>hoặc <button type="button" class="btn secondary" id="vmb-pick">Chọn nhiều file…</button></div>
+    <input type="file" id="vmb-files" accept="video/mp4,video/webm,.mp4,.webm" multiple hidden>
+    <div class="row">
+      <label>Tốc độ trích <select id="vmb-fps"><option value="5">5 fps (nhanh nhất)</option><option value="10">10 fps</option><option value="15">15 fps</option><option value="24" selected>24 fps (khớp pipeline Python: 144 khung / 6 s)</option></select></label>
+      <label>Model <select id="vmb-model"><option value="auto" selected>Tự động (thử lite, nhanh thì lên full)</option><option value="lite">Lite (~5,5 MB)</option><option value="full">Full (~9 MB)</option><option value="heavy">Heavy (~29 MB)</option></select></label>
+      <label>Làm mượt <select id="vmb-smooth"><option value="one-euro" selected>One Euro</option><option value="moving-average">Trung bình 3 khung</option><option value="none">Không</option></select></label>
+    </div>
+    <div class="row">
+      <label><input type="radio" name="vmb-mode" value="plain" checked> Batch thường (trích + kiểm khớp + xuất BVH/GLB)</label>
+      <label><input type="radio" name="vmb-mode" value="ai"> Auto Gen AI Batch (đủ 7 bước: trích → làm mượt → kiểm khớp → tự sửa → retarget → kiểm biến dạng → xuất)</label>
+    </div>
+    <div class="row" id="vmb-target-row">
+      <label>Nhân vật đích (Auto Gen AI, 1 file .glb chung cho cả hàng đợi): <input type="file" id="vmb-target" accept=".glb,model/gltf-binary"></label>
+      <span class="note" id="vmb-target-info">Chưa chọn nhân vật đích.</span>
+    </div>
+    <div class="row" id="vmb-tpose-row">
+      <label><input type="checkbox" id="vmb-tpose"> Video mở đầu bằng T-pose (khung đầu = tư thế nghỉ — chỉ khi tích thì khung đầu mới được kiểm biến dạng; video đi bộ/đánh nhau mở đầu bằng tư thế động thì KHÔNG tích)</label>
+    </div>
+    <div class="row">
+      <button type="button" class="btn" id="vmb-start">Bắt đầu batch</button>
+      <button type="button" class="btn" id="vmb-start-ai">Auto Gen AI tất cả</button>
+      <button type="button" class="btn danger" id="vmb-cancel-all">Hủy tất cả</button>
+      <button type="button" class="btn secondary" id="vmb-download-all">Tải tất cả (BVH+GLB, lần lượt)</button>
+      <button type="button" class="btn secondary" id="vmb-download-reports">Tải tất cả báo cáo (JSON)</button>
+    </div>
+    <div id="vmb-status" role="status"></div>
+  </section>
+
+  <section class="panel">
+    <h2>2. Tổng tiến độ</h2>
+    <div id="vmb-overall"></div>
+    <p class="note">% tổng = số khung đã trích / tổng số khung của cả hàng đợi (đo từ thời lượng thật của từng video). ETA chỉ hiện khi đã đo được tốc độ thật; chưa có khung nào xong thì chỉ hiện thời gian đã chạy.</p>
+  </section>
+
+  <section class="panel">
+    <h2>3. Hàng đợi</h2>
+    <div id="vmb-jobs"></div>
+    <p class="note" id="vmb-jobs-empty">Chưa có video nào. Model <code>.task</code> chỉ tải <b>1 lần</b> rồi dùng chung cho cả hàng đợi (Cache Storage); video xử lý bằng <code>URL.createObjectURL</code>, giải phóng sau khi xong — không copy video vào repo, chịu được video 41 MB+.</p>
+  </section>
+
+  <section class="panel">
+    <h2>4. Bảng tổng kết</h2>
+    <div class="table-wrap"><table>
+      <thead><tr><th>Video</th><th>Trạng thái</th><th>Khung trích được/tổng</th><th>Mất</th><th>Presence TB</th><th>Cờ kiểm (trước → sau sửa)</th><th>Spike</th><th>Retarget</th><th>Biến dạng</th><th>Thời gian</th><th>Lỗi</th></tr></thead>
+      <tbody id="vmb-summary-body"></tbody>
+    </table></div>
+    <p class="note" id="vmb-summary-empty">Chưa có job nào xong.</p>
+  </section>
+
+  <section class="panel">
+    <h2>Giới hạn thật (đọc trước khi dùng)</h2>
+    <ul class="limits">
+      <li><b>.task cần mạng lần đầu:</b> model pose (~5,5–29 MB) + runtime tasks-vision tải từ CDN lần đầu, rồi lưu Cache Storage — lần sau không tải lại. Không có mạng lần đầu thì job lỗi <code>MODEL_LOAD</code>/<code>WASM_LOAD</code>, job khác vẫn chạy tiếp.</li>
+      <li><b>Chạy tuần tự, chậm nhưng đỡ hết RAM:</b> 1 video tại 1 thời điểm; trên GPU phần mềm (SwiftShader) 1 khung detect mất vài giây — video 6 s ở 24 fps (144 khung) mất nhiều phút. Dùng 5–10 fps + model lite nếu máy yếu.</li>
+      <li><b>Video AI có frame không tin cậy:</b> frame nào detector không thấy người thì bị tính <code>frames_missing</code> / <code>noPose</code>, không bịa pose; presence thấp (&lt; 0,5) vẫn giữ khung để không vỡ trục thời gian.</li>
+      <li><b>BVH trình duyệt là 7 khớp</b> (hips/spine/tay/chân/đầu — đúng shape clip của repo), <b>không phải</b> BVH 31 khớp CMU của pipeline Python; kiểm khớp thì vẫn đo đủ 31 khớp từ landmark. <b>Không xuất FBX trực tiếp</b> trong trình duyệt — đường đổi: BVH → <code>fbx_writer.py</code> (~/workspace/monster-mocap/fbx_writer.py).</li>
+      <li><b>GLB xuất ra là skeleton + animation, không kèm mesh</b> (không có model đích kèm mesh trong trang này); retarget đổi tên track theo xương nhân vật đích.</li>
+      <li><b>Savitzky-Golay chỉ áp cho khớp ngón</b> (pipeline Python, 31 khớp) — clip 7-key không có khớp ngón nên trình duyệt dùng One Euro thay thế; cờ kiểm <b>bền vững</b> (ví dụ gối gập sâu thật) không bị “sửa” thành thẳng — chỉ frame cô lập 1 khung mới được nội suy.</li>
+      <li><b>Auto Gen AI không phải AI cloud:</b> mọi bước là luật đo được trong trình duyệt (kiểm khớp theo giới hạn góc trong <code>validate_clip.py</code>, nội suy frame lỗi, detectDeformation + runGates của <code>js/rigbiendang.js</code>, autoFix của <code>js/autogen-ai-fix.js</code>). Test Rig / neck-check / 14 pose cần mesh live nên <b>không đo được trên clip</b> — báo cáo ghi “không đo được”, không tính vào PASS/FAIL.</li>
+    </ul>
+  </section>
+</div>
+<script type="module" src="../js/video-mocap-batch.js"></script>
+</body>
+</html>

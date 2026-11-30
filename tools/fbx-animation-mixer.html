@@ -1,0 +1,173 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>FBX Animation Mixer — Demo-Game3D</title>
+<link rel="stylesheet" href="../css/main.css">
+<script type="importmap">
+{ "imports": {
+  "three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js",
+  "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/"
+} }
+</script>
+<style>
+/* FBX Animation Mixer — chỉ trang này dùng (không sửa css/main.css). */
+#clip-list-a, #clip-list-b { display: flex; flex-direction: column; gap: 6px; }
+#bone-table { width: 100%; border-collapse: collapse; font-size: 13px; }
+#bone-table th, #bone-table td { padding: 4px 6px; border-bottom: 1px solid var(--border); text-align: left; vertical-align: top; }
+#bone-wrap { max-height: 320px; overflow-y: auto; min-width: 0; }
+#viewport.drop { outline: 3px dashed var(--accent); outline-offset: -3px; }
+#progress-box { margin-top: 10px; }
+#progress-box .progress-track { height: 10px; background: var(--panel2); border: 1px solid var(--border); border-radius: 999px; overflow: hidden; }
+#progress-box .progress-fill { height: 100%; width: 0%; background: linear-gradient(90deg, var(--accent), #22c55e); border-radius: 999px; }
+#progress-box .progress-row { display: flex; justify-content: space-between; gap: 8px; align-items: baseline; font-size: 14px; }
+#skeleton-warn { background: #3a2a00; border: 1px solid #b7791f; border-radius: 8px; padding: 10px 12px; font-size: 13px; }
+.playback .time-label { font-variant-numeric: tabular-nums; font-size: 14px; white-space: nowrap; }
+.playback .frame-label { font-variant-numeric: tabular-nums; font-size: 13px; color: var(--muted); white-space: nowrap; }
+.mix-row { display: flex; flex-direction: column; gap: 4px; margin: 8px 0; }
+.mix-row output { font-weight: 700; font-variant-numeric: tabular-nums; }
+.mix-row input[type=range] { width: 100%; }
+</style>
+</head>
+<body>
+<header class="top">
+  <div class="logo">Demo<span>-Game3D</span></div>
+  <h1>FBX Animation Mixer</h1>
+  <button id="btn-what">Công cụ này làm gì</button>
+  <span id="char-status" class="status bad">Chưa tải file FBX</span>
+  <button id="btn-import" class="primary">Nhập file FBX 1</button>
+  <input type="file" id="file-input" accept=".fbx" hidden>
+  <div id="what-box">
+    <p>Trộn 2 clip hoạt ảnh CÓ SẴN TRONG FILE FBX thành 1 clip mới: nạp 1 file .fbx có ≥2 clip (ví dụ nhanvat2_Rigged_Anims.fbx có 3 clip Attack / Idle / Run) hoặc 2 file .fbx mỗi file 1 clip, chọn clip A + clip B, kéo tỉ lệ trộn, đặt thời gian chuyển tiếp, bấm “Trộn thử” để phát thử rồi “Xuất clip trộn (GLB)”.</p>
+    <p class="muted">Trang này CHỈ trộn clip trong file FBX — không trộn clip procedural của trang Hoạt ảnh, không rig lại, không sửa rig/mapping. Tỉ lệ trộn là hằng số suốt clip, trừ T giây đầu chạy dần từ 100% A về tỉ lệ đã chọn. Độ dài clip trộn = clip dài hơn (clip ngắn giữ tư thế khung cuối). Track quaternion trộn bằng SLERP, track vector/số trộn tuyến tính. <b>Trình duyệt không xuất được FBX trực tiếp — chỉ xuất GLB kèm clip trộn mới</b> (mở GLB trong Blender rồi xuất FBX). Nhân vật hiển thị + file GLB xuất lấy từ file 1 (file của clip A); file 2 chỉ cho mượn chuyển động. Mọi xử lý chạy local trong trình duyệt, không tải lên máy chủ.</p>
+    <p class="muted"><b>Khác các trang trộn đã có:</b> Meshy Pipeline trộn 2 preset của thư viện Meshy (không phải clip trong file FBX của bạn); Advanced Animation trộn/chuyển clip procedural (pose vector 22 chiều, không phải track FBX); Basicrig chỉ tạo clip procedural trên rig mới.</p>
+  </div>
+</header>
+<div class="layout viewer-layout">
+  <div class="left-col">
+    <nav class="side">
+      <a href="3d-viewer.html">Trình xem 3D <span class="tag">Viewer</span></a>
+      <a href="analyzer.html">Phân tích</a>
+      <a href="mesh-cleaner.html">Làm sạch</a>
+      <a href="retopology.html">Retopology</a>
+      <a href="lod.html">LOD</a>
+      <a href="texture.html">Texture</a>
+      <a href="animation.html">Hoạt ảnh</a>
+      <a href="landscape.html">Cảnh quan</a>
+      <a href="gltf-viewer.html">glTF Viewer</a>
+      <a href="fbx-animation-mixer.html" class="active">FBX Animation Mixer</a>
+      <a href="../index.html">← Tất cả công cụ</a>
+    </nav>
+    <aside class="packs">
+      <h2>FILE FBX</h2>
+      <p class="muted">File 1: nhân vật hiển thị + scene xuất. File 2 (tùy chọn): chỉ cho mượn chuyển động.</p>
+      <section><h3 style="font-size:12px;color:var(--muted)">FILE 1</h3>
+        <button id="btn-import-side1" class="primary" style="width:100%">Nhập file FBX 1</button>
+        <ul id="file-list-1" class="muted" style="font-size:13px;padding-left:18px"><li>Chưa chọn file nào.</li></ul>
+      </section>
+      <section><h3 style="font-size:12px;color:var(--muted)">FILE 2 (TÙY CHỌN)</h3>
+        <button id="btn-import2" style="width:100%">Nhập file FBX 2</button>
+        <input type="file" id="file-input2" accept=".fbx" hidden>
+        <ul id="file-list-2" class="muted" style="font-size:13px;padding-left:18px"><li>Chưa chọn file nào.</li></ul>
+      </section>
+      <section><h3 style="font-size:12px;color:var(--muted)">CHỌN CLIP ĐỂ TRỘN</h3>
+        <label for="clip-a">Clip A</label>
+        <select id="clip-a"><option value="">— Chọn clip —</option></select>
+        <label for="clip-b">Clip B</label>
+        <select id="clip-b"><option value="">— Chọn clip —</option></select>
+      </section>
+      <section><h3 style="font-size:12px;color:var(--muted)">TỈ LỆ TRỘN</h3>
+        <div class="mix-row">
+          <label for="mix-weight">Tỉ lệ trộn A ↔ B</label>
+          <input type="range" id="mix-weight" min="0" max="100" step="5" value="50">
+          <output id="mix-weight-val">50% A / 50% B</output>
+        </div>
+        <div class="mix-row">
+          <label for="mix-transition">Thời gian chuyển tiếp (T giây đầu chạy dần từ 100% A về tỉ lệ đã chọn; 0 = trộn đúng tỉ lệ ngay từ đầu)</label>
+          <input type="range" id="mix-transition" min="0" max="2" step="0.1" value="0.3">
+          <output id="mix-transition-val">0.3 giây</output>
+        </div>
+        <label for="speed-select">Tốc độ phát thử</label>
+        <select id="speed-select">
+          <option value="0.25">0.25x — chậm</option>
+          <option value="0.5">0.5x — nửa tốc độ</option>
+          <option value="1" selected>1x — bình thường</option>
+          <option value="2">2x — nhanh</option>
+        </select>
+        <label><input type="checkbox" id="opt-loop" checked> Lặp lại clip trộn (loop)</label>
+      </section>
+      <div id="skeleton-warn" hidden></div>
+      <div id="ack-box" hidden>
+        <label><input type="checkbox" id="ack-mix"> Tôi hiểu 2 clip khác skeleton — vẫn trộn (xương lệch giữ nguyên chuyển động của clip gốc).</label>
+      </div>
+      <div class="actions">
+        <button id="btn-mix" class="primary" disabled>Trộn thử</button>
+        <button id="btn-export" disabled>Xuất clip trộn (GLB)</button>
+      </div>
+      <div id="mix-result"><p class="muted">Chưa trộn.</p></div>
+      <section><h3 style="font-size:12px;color:var(--muted)">HIỂN THỊ</h3>
+        <label><input type="checkbox" id="opt-grid" checked> Lưới mặt đất</label><br>
+        <label><input type="checkbox" id="opt-wire"> Khung dây (wireframe)</label>
+      </section>
+      <p class="muted">Kéo-thả file .fbx vào khung xem cũng được (file đầu → file 1, file sau → file 2).</p>
+    </aside>
+  </div>
+  <main class="workspace">
+    <div id="viewport">
+      <div class="toolbar">
+        <button id="btn-fit">Vừa khít mô hình</button>
+        <button id="btn-reset-view">Đặt lại camera</button>
+        <span style="flex:1"></span>
+        <button id="btn-wire2">Khung dây</button>
+        <button id="btn-skeleton2">Bộ xương</button>
+      </div>
+      <div id="empty-state">
+        <h2>Nhập file .fbx có ≥2 clip để trộn</h2>
+        <button id="btn-import-empty" class="primary">Nhập file FBX 1</button>
+        <p class="muted">.fbx · Chỉ trộn clip có sẵn trong file — không rig lại, không sửa clip gốc. Được xử lý trong trình duyệt của bạn. Không có gì được tải lên.</p>
+      </div>
+    </div>
+    <div id="progress-box" hidden>
+      <div class="progress-row"><span id="progress-step">Đang làm…</span><span id="progress-pct">0%</span></div>
+      <div class="progress-track"><div class="progress-fill" id="progress-bar"></div></div>
+      <button id="progress-cancel">Hủy</button>
+    </div>
+    <div class="playback">
+      <button id="btn-play" class="primary" disabled>Phát</button>
+      <button id="btn-stop" disabled>Dừng</button>
+      <input type="range" id="seek" min="0" max="100" value="0" step="1" disabled aria-label="Tua timeline clip trộn">
+      <span class="time-label" id="time-label">— / —</span>
+      <span class="frame-label" id="frame-label">Khung — / —</span>
+    </div>
+    <div>
+      <h3 style="margin:4px 0">Các bước quy trình</h3>
+      <div id="steps">
+        <span class="step active">1. Nhập file .fbx (1 hoặc 2 file)</span>
+        <span class="step">2. Chọn clip A + B, tỉ lệ, chuyển tiếp</span>
+        <span class="step">3. Trộn thử + xuất GLB</span>
+      </div>
+      <p class="muted" id="next-label">Tiếp theo: nhập file .fbx có ≥2 clip (hoặc 2 file mỗi file 1 clip).</p>
+    </div>
+    <p class="muted">Kéo để xoay · Cuộn để thu phóng · Kéo chuột phải để di chuyển · Kéo-thả file .fbx vào khung xem</p>
+  </main>
+  <aside class="state">
+    <h2>BẢNG XƯƠNG</h2>
+    <p class="muted" id="bone-summary">Chưa chọn đủ 2 clip.</p>
+    <div id="bone-wrap">
+      <table id="bone-table">
+        <thead><tr><th>Xương</th><th>Track ở clip nào</th></tr></thead>
+        <tbody id="bone-rows"><tr><td colspan="2" class="muted">Chọn đủ clip A và clip B để xem bảng xương.</td></tr></tbody>
+      </table>
+    </div>
+    <p class="muted">Xương có track ở cả 2 clip được trộn theo tỉ lệ. Xương chỉ có ở 1 clip giữ nguyên chuyển động của clip đó khi phát thử; xương chỉ có ở clip B không có trong file GLB xuất (scene xuất là scene của file A).</p>
+    <h2>THỐNG KÊ</h2>
+    <div id="results">
+      <p class="muted">Số tam giác, đỉnh, mesh và clip sẽ xuất hiện ở đây khi file 1 được tải.</p>
+    </div>
+  </aside>
+</div>
+<div id="toast"></div>
+<script type="module" src="../js/fbx-animation-mixer-app.js"></script>
+</body>
+</html>

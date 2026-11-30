@@ -1,0 +1,201 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Mocap AI Fixer — Demo-Game3D</title>
+<link rel="stylesheet" href="../css/main.css">
+<script type="importmap">
+{ "imports": {
+  "three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js",
+  "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/"
+} }
+</script>
+<style>
+.aifixer-grid { display: grid; grid-template-columns: 1fr; gap: 12px; }
+.aifixer-grid > * { min-width: 0; }
+/* Grid item mặc định min-width:auto → min-content của bảng 560px đẩy card
+   rộng theo; ép 0 để card co theo track và bảng cuộn bên trong. */
+.layout.viewer-layout > * { min-width: 0; }
+.card { background: var(--panel); border: 1px solid var(--border); border-radius: 10px; padding: 12px; }
+.card h2 { font-size: 15px; margin: 0 0 8px; }
+.card h3 { font-size: 13px; margin: 12px 0 6px; color: var(--muted); }
+.actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.table-wrap { overflow-x: auto; }
+.table-wrap.scroll table.mapping { min-width: 560px; }
+@media (max-width: 900px) {
+  /* main.css chỉ đè .layout (1 class); .viewer-layout (2 class) thắng nó
+     nên 3 cột vẫn bóp nhau ở điện thoại — ép 1 cột cho riêng trang này. */
+  .layout.viewer-layout { grid-template-columns: 1fr; }
+}
+table.mapping { width: 100%; border-collapse: collapse; font-size: 13px; }
+table.mapping th, table.mapping td { text-align: left; padding: 6px 8px; border-bottom: 1px solid var(--border); vertical-align: top; overflow-wrap: anywhere; }
+table.mapping th { color: var(--muted); font-weight: 600; }
+.sum-row { display: flex; flex-wrap: wrap; gap: 8px; }
+.sum-chip { background: var(--panel2); border: 1px solid var(--border); border-radius: 8px; padding: 8px 12px; font-size: 13px; }
+.sum-chip b { font-size: 16px; display: block; }
+.field-row { display: flex; flex-wrap: wrap; gap: 12px; align-items: end; }
+.field-row label { display: flex; flex-direction: column; gap: 4px; font-size: 13px; color: var(--muted); }
+.field-row select { min-height: 36px; padding: 6px 8px; border-radius: 8px; border: 1px solid var(--border); background: var(--panel2); color: var(--text); max-width: 100%; }
+#sample-select { min-width: 260px; max-width: 100%; }
+canvas.chart { width: 100%; height: 220px; background: #101218; border: 1px solid var(--border); border-radius: 8px; }
+.skel-row { display: flex; flex-wrap: wrap; gap: 12px; align-items: flex-start; }
+.skel-row canvas { width: 220px; max-width: 100%; height: auto; aspect-ratio: 220 / 260; background: #101218; border: 1px solid var(--border); border-radius: 8px; }
+.skel-col { display: flex; flex-direction: column; gap: 6px; }
+#frame-slider { width: 220px; max-width: 100%; }
+.worst-item { display: inline-block; vertical-align: top; margin: 0 12px 12px 0; }
+.worst-item canvas { width: 180px; max-width: 100%; height: auto; aspect-ratio: 180 / 220; background: #101218; border: 1px solid var(--border); border-radius: 8px; }
+.ok-text { color: var(--ok); }
+.warn-text { color: var(--warn); }
+#fix-progress { min-height: 8px; }
+.honest { border-left: 3px solid var(--warn); padding: 8px 12px; background: var(--panel2); border-radius: 0 8px 8px 0; font-size: 13px; }
+@media (max-width: 480px) {
+  #sample-select { min-width: 0; width: 100%; }
+  .skel-row canvas { width: 100%; }
+}
+</style>
+</head>
+<body>
+<header class="top">
+  <div class="logo">Demo<span>-Game3D</span></div>
+  <h1>Mocap AI Fixer</h1>
+  <button id="btn-what">Công cụ này làm gì</button>
+  <span id="char-status" class="status bad">Chưa tải clip</span>
+  <button id="btn-load-bvh" class="primary">Nạp file BVH</button>
+  <button id="btn-load-landmarks">Nạp JSON landmarks</button>
+  <input type="file" id="bvh-input" accept=".bvh" hidden>
+  <input type="file" id="landmarks-input" accept=".json" hidden>
+  <div id="what-box">
+    <p>Sửa clip mocap đã trích bị lỗi/khớp xấu: chẩn đoán cờ vượt giới hạn góc, spike góc, frame mất, đoạn khớp nhiễu — rồi AI sửa tự động theo đúng nguyên nhân đo được, đo lại sau mỗi bước, lặp tối đa 4 vòng tới khi hết cờ hoặc báo thật phần chưa sửa được.</p>
+    <p class="muted">“AI” ở đây là luật đo được chạy hoàn toàn trong trình duyệt — không phải model AI cloud, không gọi API ngoài. Xem mục “Trung thực &amp; giới hạn” cuối trang.</p>
+  </div>
+</header>
+<div class="layout viewer-layout">
+  <div class="left-col">
+    <nav class="side">
+      <a href="animation.html">Hoạt ảnh</a>
+      <a href="fbx-to-bvh.html">FBX → BVH</a>
+      <a href="mocap-ai-fixer.html" class="active">Mocap AI Fixer</a>
+      <a href="videomocap-presets.html">Video Mocap Presets</a>
+      <a href="../index.html">← Tất cả công cụ</a>
+    </nav>
+    <aside class="packs">
+      <h2>MOCAP AI FIXER</h2>
+      <p>Chẩn đoán + sửa clip mocap đã trích (BVH 31 khớp CMU). Nạp BVH để chẩn đoán và sửa; nạp JSON landmarks chỉ để audit + chuyển thành clip 7 khớp.</p>
+      <div class="honest"><b>Trung thực:</b> chạy hoàn toàn trong trình duyệt theo luật đo được — không phải model AI cloud, không gọi API ngoài. Góc đo bằng FK từ BVH (cùng LIMITS của pipeline Python); giá trị có thể lệch vài độ so với audit trên landmark trong report.json.</div>
+    </aside>
+  </div>
+  <main class="workspace">
+    <div class="aifixer-grid">
+      <section class="card">
+        <h2>1. Clip cần sửa</h2>
+        <div class="field-row">
+          <label>Clip mẫu đã trích (số liệu thật từ report.json)
+            <select id="sample-select"></select>
+          </label>
+          <button id="btn-diagnose">Chẩn đoán lại clip đã nạp</button>
+        </div>
+        <div id="sample-meta" class="table-wrap"></div>
+        <p class="muted">File BVH/FBX của 5 clip mẫu không có trong repo — chọn clip để xem số liệu kỳ vọng, rồi bấm “Nạp file BVH” để tải đúng file BVH đó lên và sửa.</p>
+        <div id="landmark-note"></div>
+        <div class="actions">
+          <button id="btn-convert-landmarks" disabled>Chuyển landmarks thành clip 7 khớp</button>
+        </div>
+      </section>
+
+      <section class="card">
+        <h2>2. Chẩn đoán</h2>
+        <div class="sum-row">
+          <span class="sum-chip">Frame<b id="sum-frames">—</b></span>
+          <span class="sum-chip">Cờ vượt giới hạn<b id="sum-flags">—</b></span>
+          <span class="sum-chip">Spike góc<b id="sum-spikes">—</b></span>
+          <span class="sum-chip">Frame mất<b id="sum-missing">—</b></span>
+          <span class="sum-chip">Bước góc TB<b id="sum-step">—</b></span>
+        </div>
+        <h3>Bảng audit — khớp nào, frame nào, vượt bao nhiêu độ</h3>
+        <div class="table-wrap scroll">
+          <table class="mapping"><thead><tr><th>Frame</th><th>Thời gian</th><th>Khớp</th><th>Giá trị</th><th>Giới hạn</th><th>Vượt</th></tr></thead>
+          <tbody id="audit-body"><tr><td colspan="6">Chưa có chẩn đoán.</td></tr></tbody></table>
+        </div>
+        <h3>Spike góc (bước &gt; 600°/s, 2 frame kề &lt; 200°/s)</h3>
+        <div class="table-wrap scroll">
+          <table class="mapping"><thead><tr><th>Frame</th><th>Khớp</th><th>Tốc độ góc</th></tr></thead>
+          <tbody id="spike-body"><tr><td colspan="3">Chưa có chẩn đoán.</td></tr></tbody></table>
+        </div>
+        <h3>Góc khớp nhỏ nhất / lớn nhất / trung bình</h3>
+        <div class="table-wrap scroll">
+          <table class="mapping"><thead><tr><th>Khớp</th><th>Min</th><th>Max</th><th>Mean</th></tr></thead>
+          <tbody id="jointsum-body"><tr><td colspan="4">Chưa có chẩn đoán.</td></tr></tbody></table>
+        </div>
+        <h3>Biểu đồ góc khuỷu/gối theo frame (chấm đỏ = cờ)</h3>
+        <canvas id="angle-chart" class="chart" width="900" height="220"></canvas>
+        <h3>Xem trước skeleton — kéo thanh trượt đổi frame</h3>
+        <div class="field-row">
+          <label>Frame
+            <input type="range" id="frame-slider" min="0" max="0" value="0">
+          </label>
+          <span id="frame-label">Frame 0</span>
+        </div>
+        <div class="skel-row">
+          <div class="skel-col"><canvas id="skel-before" width="220" height="260"></canvas><span class="muted">Trước sửa</span></div>
+          <div class="skel-col"><canvas id="skel-after" width="220" height="260"></canvas><span class="muted">Sau sửa</span></div>
+        </div>
+        <h3>Cross-check Rigbiendang</h3>
+        <p id="rigbiendang-box" class="muted">Chưa có chẩn đoán.</p>
+      </section>
+
+      <section class="card">
+        <h2>3. AI sửa tự động</h2>
+        <p class="muted">Kế hoạch lập theo đúng nguyên nhân đo được: frame mất → nội suy; khớp nhiễu/spike → làm mượt Savitzky-Golay; khớp vượt giới hạn → slerp xoay về tư thế nghỉ + làm mượt lại; root drift → làm mượt quỹ đạo root. Đo lại sau mỗi bước, tối đa 4 vòng.</p>
+        <div class="actions">
+          <button id="btn-fix" class="primary" disabled>AI sửa tự động</button>
+        </div>
+        <div id="fix-progress"></div>
+        <h3>Kế hoạch + kết quả từng bước</h3>
+        <div class="table-wrap scroll">
+          <table class="mapping"><thead><tr><th>Vòng</th><th>Bước</th><th>Cờ trước → sau</th><th>Spike trước → sau</th></tr></thead>
+          <tbody id="plan-body"><tr><td colspan="4">Chưa chạy sửa.</td></tr></tbody></table>
+        </div>
+        <h3>So sánh trước / sau</h3>
+        <div class="table-wrap scroll">
+          <table class="mapping"><thead><tr><th>Chỉ số</th><th>Trước</th><th>Sau</th><th>Thay đổi</th></tr></thead>
+          <tbody id="compare-body"><tr><td colspan="4">Chưa chạy sửa.</td></tr></tbody></table>
+        </div>
+        <h3>2 frame lỗi nặng nhất — trước / sau</h3>
+        <div id="worst-box"><p class="muted">Chưa có chẩn đoán.</p></div>
+        <h3>Phần chưa sửa được (báo thật, không giấu)</h3>
+        <div class="table-wrap scroll">
+          <table class="mapping"><thead><tr><th>Frame</th><th>Khớp</th><th>Giá trị</th><th>Lý do</th></tr></thead>
+          <tbody id="unfixable-body"><tr><td colspan="4">Chưa chạy sửa.</td></tr></tbody></table>
+        </div>
+      </section>
+
+      <section class="card">
+        <h2>4. Xuất</h2>
+        <div class="actions">
+          <button id="btn-export-bvh" class="primary" disabled>Xuất BVH đã sửa</button>
+          <button id="btn-export-glb" disabled>Xuất GLB đã sửa</button>
+          <button id="btn-export-report" disabled>Xuất báo cáo report.json</button>
+        </div>
+        <p id="export-note" class="muted">BVH xuất bằng js/bvh-export.js (buildBVH) rồi parse lại ngay trên trang để kiểm. GLB chứa skeleton dạng node + animation, không có mesh.</p>
+        <h3>Xuất FBX?</h3>
+        <p class="muted">Trình duyệt <b>không xuất được FBX trực tiếp</b> — repo không có FBX writer cho trình duyệt (js/bvh-export.js cũng ghi rõ điều này). Cách đổi BVH đã sửa → FBX: dùng Python, gọi hàm thư viện <code>write_fbx()</code> trong <code>~/workspace/monster-mocap/fbx_writer.py</code> với dữ liệu đã giải của clip (rest_offs, local_euler_xyz, root_pos — có trong <code>solved.npz</code> của clip gốc). File BVH đã sửa cần được đưa lại vào pipeline Python trước khi gọi hàm này; trang không tự bịa ra file FBX.</p>
+      </section>
+
+      <section class="card">
+        <h2>Trung thực &amp; giới hạn</h2>
+        <ul>
+          <li>“AI sửa” là luật đo được chạy trong trình duyệt (nội suy, Savitzky-Golay, slerp kẹp góc, làm mượt root) — <b>không phải model AI cloud, không gọi API ngoài</b>.</li>
+          <li>Góc đo bằng FK từ BVH với LIMITS của pipeline Python; giá trị lệch vài độ so với audit trên landmark trong report.json (vd MonsterAttack: cổ tay trái frame 71 đo 161.4° trên BVH so với 169.8° trên landmark) — khung frame và khớp cờ thì khớp.</li>
+          <li>Clip MonkForm đo trên BVH cho 35 cờ (report.json trên landmark cho 16 cờ): khác biệt do đo trên vị trí khớp BVH thay vì landmark, đặc biệt ở cổ chân khi bàn chân xoay mạnh. Cả hai đều được báo rõ, không giấu.</li>
+          <li>Engine sửa clip là module riêng của trang này; Rigbiendang (js/rigbiendang.js) chỉ dùng để cross-check biến dạng tại frame lỗi nặng nhất — autoFix của js/autogen-ai-fix.js sửa biến dạng rig, không sửa được Euler clip mocap nên không gọi ở đây.</li>
+          <li>Xuất FBX trực tiếp trong trình duyệt: không có. Xem mục Xuất.</li>
+          <li>JSON landmarks chỉ audit + chuyển thành clip 7 khớp; sửa cờ theo góc khớp cần BVH 31 khớp.</li>
+        </ul>
+      </section>
+    </div>
+  </main>
+</div>
+<script type="module" src="../js/mocap-ai-fixer-page.js"></script>
+</body>
+</html>

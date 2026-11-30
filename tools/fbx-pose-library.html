@@ -1,0 +1,133 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>FBX Pose Library — Demo-Game3D</title>
+<link rel="stylesheet" href="../css/main.css">
+<script type="importmap">
+{ "imports": {
+  "three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js",
+  "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/"
+} }
+</script>
+<style>
+.stat-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; font-size: 14px; }
+.stat-grid div { background: var(--panel2); border-radius: 8px; padding: 8px 10px; }
+.stat-grid b { display: block; font-size: 18px; }
+.stat-grid span { color: var(--muted); font-size: 12px; }
+#viewport.drop-active { outline: 3px dashed var(--accent); outline-offset: -6px; }
+#drop-hint { position: absolute; inset: 0; display: none; align-items: center; justify-content: center; background: rgba(79,140,255,.15); font-size: 18px; font-weight: 700; z-index: 3; }
+#drop-hint.show { display: flex; }
+#load-progress, #export-progress { margin-top: 10px; }
+#group-filter { display: flex; flex-wrap: wrap; gap: 6px; margin: 8px 0; }
+#group-filter .chip { min-height: 36px; padding: 6px 12px; font-size: 13px; }
+#pose-search { width: 100%; margin-bottom: 6px; }
+#pose-list { display: flex; flex-direction: column; gap: 6px; max-height: 520px; overflow-y: auto; padding-right: 2px; }
+.pose-card { display: block; width: 100%; text-align: left; padding: 10px 12px; }
+.pose-card b { display: block; font-size: 15px; }
+.pose-card span { display: block; font-size: 12px; color: var(--muted); margin-top: 2px; }
+.pose-card.active { border-color: var(--accent); background: #16233d; }
+.pose-table { width: 100%; border-collapse: collapse; font-size: 13px; margin-top: 8px; }
+.pose-table th, .pose-table td { padding: 4px 6px; border-bottom: 1px solid var(--border); text-align: left; vertical-align: top; }
+.pose-table th { color: var(--muted); font-weight: 600; }
+.btn-row { display: flex; flex-wrap: wrap; gap: 6px; }
+.btn-row button { padding: 8px 10px; min-height: 40px; font-size: 13px; }
+@media (max-width: 900px) {
+  .layout.viewer-layout { display: block; }
+  .layout.viewer-layout > .left-col,
+  .layout.viewer-layout > main.workspace,
+  .layout.viewer-layout > aside.state { border: 0; }
+  #viewport { height: 340px; }
+  #pose-list { max-height: 320px; }
+}
+</style>
+</head>
+<body>
+<header class="top">
+  <div class="logo">Demo<span>-Game3D</span></div>
+  <h1>FBX Pose Library</h1>
+  <button id="btn-what">Công cụ này làm gì</button>
+  <span id="fbx-status" class="status bad">Chưa tải mô hình</span>
+  <button id="btn-import" class="primary">Nhập file FBX</button>
+  <input type="file" id="file-input" accept=".fbx" hidden>
+  <div id="what-box">
+    <p>Thư viện tư thế có sẵn áp lên file .fbx nhân vật đã rig: chọn 1 tư thế (T-pose, cúi chào, tấn, quỳ…) là áp ngay lên nhân vật, xem trước, reset về tư thế gốc của file, xuất GLB mang tư thế đã áp, chụp ảnh PNG.</p>
+    <p class="muted">Khác FBX Pose Editor (chỉnh tay bằng thanh trượt) và khác basicrig/basicaccurig (preset trong luồng rig): trang này KHÔNG có thanh trượt, KHÔNG rig — chỉ áp tư thế có sẵn. Góc từng khớp trong mỗi tư thế là ước tính từ tỉ lệ chuẩn, không phải góc đo từ mocap. Trình duyệt không xuất FBX trực tiếp nên file xuất là GLB (three.js GLTFExporter). Mọi xử lý chạy local trong trình duyệt, không tải lên máy chủ.</p>
+  </div>
+</header>
+<div class="layout viewer-layout">
+  <div class="left-col">
+    <nav class="side">
+      <a href="fbx-viewer.html">FBX Viewer <span class="tag">Viewer</span></a>
+      <a href="fbx-pose-editor.html">FBX Pose Editor <span class="tag">Pose</span></a>
+      <a href="fbx-pose-library.html" class="active">FBX Pose Library <span class="tag">Library</span></a>
+      <a href="animation.html">Hoạt ảnh</a>
+      <a href="3d-viewer.html">Trình xem 3D</a>
+      <a href="../index.html">← Tất cả công cụ</a>
+    </nav>
+    <aside class="packs">
+      <h2>THƯ VIỆN TƯ THẾ</h2>
+      <input type="search" id="pose-search" placeholder="Tìm tư thế… (vd. chào, quỳ, tấn)" aria-label="Tìm tư thế">
+      <div id="group-filter" role="group" aria-label="Lọc theo nhóm">
+        <button class="chip on" data-group="all">Tất cả</button>
+        <button class="chip" data-group="stand">Đứng</button>
+        <button class="chip" data-group="greet">Chào hỏi</button>
+        <button class="chip" data-group="combat">Chiến đấu</button>
+        <button class="chip" data-group="sit">Ngồi / nằm</button>
+      </div>
+      <p class="muted" id="pose-count">28 tư thế trong thư viện</p>
+      <div id="pose-list"></div>
+      <section><h3 style="font-size:12px;color:var(--muted)">HIỂN THỊ</h3>
+        <label><input type="checkbox" id="opt-skeleton" checked> Skeleton (đường xương)</label><br>
+        <label><input type="checkbox" id="opt-grid" checked> Lưới mặt đất</label>
+      </section>
+      <section><h3 style="font-size:12px;color:var(--muted)">FILE ĐÃ CHỌN</h3>
+        <ul id="file-list" class="muted" style="font-size:13px;padding-left:18px"><li>Chưa chọn file nào.</li></ul>
+      </section>
+      <div id="load-progress"></div>
+      <div class="actions">
+        <button id="btn-clear">Xóa mô hình</button>
+      </div>
+    </aside>
+  </div>
+  <main class="workspace">
+    <div id="viewport">
+      <div class="toolbar">
+        <button id="btn-fit">Vừa khít mô hình</button>
+        <span style="flex:1"></span>
+        <button id="btn-screenshot">Chụp ảnh PNG</button>
+      </div>
+      <div id="empty-state">
+        <h2>Nhập một file .fbx để áp tư thế</h2>
+        <p class="muted">Kéo-thả file vào đây hoặc bấm “Nhập file FBX”.</p>
+      </div>
+      <div id="drop-hint">Thả file .fbx vào đây</div>
+    </div>
+    <div>
+      <h3 style="margin:4px 0" id="pose-current">Tư thế đang áp: chưa có mô hình</h3>
+      <div class="btn-row">
+        <button id="btn-reset-pose">Reset về tư thế gốc của file</button>
+      </div>
+      <div id="pose-detail"><p class="muted">Nạp file FBX rồi bấm 1 tư thế trong thư viện để xem góc từng khớp.</p></div>
+    </div>
+    <p class="muted">Kéo để xoay · Cuộn để thu phóng · Kéo chuột phải để di chuyển · Bấm 1 tư thế trong thư viện là áp ngay lên nhân vật.</p>
+  </main>
+  <aside class="state">
+    <h2>XUẤT FILE</h2>
+    <p class="muted">Trình duyệt không xuất FBX trực tiếp — file xuất là GLB, mang tư thế đã áp (skeleton + skin được giữ).</p>
+    <div class="btn-row">
+      <button id="btn-export-glb" class="primary">Xuất GLB (tư thế đã áp)</button>
+    </div>
+    <div id="export-progress"></div>
+
+    <h2 style="margin-top:16px">THỐNG KÊ</h2>
+    <div id="results">
+      <p class="muted">Số đỉnh, tam giác, xương và dung lượng file sẽ xuất hiện ở đây khi mô hình được tải.</p>
+    </div>
+  </aside>
+</div>
+<div id="toast"></div>
+<script type="module" src="../js/fbx-pose-library-app.js"></script>
+</body>
+</html>

@@ -1,0 +1,186 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>FBX Retarget — Demo-Game3D</title>
+<link rel="stylesheet" href="../css/main.css">
+<script type="importmap">
+{ "imports": {
+  "three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js",
+  "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/"
+} }
+</script>
+<style>
+/* FBX Retarget — chỉ trang này dùng (không sửa css/main.css). */
+#clip-list { display: flex; flex-direction: column; gap: 6px; }
+.clip-btn { display: block; width: 100%; text-align: left; margin-bottom: 0; }
+.clip-btn.active { border-color: var(--accent); background: var(--panel2); }
+.clip-btn b { display: block; }
+.clip-btn span { font-size: 12px; color: var(--muted); }
+#map-table, #angle-table, #bone-table { width: 100%; border-collapse: collapse; font-size: 13px; }
+#map-table th, #map-table td, #angle-table th, #angle-table td, #bone-table th, #bone-table td { padding: 4px 6px; border-bottom: 1px solid var(--border); text-align: left; vertical-align: top; }
+#map-table td.num, #angle-table td.num, #bone-table td.num { font-variant-numeric: tabular-nums; white-space: nowrap; }
+#map-table tr.missing td:first-child { color: #ff8787; }
+#map-table select { width: 100%; min-width: 0; font-size: 13px; padding: 6px 8px; min-height: 36px; }
+#map-wrap, #angle-wrap, #bone-wrap { max-height: 320px; overflow-y: auto; overflow-x: auto; min-width: 0; }
+#angle-table tr.warn-row td { color: #ffd43b; }
+#angle-table tr.bad-row td { color: #ff8787; }
+#bone-table tr.moving td { color: #ffd43b; }
+#bone-table tr.hot td { color: #ff8787; font-weight: 600; }
+#viewport.drop { outline: 3px dashed var(--accent); outline-offset: -3px; }
+#progress-box { margin-top: 10px; }
+.playback .time-label { font-variant-numeric: tabular-nums; font-size: 14px; white-space: nowrap; }
+.playback .frame-label { font-variant-numeric: tabular-nums; font-size: 13px; color: var(--muted); white-space: nowrap; }
+.stat-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; font-size: 14px; }
+.stat-grid div { background: var(--panel2); border-radius: 8px; padding: 8px 10px; }
+.stat-grid b { display: block; font-size: 18px; overflow-wrap: anywhere; }
+.stat-grid span { color: var(--muted); font-size: 12px; }
+#map-missing { color: #ff8787; }
+.action-row { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-top: 10px; }
+</style>
+</head>
+<body>
+<header class="top">
+  <div class="logo">Demo<span>-Game3D</span></div>
+  <h1>FBX Retarget</h1>
+  <button id="btn-what">Công cụ này làm gì</button>
+  <span id="char-status" class="status bad">Chưa tải file đích</span>
+  <button id="btn-import-target" class="primary">Nhập file đích (.fbx)</button>
+  <input type="file" id="file-target-input" accept=".fbx" hidden>
+  <input type="file" id="file-source-input" accept=".fbx" hidden>
+  <div id="what-box">
+    <p>Gắn clip hoạt ảnh có sẵn lên rig FBX đích: nạp file FBX đích (nhân vật đã rig) + file FBX nguồn clip, xem bảng mapping xương nguồn → xương đích theo tên, sửa tay cặp nào lệch tên, bấm Apply để gắn clip, phát thử, đo góc khớp trước/sau để kiểm không biến dạng, rồi xuất GLB đã gắn clip.</p>
+    <p class="muted">Trang này KHÔNG rig lại và KHÔNG sửa rig/mapping gốc — chỉ map tên xương + copy track clip sang rig đích (luồng mapping hiện có js/mapping.js, kiểm smoke js/auto-rig.js). Apply copy nguyên giá trị keyframe nên đúng nhất khi 2 rig cùng tư thế nghỉ; khác tư thế nghỉ thì góc khớp sẽ lệch — xem bảng "Góc khớp trước/sau". Trình duyệt không xuất FBX trực tiếp — chỉ xuất GLB. Mọi xử lý chạy local trong trình duyệt, không tải lên máy chủ.</p>
+  </div>
+</header>
+<div class="layout viewer-layout">
+  <div class="left-col">
+    <nav class="side">
+      <a href="3d-viewer.html">Trình xem 3D <span class="tag">Viewer</span></a>
+      <a href="analyzer.html">Phân tích</a>
+      <a href="mesh-cleaner.html">Làm sạch</a>
+      <a href="retopology.html">Retopology</a>
+      <a href="lod.html">LOD</a>
+      <a href="texture.html">Texture</a>
+      <a href="animation.html">Hoạt ảnh</a>
+      <a href="landscape.html">Cảnh quan</a>
+      <a href="gltf-viewer.html">glTF Viewer</a>
+      <a href="fbx-animation-player.html">FBX Animation Player</a>
+      <a href="fbx-retarget.html" class="active">FBX Retarget</a>
+      <a href="../index.html">← Tất cả công cụ</a>
+    </nav>
+    <aside class="packs">
+      <h2>FILE ĐÍCH (NHÂN VẬT ĐÃ RIG)</h2>
+      <p class="muted" id="target-info">Chưa chọn file đích.</p>
+      <div class="actions">
+        <button id="btn-import-target2" class="primary">Nhập file đích (.fbx)</button>
+      </div>
+      <section><h3 style="font-size:12px;color:var(--muted)">CLIP TRONG CHÍNH FILE ĐÍCH</h3>
+        <label><input type="checkbox" id="opt-use-target-clips"> Dùng clip trong chính file đích (không cần file nguồn riêng)</label>
+      </section>
+      <h2>FILE NGUỒN CLIP</h2>
+      <p class="muted" id="source-info">Chưa chọn file nguồn.</p>
+      <div class="actions">
+        <button id="btn-import-source">Nhập file nguồn (.fbx)</button>
+      </div>
+      <h2>CLIP NGUỒN</h2>
+      <p class="muted" id="clip-count">Chưa có clip — nhập file .fbx nguồn.</p>
+      <div id="clip-list"></div>
+      <section><h3 style="font-size:12px;color:var(--muted)">PHÁT LẠI</h3>
+        <label><input type="checkbox" id="opt-loop" checked> Lặp lại clip (loop)</label><br>
+        <label for="speed-select">Tốc độ phát</label>
+        <select id="speed-select">
+          <option value="0.25">0.25x — chậm</option>
+          <option value="0.5">0.5x — nửa tốc độ</option>
+          <option value="1" selected>1x — bình thường</option>
+          <option value="2">2x — nhanh</option>
+        </select>
+      </section>
+      <section><h3 style="font-size:12px;color:var(--muted)">HIỂN THỊ</h3>
+        <label><input type="checkbox" id="opt-grid" checked> Lưới mặt đất</label>
+      </section>
+      <p class="muted">Nút Khung dây / Bộ xương nằm trên thanh công cụ của khung xem.</p>
+    </aside>
+  </div>
+  <main class="workspace">
+    <div id="viewport">
+      <div class="toolbar">
+        <button id="btn-fit">Vừa khít mô hình</button>
+        <button id="btn-reset-view">Đặt lại camera</button>
+        <span style="flex:1"></span>
+        <button id="btn-wire2">Khung dây</button>
+        <button id="btn-skeleton2">Bộ xương</button>
+      </div>
+      <div id="empty-state">
+        <h2>Nhập file FBX đích để gắn clip</h2>
+        <button id="btn-import-target3" class="primary">Nhập file đích (.fbx)</button>
+        <p class="muted">.fbx · Chỉ gắn clip có sẵn lên rig đích — không rig lại, không sửa clip gốc. Được xử lý trong trình duyệt của bạn. Không có gì được tải lên.</p>
+      </div>
+    </div>
+    <div id="progress-box"></div>
+    <div class="action-row">
+      <button id="btn-apply" class="primary" disabled>Gắn clip lên rig đích (Apply)</button>
+      <button id="btn-reset-map">Đặt lại map tay</button>
+      <button id="btn-measure" disabled>Đo góc khớp trước/sau</button>
+      <button id="btn-export-glb" disabled>Xuất GLB đã gắn clip</button>
+    </div>
+    <div class="playback">
+      <button id="btn-play" class="primary" disabled>Phát</button>
+      <button id="btn-stop" disabled>Dừng</button>
+      <input type="range" id="seek" min="0" max="100" value="0" step="1" disabled aria-label="Tua timeline">
+      <span class="time-label" id="time-label">— / —</span>
+      <span class="frame-label" id="frame-label">Khung — / —</span>
+    </div>
+    <div>
+      <h3 style="margin:4px 0">Các bước quy trình</h3>
+      <div id="steps">
+        <span class="step active">1. Nhập file đích</span>
+        <span class="step">2. Nhập file nguồn</span>
+        <span class="step">3. Xem bảng mapping</span>
+        <span class="step">4. Apply</span>
+        <span class="step">5. Phát + đo góc</span>
+        <span class="step">6. Xuất GLB</span>
+      </div>
+      <p class="muted" id="next-label">Tiếp theo: nhập file FBX đích (nhân vật đã rig).</p>
+    </div>
+    <p class="muted">Kéo để xoay · Cuộn để thu phóng · Kéo chuột phải để di chuyển · Trình duyệt không xuất FBX trực tiếp — chỉ xuất GLB.</p>
+  </main>
+  <aside class="state">
+    <h2>BẢNG MAPPING XƯƠNG</h2>
+    <p class="muted" id="map-summary">Chưa đủ dữ kiện để map.</p>
+    <p id="map-missing"></p>
+    <div id="map-wrap">
+      <table id="map-table">
+        <thead><tr><th>Xương nguồn</th><th>Vai trò</th><th>Xương đích (sửa tay)</th><th>Trạng thái</th></tr></thead>
+        <tbody id="map-rows"><tr><td colspan="4" class="muted">Nạp file đích + file nguồn rồi chọn 1 clip để xem bảng mapping.</td></tr></tbody>
+      </table>
+    </div>
+    <p class="muted">Map theo tên đã chuẩn hóa (lột tiền tố mixamorig: / Model). Xương nào không khớp thì ghi rõ tên thật, không bịa tên. Đổi ô "Xương đích" để sửa tay 1 cặp lệch tên.</p>
+    <h2>GÓC KHỚP TRƯỚC / SAU</h2>
+    <p class="muted" id="angle-summary">Chưa đo — bấm "Đo góc khớp trước/sau" sau khi Apply.</p>
+    <div id="angle-wrap">
+      <table id="angle-table">
+        <thead><tr><th>Khớp (nguồn → đích)</th><th>Góc nguồn @50% (°)</th><th>Góc đích @50% (°)</th><th>Δ lớn nhất</th><th>Kết luận</th></tr></thead>
+        <tbody id="angle-rows"><tr><td colspan="5" class="muted">Chưa đo.</td></tr></tbody>
+      </table>
+    </div>
+    <h2>XƯƠNG ĐANG CHẠY</h2>
+    <p class="muted" id="bone-moving-count">Chưa tải file.</p>
+    <div id="bone-wrap">
+      <table id="bone-table">
+        <thead><tr><th>Xương</th><th>Xoay X, Y, Z (°)</th><th>Lệch nghỉ (°)</th></tr></thead>
+        <tbody id="bone-rows"><tr><td colspan="3" class="muted">Chưa tải file.</td></tr></tbody>
+      </table>
+    </div>
+    <p class="muted">Vàng = đang chuyển động (lệch ≥3°), đỏ đậm = chuyển động mạnh (lệch ≥10°). Góc xoay là góc Euler địa phương hiện tại của xương đích.</p>
+    <h2>THỐNG KÊ</h2>
+    <div id="results">
+      <p class="muted">Số xương, clip và track sẽ xuất hiện ở đây khi file được tải.</p>
+    </div>
+  </aside>
+</div>
+<div id="toast"></div>
+<script type="module" src="../js/fbx-retarget-app.js"></script>
+</body>
+</html>

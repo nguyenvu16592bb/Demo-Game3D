@@ -1,0 +1,159 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>FBX Optimizer — Demo-Game3D</title>
+<link rel="stylesheet" href="../css/main.css">
+<script type="importmap">
+{ "imports": {
+  "three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js",
+  "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/"
+} }
+</script>
+<style>
+/* FIX deadpages (theo mẫu model-optimizer): .viewer-layout trong main.css
+   được khai báo SAU media query max-width:900px nên đè lại layout 1 cột
+   -> tràn ngang ở màn hình hẹp. Override theo trang để xếp 1 cột <=900px. */
+@media (max-width: 900px) {
+  .layout.viewer-layout { grid-template-columns: 1fr; }
+}
+.tier-cards { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
+.tier-cards label { background: var(--panel2); border: 1px solid var(--border); border-radius: 8px; padding: 8px 10px; font-size: 14px; cursor: pointer; }
+.tier-cards label:has(input:checked) { border-color: var(--accent); background: #14202e; }
+.compare { width: 100%; font-size: 13px; border-collapse: collapse; }
+.compare th, .compare td { padding: 4px 6px; border-bottom: 1px solid var(--border); }
+#opt-progress { display: none; background: var(--panel2); border-radius: 8px; height: 12px; overflow: hidden; margin: 8px 0 4px; }
+#opt-progress-fill { height: 100%; width: 0%; background: var(--accent); transition: width .2s; }
+#opt-progress-label { font-size: 13px; color: var(--muted); }
+#rig-warning { display: none; }
+#clip-list label { font-size: 13px; }
+</style>
+</head>
+<body>
+<header class="top">
+  <div class="logo">Demo<span>-Game3D</span></div>
+  <h1>FBX Optimizer</h1>
+  <button id="btn-flow" title="Quy trình các bước">?</button>
+  <button id="btn-what">Công cụ này làm gì</button>
+  <span id="char-status" class="status bad">Chưa tải file FBX</span>
+  <button id="btn-import" class="primary">Import FBX</button>
+  <input type="file" id="file-input" accept=".fbx" hidden>
+  <div id="what-box">
+    <h3>FBX Optimizer làm gì — 6 bước</h3>
+    <ol>
+      <li>Nhập một file <b>.fbx duy nhất</b> (tối đa 100 MB). Không nhận GLB/OBJ/STL — đó là việc của Model Optimizer.</li>
+      <li>Chọn <b>mốc kích thước</b>: &lt;1MB / 700K / 500K / 300K. Tỉ lệ giữ tam giác được giải từ mốc, không nhập tay %.</li>
+      <li>Tối ưu: dedupe đỉnh trùng + material trùng, decimate theo tỉ lệ đã giải, resize texture nhúng, bỏ xương không dùng / morph / clip không chọn.</li>
+      <li>Xem bảng trước/sau <b>từng hạng mục</b> (tris, verts, textures, dung lượng, xương/clip giữ lại).</li>
+      <li>Xuất <b>GLB</b> đã tối ưu — trình duyệt không xuất FBX trực tiếp (FBX là định dạng độc quyền, three.js không có FBXExporter).</li>
+      <li>Bấm “Kiểm lại GLB” để nạp lại GLB vừa xuất và đối chiếu số mesh/xương/clip.</li>
+    </ol>
+    <p class="muted">Decimation là edge-collapse gần đúng (js/lod.js): gộp cạnh ngắn nhất trước, không dùng quadric metric nên chi tiết mỏng có thể mềm đi. File đã rig được chấp nhận kèm cảnh báo — mặc định giữ toàn bộ xương; chỉ khi bật “Bỏ xương không dùng” mới bỏ xương có tổng trọng số skin = 0 (skin/binding gắn với xương đó có thể mất).</p>
+  </div>
+</header>
+<div class="layout viewer-layout">
+  <div class="left-col">
+    <nav class="side">
+      <a href="3d-viewer.html">Trình xem 3D</a>
+      <a href="analyzer.html">Phân tích</a>
+      <a href="mesh-cleaner.html">Làm sạch</a>
+      <a href="retopology.html">Retopology</a>
+      <a href="lod.html">LOD</a>
+      <a href="texture.html">Texture</a>
+      <a href="animation.html">Hoạt ảnh</a>
+      <a href="landscape.html">Cảnh quan</a>
+      <a href="model-optimizer.html">Model Optimizer</a>
+      <a href="fbx-optimizer.html" class="active">FBX Optimizer</a>
+      <a href="../index.html">← Tất cả công cụ</a>
+    </nav>
+    <aside id="scene-panel">
+      <h2>TỐI ƯU FBX</h2>
+      <p class="muted">Chỉ nhận .fbx, tối đa 100 MB. Mọi xử lý chạy local trong trình duyệt, không tải lên máy chủ.</p>
+      <p id="rig-warning" class="warn">Mô hình đã rig (skinned): FBX Optimizer chấp nhận file rig. Mặc định GIỮ toàn bộ xương và skin; nếu bật “Bỏ xương không dùng”, xương bị bỏ sẽ mất khỏi file xuất và skin/binding gắn với xương đó có thể mất — file xuất là GLB (trình duyệt không xuất FBX trực tiếp).</p>
+      <section><h3>MỐC KÍCH THƯỚC MỤC TIÊU</h3>
+        <div class="tier-cards">
+          <label><input type="radio" name="tier" value="1mb" checked> &lt; 1 MB</label>
+          <label><input type="radio" name="tier" value="700k"> 700 KB</label>
+          <label><input type="radio" name="tier" value="500k"> 500 KB</label>
+          <label><input type="radio" name="tier" value="300k"> 300 KB</label>
+        </div>
+        <p class="muted">700K tốt cho mọi model; 500K chỉ cho model nhẹ; 300K thường chỉ đạt best-effort (ghi rõ trong kết quả nếu không đạt mốc).</p>
+      </section>
+      <section><h3>TEXTURE NHÚNG</h3>
+        <label>Resize texture về tối đa <select id="sel-texture" style="width:100%">
+          <option value="orig" selected>Giữ nguyên</option>
+          <option value="2048">2048 px</option>
+          <option value="1024">1024 px</option>
+          <option value="512">512 px</option>
+        </select></label>
+        <p class="muted">Texture gốc 4096 px resize xuống 2048/1024/512 px (giữ tỉ lệ, không phóng to ảnh nhỏ).</p>
+      </section>
+      <section><h3>XƯƠNG / MORPH / CLIP</h3>
+        <label><input type="checkbox" id="chk-prune-bones"> Bỏ xương không dùng (tổng trọng số skin = 0)</label><br>
+        <label><input type="checkbox" id="chk-drop-morph"> Bỏ morph target</label>
+        <div id="clip-list" style="margin-top:8px"><p class="muted">Clip hoạt ảnh sẽ liệt kê ở đây sau khi nạp file — bỏ chọn clip nào thì clip đó không xuất kèm GLB.</p></div>
+      </section>
+      <p class="muted">Khác Model Optimizer: trang này không có gộp mesh, không làm tròn tọa độ, không nhập tay % tris — thay vào đó là mốc kích thước, resize texture nhúng, dedupe material/xương, và chọn từng clip giữ lại.</p>
+    </aside>
+  </div>
+  <main class="workspace">
+    <div id="viewport">
+      <div class="toolbar">
+        <button id="btn-orig" class="on">Bản gốc</button>
+        <button id="btn-opt" disabled>Đã tối ưu</button>
+        <span style="flex:1"></span>
+        <label style="align-self:center;background:rgba(38,42,51,.92);padding:6px 9px;border-radius:8px;font-size:13px"><input type="checkbox" id="opt-wire"> Khung dây</label>
+        <button id="btn-reset-view">Đặt lại camera</button>
+      </div>
+      <div id="empty-state">
+        <h2>Chưa tải file FBX</h2>
+        <p>Nhập một file .fbx để tối ưu theo mốc kích thước rồi xuất GLB nhẹ hơn.</p>
+        <button id="btn-import2" class="primary">Import FBX</button>
+        <p class="muted">Chỉ .fbx · Tối đa 100 MB · Kéo-thả file vào khung xem cũng được · File chỉ ở trong trình duyệt của bạn.</p>
+      </div>
+      <div class="toolbar bottom">
+        <span class="muted" style="align-self:center">Kéo để xoay · Cuộn để thu phóng · Kéo chuột phải để di chuyển</span>
+      </div>
+    </div>
+    <div>
+      <h3 style="margin:4px 0">Các bước quy trình</h3>
+      <div id="steps">
+        <span class="step">1. Import file .fbx</span>
+        <span class="step">2. Chọn mốc + texture</span>
+        <span class="step">3. Tối ưu theo mốc</span>
+        <span class="step">4. Xuất GLB + kiểm lại</span>
+      </div>
+      <p class="muted" id="next-label"></p>
+      <div id="opt-progress"><div id="opt-progress-fill"></div></div>
+      <p id="opt-progress-label"></p>
+    </div>
+  </main>
+  <aside class="state">
+    <h2>KẾT QUẢ</h2>
+    <div id="opt-results"><p class="muted">Kết quả sẽ xuất hiện ở đây khi file FBX được tải.</p></div>
+    <h2 style="margin-top:14px">ĐẦU RA</h2>
+    <div class="actions">
+      <button id="btn-optimize" class="primary" disabled>Tối ưu theo mốc</button>
+      <button id="btn-cancel" style="display:none">Hủy</button>
+      <button id="btn-export" class="primary" disabled>Xuất GLB đã tối ưu</button>
+      <button id="btn-verify" disabled>Kiểm lại GLB đã xuất</button>
+    </div>
+    <p class="muted">Trình duyệt không xuất FBX trực tiếp — file xuất là GLB. Dùng “Kiểm lại GLB” để nạp lại file vừa xuất và đối chiếu số mesh / xương / clip.</p>
+  </aside>
+</div>
+<dialog id="flow-dialog">
+  <h3>FBX Optimizer — quy trình 4 bước</h3>
+  <ol>
+    <li>Nhập một file .fbx (chỉ nhận .fbx, tối đa 100 MB).</li>
+    <li>Chọn mốc kích thước (&lt;1MB / 700K / 500K / 300K) + resize texture nhúng + chọn xương/morph/clip giữ lại.</li>
+    <li>Tối ưu theo mốc — dedupe, decimate, resize texture, bỏ xương/morph/clip không chọn; xem bảng trước/sau từng hạng mục. Nút “Hủy” dừng thật giữa các bước.</li>
+    <li>Xuất GLB đã tối ưu (trình duyệt không xuất FBX trực tiếp), rồi bấm “Kiểm lại GLB” để nạp lại và đối chiếu.</li>
+  </ol>
+  <p class="muted">Decimation là edge-collapse gần đúng (js/lod.js): gộp cạnh ngắn nhất, không dùng quadric metric. File đã rig được chấp nhận kèm cảnh báo; mặc định giữ toàn bộ xương.</p>
+  <div class="actions"><button id="btn-close-flow" class="primary">Đóng</button></div>
+</dialog>
+<div id="toast"></div>
+<script type="module" src="../js/fbx-optimizer-app.js"></script>
+</body>
+</html>

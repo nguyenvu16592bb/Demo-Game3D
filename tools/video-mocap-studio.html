@@ -1,0 +1,829 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Video Mocap Studio — Video → Mocap 3D + Auto Gen AI</title>
+<meta name="description" content="Nhập video, trích pose 3D từng frame bằng MediaPipe trong trình duyệt, kiểm khớp tay/chân, retarget lên nhân vật, xuất BVH/GLB.">
+<script type="importmap">
+{ "imports": {
+  "three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js",
+  "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/"
+} }
+</script>
+<style>
+  :root { --bg:#0f1115; --panel:#171a21; --line:#2a2f3a; --txt:#e8eaf0; --mut:#9aa3b2; --acc:#4da3ff; --ok:#3ecf6e; --warn:#ffb020; --bad:#ff5c5c; }
+  * { box-sizing:border-box; }
+  body { margin:0; background:var(--bg); color:var(--txt); font:15px/1.55 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif; }
+  header { padding:16px 20px; border-bottom:1px solid var(--line); }
+  header h1 { margin:0 0 4px; font-size:22px; }
+  header p { margin:0; color:var(--mut); max-width:1100px; }
+  main { max-width:1280px; margin:0 auto; padding:16px 20px 40px; display:grid; gap:16px; }
+  section { background:var(--panel); border:1px solid var(--line); border-radius:12px; padding:16px; }
+  h2 { margin:0 0 10px; font-size:18px; }
+  h3 { margin:14px 0 8px; font-size:15px; }
+  .row { display:flex; flex-wrap:wrap; gap:10px; align-items:center; }
+  .grid2 { display:grid; grid-template-columns:1fr 1fr; gap:16px; }
+  @media (max-width:768px){ .grid2{ grid-template-columns:1fr; } header h1{ font-size:19px; } }
+  button { background:var(--acc); color:#04101f; border:0; border-radius:8px; padding:9px 14px; font-weight:600; cursor:pointer; }
+  button.ghost { background:transparent; color:var(--txt); border:1px solid var(--line); }
+  button.warn { background:var(--warn); color:#231600; }
+  button:disabled { opacity:.45; cursor:not-allowed; }
+  input[type=file]{ max-width:100%; }
+  select, input[type=number], input[type=text] { background:#0d0f13; color:var(--txt); border:1px solid var(--line); border-radius:8px; padding:8px; }
+  label { color:var(--mut); font-size:13px; }
+  .drop { border:2px dashed var(--line); border-radius:12px; padding:22px; text-align:center; color:var(--mut); }
+  .drop.over { border-color:var(--acc); color:var(--txt); }
+  .note { background:#0d0f13; border:1px solid var(--line); border-left:3px solid var(--warn); border-radius:8px; padding:10px 12px; color:var(--mut); font-size:13.5px; }
+  .note b { color:var(--txt); }
+  .ok { color:var(--ok); } .bad { color:var(--bad); } .warn-t { color:var(--warn); }
+  #vms-progress { margin-top:10px; }
+  .stage { position:relative; width:100%; max-width:720px; margin:0 auto; }
+  .stage video, .stage canvas { display:block; width:100%; border-radius:10px; background:#000; }
+  .stage canvas { position:absolute; inset:0; pointer-events:none; }
+  #vms-charview { width:100%; height:340px; background:#000; border-radius:10px; display:block; }
+  table { width:100%; border-collapse:collapse; font-size:13.5px; }
+  th, td { border-bottom:1px solid var(--line); padding:5px 8px; text-align:left; }
+  th { color:var(--mut); font-weight:600; }
+  td.flag { color:var(--bad); font-weight:700; }
+  td.num { text-align:right; font-variant-numeric:tabular-nums; }
+  .scroll { max-height:320px; overflow:auto; }
+  .plan li { padding:6px 0; border-bottom:1px solid var(--line); list-style:none; }
+  .plan { padding:0; margin:0; }
+  .plan .st { float:right; font-weight:700; }
+  .kv { display:grid; grid-template-columns:repeat(auto-fit,minmax(150px,1fr)); gap:8px; }
+  .kv div { background:#0d0f13; border:1px solid var(--line); border-radius:8px; padding:8px 10px; }
+  .kv b { display:block; font-size:18px; }
+  .kv span { color:var(--mut); font-size:12.5px; }
+  #vms-error { color:var(--bad); font-weight:600; white-space:pre-wrap; }
+  footer { color:var(--mut); font-size:13px; padding:0 20px 30px; max-width:1280px; margin:0 auto; }
+</style>
+</head>
+<body>
+<header>
+  <h1>🎬 Video Mocap Studio</h1>
+  <p>Video → pose 3D từng frame (MediaPipe Pose Landmarker, chạy ngay trong trình duyệt) → xem trước skeleton → làm mượt → kiểm khớp tay/chân → retarget lên nhân vật → xuất BVH / GLB. Có nút <b>Auto Gen AI</b> chạy toàn bộ pipeline bằng 1 lần bấm.</p>
+</header>
+<main>
+  <section>
+    <h2>Giới hạn thật — đọc trước khi chạy</h2>
+    <div class="note">
+      <b>.task cần mạng lần đầu:</b> model pose (full ~9 MB, lite ~5,5 MB, heavy ~29 MB) tải từ storage.googleapis.com qua CDN tasks-vision 1.2.3; lần sau dùng lại từ Cache Storage. Lỗi tải hiện rõ mã <b>MODEL_LOAD / WASM_LOAD</b>, không im lặng.<br>
+      <b>Chậm trên GPU yếu:</b> đo thật 2026-11-29 trên SwiftShader ~1 frame / 7 s ở 15 fps — video 10 s có thể mất nhiều phút; trang hiện % + ETA thật và có nút Hủy. Chọn fps 10 + model lite nếu máy yếu.<br>
+      <b>Không bỏ frame tĩnh:</b> trang tắt hẳn static-skip khi trích (mọi frame đều detect) — vì ngưỡng skip 2.0/255 trên khung 64×36 nuốt cả chuyển động thật khi người nhỏ/chậm trong khung (video đi bộ: diff trung bình chỉ 1,13, cả 143 cặp frame kề đều &lt; 2.0 → clip đông cứng, gối 8,5–16,1° thay vì 1,5–45,7° như pipeline Python). Chậm hơn nhưng clip mới có chuyển động thật.<br>
+      <b>Video AI không tin cậy:</b> frame AI vẽ sai giải phẫu (tay thừa, chân gãy) sẽ bị bảng kiểm khớp cờ đỏ — đó là lỗi của video, không phải của rig.<br>
+      <b>FBX:</b> trình duyệt <b>không xuất FBX trực tiếp được</b> (three.js không có FBX writer, không có encoder FBX nào chạy bằng JavaScript thuần — đã kiểm js/ toàn repo). Trang xuất BVH + GLB; muốn FBX thì tải BVH rồi chạy <code>fbx_writer.py</code> trong <code>~/workspace/monster-mocap/</code>.<br>
+      <b>Clip 7-key:</b> clip trình duyệt chỉ có 7 khớp (hips/spine/armL/armR/legL/legR/head) — không có khuỷu/gối riêng; góc khuỷu/gối được đo trực tiếp từ landmark 3D (bảng kiểm khớp), còn BVH CMU-31 để 0 ở các khớp đó (ghi rõ trong DOCS).
+    </div>
+  </section>
+
+  <section id="sec-import">
+    <h2>1. Nhập video</h2>
+    <div class="drop" id="vms-drop">Kéo-thả video vào đây (.mp4 / .webm) hoặc bấm chọn file
+      <div style="margin-top:10px"><input type="file" id="vms-video-file" accept="video/mp4,video/webm,.mp4,.webm"></div>
+    </div>
+    <div class="row" style="margin-top:12px">
+      <label>FPS trích <select id="vms-fps"><option>5</option><option>10</option><option selected>24</option><option>15</option></select></label>
+      <label>Model <select id="vms-model"><option value="auto" selected>auto (probe lite → full nếu GPU nhanh)</option><option value="lite">lite ~5,5 MB</option><option value="full">full ~9 MB</option><option value="heavy">heavy ~29 MB</option></select></label>
+      <label>Làm mượt <select id="vms-smooth"><option value="one-euro" selected>One Euro (giữ cú đánh nhanh)</option><option value="moving-average">trung bình 3 frame</option><option value="none">không làm mượt</option></select></label>
+      <label>Cắt từ (giây) <input type="number" id="vms-start" value="0" min="0" step="0.1" style="width:70px"></label>
+      <label>đến <input type="number" id="vms-end" value="" placeholder="hết video" min="0" step="0.1" style="width:80px"></label>
+    </div>
+    <div class="row" style="margin-top:12px">
+      <button id="vms-btn-extract">Trích pose</button>
+      <button id="vms-btn-autogen" class="warn">▶ Auto Gen AI — chạy toàn bộ pipeline</button>
+      <span id="vms-file-info" style="color:var(--mut)"></span>
+    </div>
+    <div id="vms-progress"></div>
+    <div id="vms-error"></div>
+  </section>
+
+  <section id="sec-autogen">
+    <h2>🤖 Video Mocap Auto Gen AI — kế hoạch &amp; kết quả từng bước</h2>
+    <p style="color:var(--mut); margin:0 0 8px">“Auto Gen AI” ở đây là <b>tự động hoá theo luật đo được, chạy hoàn toàn trong trình duyệt</b> — trích pose MediaPipe + luật kiểm/sửa khớp + engine Rigbiendang (import, không viết lại). <b>Không phải model AI cloud, không gọi API ngoài.</b> Kế hoạch hiện trước khi chạy; kết quả từng bước hiện sau khi chạy.</p>
+    <ol class="plan" id="vms-plan"></ol>
+    <div id="vms-autogen-result" style="margin-top:10px"></div>
+  </section>
+
+  <div class="grid2">
+    <section>
+      <h2>2. Xem trước skeleton overlay</h2>
+      <div class="stage">
+        <video id="vms-video" muted playsinline preload="auto"></video>
+        <canvas id="vms-overlay"></canvas>
+      </div>
+      <div class="row" style="margin-top:10px">
+        <button id="vms-btn-play" class="ghost">▶ Phát</button>
+        <button id="vms-btn-prev" class="ghost">◀ Frame</button>
+        <button id="vms-btn-next" class="ghost">Frame ▶</button>
+        <input type="range" id="vms-frame" min="0" max="0" value="0" style="flex:1; min-width:120px">
+        <span id="vms-frame-label">chưa có frame</span>
+      </div>
+      <div class="kv" id="vms-report-kv" style="margin-top:12px"></div>
+    </section>
+    <section>
+      <h2>3. Nhân vật đích (retarget)</h2>
+      <div class="row">
+        <input type="file" id="vms-char-file" accept=".glb,.gltf">
+        <span style="color:var(--mut); font-size:13px">GLB đã rig (vd nv2_Rigged.glb). Mesh-only vẫn map được nhưng xem trước chỉ có skeleton.</span>
+      </div>
+      <canvas id="vms-charview" width="640" height="340"></canvas>
+      <div class="row" style="margin-top:10px">
+        <button id="vms-btn-retarget">Retarget clip lên nhân vật</button>
+        <button id="vms-btn-playchar" class="ghost" disabled>▶ Phát clip trên nhân vật</button>
+        <span id="vms-map-info" style="color:var(--mut)"></span>
+      </div>
+      <div class="scroll" id="vms-map-table" style="margin-top:8px"></div>
+    </section>
+  </div>
+
+  <section>
+    <h2>4. Làm mượt &amp; tự sửa frame lỗi</h2>
+    <div class="row">
+      <button id="vms-btn-smooth">Làm mượt lại (Savitzky-Golay 7 — khớp nhiễu)</button>
+      <button id="vms-btn-fix">Tự sửa frame cờ đơn lẻ (nội suy từ 2 frame kề)</button>
+      <span id="vms-fix-info" style="color:var(--mut)"></span>
+    </div>
+    <p style="color:var(--mut); font-size:13.5px">Chỉ sửa frame cờ <b>đơn lẻ</b> (kề 2 bên sạch). Cờ kéo dài nhiều frame là chuyển động thật (vd tấn mã gối gập ~110°) — giữ nguyên, không “sửa” thành sai.</p>
+  </section>
+
+  <section>
+    <h2>5. Kiểm khớp tay/chân từng frame — cùng giới hạn &amp; cách cờ như pipeline Python</h2>
+    <p style="color:var(--mut); font-size:13.5px">Giới hạn (độ): khuỷu −5–155, gối −5–150, cổ tay 0–75, cổ chân 55–145, vai 0–180, hông 40–180. So với <code>monster-mocap</code>: đi bộ thật 144 frame = 0 cờ; Attack 144 frame = 3 cờ cổ tay trái (frame 69/71/72: 115,9° / 169,8° / 130,6°).</p>
+    <div class="scroll"><table id="vms-audit-summary"></table></div>
+    <h3>Cờ vi phạm (<span id="vms-flag-count">0</span>) — bấm 1 dòng để nhảy tới frame đó</h3>
+    <div class="scroll"><table id="vms-audit-flags"></table></div>
+    <h3>Spike góc đơn lẻ (<span id="vms-spike-count">0</span>)</h3>
+    <div class="scroll"><table id="vms-audit-spikes"></table></div>
+  </section>
+
+  <section>
+    <h2>6. Xuất file</h2>
+    <div class="row">
+      <button id="vms-btn-bvh">⬇ Xuất BVH (CMU 31 khớp)</button>
+      <button id="vms-btn-bvh-char" class="ghost">⬇ Xuất BVH (xương nhân vật)</button>
+      <button id="vms-btn-glb">⬇ Xuất GLB (nhân vật + clip)</button>
+      <button id="vms-btn-report" class="ghost">⬇ Tải report.json</button>
+    </div>
+    <div class="note" style="margin-top:12px"><b>FBX:</b> không xuất trực tiếp trong trình duyệt. Lấy file BVH vừa tải rồi chạy:<br>
+    <code>cd ~/workspace/monster-mocap &amp;&amp; python3 -c "from fbx_writer import write_fbx; ..."</code> — hoặc dùng sẵn script <code>solve_clip.py</code> (nó ghi cả <code>.bvh</code> + <code>.fbx</code> từ cùng 1 bộ landmark). Xem DOCS.md trong thư mục bằng chứng.</div>
+    <div id="vms-export-info" style="margin-top:10px; color:var(--mut)"></div>
+  </section>
+</main>
+<footer>Video Mocap Studio — tái dùng qua import: js/mediapipe-map.js, js/mediapipe-capture.js, js/videomocap-utils.js, js/autogen-progress.js, js/mapping.js, js/autogen-mapping.js, js/bvh-export.js, js/export.js, js/clip-tracks.js, js/rigbiendang.js, js/autogen-ai-fix.js, js/videomocap-studio.js (mới). Không sửa file hiện có nào.</footer>
+
+<script type="module">
+import * as THREE from 'three';
+import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import { extractFromVideoFile } from '../js/mediapipe-capture.js';
+import { landmarksToClip, POSE_MODEL_SIZES_MB } from '../js/mediapipe-map.js';
+import { classifyVideoError } from '../js/videomocap-utils.js';
+import { wireAutoGenBar, runSteps } from '../js/autogen-progress.js';
+import { autoMap, autoMapWithFallbacks } from '../js/mapping.js';
+import { candidatesForRole } from '../js/autogen-mapping.js';
+import { buildBVH, procClipToBVHFrames } from '../js/bvh-export.js';
+import { exportCharacterGLB, downloadBlob } from '../js/export.js';
+import { combineAxisTracksToQuats } from '../js/clip-tracks.js';
+import { detectDeformation, runGates, formatGatesSummary } from '../js/rigbiendang.js';
+import { autoFix, HONESTY_NOTE } from '../js/autogen-ai-fix.js';
+import {
+  JOINT_LIMITS, SKELETON_CONNECTIONS, AUTO_GEN_PLAN, auditFrames,
+  savgol7, meanAbsAngularStep, fixFlaggedFrames, estimateHeightM,
+  buildClipReport, buildCMU31Joints, sevenKeyClipToBVHFrames,
+  readStudioTransfer,
+} from '../js/videomocap-studio.js';
+
+const $ = (id) => document.getElementById(id);
+const state = {
+  file: null, frames: [], clip: null, report: null, audit: null,
+  extractReport: null, fixedCount: 0, flagsBeforeFix: 0,
+  charScene: null, charBones: [], charBoneNames: [], roleBoneMap: null,
+  charClip: null, mixer: null, mixerAction: null, playingChar: false,
+  frameIdx: 0, autogen: null, smoothStep: null,
+  fpsOverride: null, clipNameOverride: null, // clip nhận từ trang khác (sessionStorage)
+};
+let barCtl = null;
+function getBar() {
+  if (!barCtl) barCtl = wireAutoGenBar($('vms-progress'), { onCancel: () => { state.cancelled = true; } });
+  return barCtl;
+}
+function showError(err) {
+  const c = classifyVideoError(err);
+  const msgs = {
+    MODEL_LOAD: 'MODEL_LOAD — không tải được file .task (mạng / CDN storage.googleapis.com). Kiểm tra mạng rồi thử lại; lần đầu cần mạng, lần sau dùng cache.',
+    WASM_LOAD: 'WASM_LOAD — không tải được runtime tasks-vision (CDN jsdelivr). Kiểm tra mạng.',
+    WEBGL_UNAVAILABLE: 'WEBGL_UNAVAILABLE — GPU + CPU delegate đều không tạo được Landmarker (trình duyệt chặn WebGL).',
+    VIDEO_DECODE: 'VIDEO_DECODE — video không giải mã được (codec/container lạ). Thử xuất lại mp4 H.264.',
+    SEEK_TIMEOUT: 'SEEK_TIMEOUT — video kẹt khi tua (decoder). Frame kẹt sẽ bị bỏ qua, chạy tiếp.',
+    NO_POSE: 'NO_POSE — không frame nào thấy người (tối, ngoài khung hình, quay lưng).',
+    NETWORK: 'NETWORK — lỗi mạng khi tải model/runtime.',
+    CANCELLED: 'Đã hủy — các frame đã trích được giữ nguyên.',
+    TIMESTAMP: 'TIMESTAMP — lỗi timestamp nội bộ của Landmarker (thử tải lại trang).',
+    UNKNOWN: 'UNKNOWN — lỗi chưa phân loại.',
+  };
+  $('vms-error').textContent = (msgs[c.code] || msgs.UNKNOWN) + (c.detail ? `\nChi tiết: ${c.detail}` : '');
+}
+function clearError() { $('vms-error').textContent = ''; }
+
+// ---------- plan UI (Auto Gen AI) ----------
+function renderPlan(statuses) {
+  $('vms-plan').innerHTML = AUTO_GEN_PLAN.map((s, i) => {
+    const st = statuses[i] || '';
+    const cls = st === 'PASS' ? 'ok' : st === 'FAIL' || st === 'HỦY' ? 'bad' : st === 'ĐANG CHẠY' ? 'warn-t' : '';
+    return `<li>${i + 1}. ${s.label}<span class="st ${cls}">${st}</span></li>`;
+  }).join('');
+}
+renderPlan([]);
+
+// ---------- video input ----------
+function setVideoFile(file) {
+  if (!file) return;
+  state.file = file;
+  state.fpsOverride = null; state.clipNameOverride = null; // video mới thay clip chuyển sang
+  $('vms-file-info').textContent = `${file.name} — ${(file.size / 1048576).toFixed(2)} MB`;
+  const url = URL.createObjectURL(file);
+  const v = $('vms-video');
+  v.src = url;
+  v.onloadedmetadata = () => { $('vms-file-info').textContent += ` — ${v.duration.toFixed(1)} s, ${v.videoWidth}×${v.videoHeight}`; };
+}
+$('vms-video-file').addEventListener('change', (e) => setVideoFile(e.target.files[0]));
+const drop = $('vms-drop');
+drop.addEventListener('dragover', (e) => { e.preventDefault(); drop.classList.add('over'); });
+drop.addEventListener('dragleave', () => drop.classList.remove('over'));
+drop.addEventListener('drop', (e) => { e.preventDefault(); drop.classList.remove('over'); setVideoFile(e.dataTransfer.files[0]); });
+
+// ---------- overlay ----------
+const overlay = $('vms-overlay'), octx = overlay.getContext('2d');
+function drawOverlay(frameIdx) {
+  const v = $('vms-video');
+  const f = state.frames[frameIdx];
+  overlay.width = v.videoWidth || 640; overlay.height = v.videoHeight || 360;
+  octx.clearRect(0, 0, overlay.width, overlay.height);
+  if (!f || !f.image) return;
+  const W = overlay.width, H = overlay.height;
+  const pt = (lm) => [lm.x * W, lm.y * H];
+  octx.lineWidth = Math.max(2, W / 320);
+  octx.strokeStyle = '#3ecf6e';
+  for (const [a, b] of SKELETON_CONNECTIONS) {
+    const [x1, y1] = pt(f.image[a]), [x2, y2] = pt(f.image[b]);
+    octx.beginPath(); octx.moveTo(x1, y1); octx.lineTo(x2, y2); octx.stroke();
+  }
+  octx.fillStyle = '#ffb020';
+  for (const lm of f.image) { const [x, y] = pt(lm); octx.beginPath(); octx.arc(x, y, Math.max(2, W / 240), 0, 7); octx.fill(); }
+  // flagged joints on this frame -> red dots
+  if (state.audit) {
+    const bad = state.audit.flags.filter((fl) => fl.frame === frameIdx).map((fl) => fl.joint);
+    if (bad.length) {
+      octx.fillStyle = '#ff5c5c'; octx.font = `bold ${Math.max(14, W / 40)}px sans-serif`;
+      octx.fillText('⚠ ' + bad.join(', '), 10, 28);
+    }
+  }
+  $('vms-frame-label').textContent = `frame ${frameIdx + 1}/${state.frames.length} — t=${(f.time || 0).toFixed(2)} s`;
+}
+$('vms-frame').addEventListener('input', (e) => {
+  state.frameIdx = Number(e.target.value);
+  const f = state.frames[state.frameIdx];
+  if (f) $('vms-video').currentTime = Math.min(f.time, ($('vms-video').duration || 1) - 0.05);
+  drawOverlay(state.frameIdx);
+});
+$('vms-btn-prev').onclick = () => { state.frameIdx = Math.max(0, state.frameIdx - 1); $('vms-frame').value = state.frameIdx; drawOverlay(state.frameIdx); };
+$('vms-btn-next').onclick = () => { state.frameIdx = Math.min(state.frames.length - 1, state.frameIdx + 1); $('vms-frame').value = state.frameIdx; drawOverlay(state.frameIdx); };
+$('vms-btn-play').onclick = () => {
+  const v = $('vms-video');
+  if (v.paused) { v.play(); $('vms-btn-play').textContent = '⏸ Tạm dừng'; }
+  else { v.pause(); $('vms-btn-play').textContent = '▶ Phát'; }
+};
+$('vms-video').addEventListener('timeupdate', () => {
+  if (!$('vms-video').paused && state.frames.length) {
+    const t = $('vms-video').currentTime;
+    let best = 0, bd = 1e9;
+    state.frames.forEach((f, i) => { const d = Math.abs(f.time - t); if (d < bd) { bd = d; best = i; } });
+    state.frameIdx = best; $('vms-frame').value = best; drawOverlay(best);
+  }
+});
+
+// ---------- audit / report rendering ----------
+function renderReport() {
+  const r = state.report;
+  if (!r) return;
+  $('vms-report-kv').innerHTML = [
+    [r.frames_total, 'frame trích (tổng)'], [r.frames_detected, 'frame có pose'],
+    [r.frames_missing, 'frame mất pose'], [r.mean_presence, 'mean presence'],
+    [r.estimated_height_m + ' m', 'chiều cao ước lượng'],
+    [r.audit_flag_count, 'cờ kiểm khớp'], [r.angular_spike_count, 'spike góc'],
+    [state.extractReport ? (state.extractReport.model + ' / ' + (state.extractReport.delegate || '?')) : '—', 'model / delegate'],
+  ].map(([b, s]) => `<div><b>${b}</b><span>${s}</span></div>`).join('');
+  $('vms-audit-summary').innerHTML = '<tr><th>Khớp</th><th>Giới hạn (°)</th><th>Min</th><th>Max</th><th>Mean</th></tr>'
+    + Object.keys(JOINT_LIMITS).map((k) => {
+      const s = r.audit[k] || {};
+      const bad = (s.min != null && (s.min < JOINT_LIMITS[k][0] || s.max > JOINT_LIMITS[k][1]));
+      return `<tr${bad ? ' class="flag"' : ''}><td>${k}</td><td>${JOINT_LIMITS[k][0]} – ${JOINT_LIMITS[k][1]}</td><td class="num">${s.min}</td><td class="num">${s.max}</td><td class="num">${s.mean}</td></tr>`;
+    }).join('');
+  $('vms-flag-count').textContent = r.audit_flag_count;
+  $('vms-audit-flags').innerHTML = '<tr><th>Frame</th><th>Thời gian</th><th>Khớp</th><th>Giá trị (°)</th><th>Giới hạn</th></tr>'
+    + (r.audit_flags.slice(0, 200).map((fl) => `<tr><td><a href="#" data-frame="${fl.frame}" style="color:var(--acc)">${fl.frame}</a></td><td class="num">${fl.time_s} s</td><td class="flag">${fl.joint}</td><td class="num">${fl.value_deg}</td><td>${fl.limit[0]} – ${fl.limit[1]}</td></tr>`).join('') || '<tr><td colspan="5">Không có cờ — khớp sạch.</td></tr>');
+  $('vms-audit-flags').querySelectorAll('a[data-frame]').forEach((a) => a.addEventListener('click', (e) => {
+    e.preventDefault(); state.frameIdx = Number(a.dataset.frame); $('vms-frame').value = state.frameIdx; drawOverlay(state.frameIdx);
+  }));
+  $('vms-spike-count').textContent = r.angular_spike_count;
+  $('vms-audit-spikes').innerHTML = '<tr><th>Frame</th><th>Khớp</th><th>Giá trị (°)</th><th>Lệch (°)</th></tr>'
+    + (r.angular_spike_flags.slice(0, 100).map((sp) => `<tr><td>${sp.frame}</td><td>${sp.joint}</td><td class="num">${sp.value_deg}</td><td class="num">${sp.deviation_deg}</td></tr>`).join('') || '<tr><td colspan="4">Không có spike.</td></tr>');
+  $('vms-frame').max = Math.max(0, state.frames.length - 1);
+}
+
+// ---------- extraction + clip build (shared by manual + Auto Gen) ----------
+async function doExtract(progress) {
+  state.fpsOverride = null; state.clipNameOverride = null; // trích mới thay clip chuyển sang
+  const fps = Number($('vms-fps').value) || 24;
+  const model = $('vms-model').value;
+  const start = Number($('vms-start').value) || 0;
+  const endV = $('vms-end').value === '' ? null : Number($('vms-end').value);
+  const { bar, signal } = getBar();
+  const { frames, report } = await extractFromVideoFile(state.file, (frac, detail) => {
+    // Khi chạy trong Auto Gen (có progress callback của runSteps) thì
+    // KHÔNG vẽ bar trực tiếp ở đây — runSteps vẽ theo (bước + frac)/8.
+    // Chỉ vẽ trực tiếp khi trích thủ công (không có progress callback).
+    if (!progress) {
+      if (detail && detail.stage === 'model') {
+        bar.setProgress((detail.modelFrac || 0) * 0.2, 1, `Tải model ${detail.model} — ${Math.round((detail.modelFrac || 0) * 100)}%`);
+      } else {
+        bar.setProgress(0.2 + (frac || 0) * 0.8, 1,
+          `Trích frame ${detail ? detail.sampled : 0}/${detail ? detail.total : '?'} — ${detail && detail.etaSec != null ? 'ETA ~' + Math.round(detail.etaSec) + ' s' : ''} — ${detail ? detail.model : ''}`);
+      }
+    }
+    if (progress) progress(frac || 0);
+  // skipStatic: false — BẮT BUỘC tắt. Static-skip của mediapipe-capture
+  // (ngưỡng mean-diff 2.0/255 trên khung 64x36) nuốt gần như mọi frame khi
+  // người nhỏ/chậm trong khung: đo thật video đi bộ a707 — diff trung bình
+  // giữa 2 frame kề chỉ 1,13 (max 1,82), cả 143/143 cặp đều < 2.0 nên
+  // mỗi đoạn 1,5 s chỉ detect đúng frame đầu, 35 frame còn lại tái dùng
+  // landmark cũ → clip "đông cứng" (gối chỉ 8,5–16,1° trong khi pipeline
+  // Python đo 1,5–45,7°). Tắt skip thì chậm hơn nhưng clip mới có chuyển
+  // động thật; trên máy có GPU detect chỉ ~30–100 ms/frame nên không đáng
+  // kể. Không sửa mediapipe-capture.js / videomocap-utils.js (cấm sửa).
+  }, { fps, model, startTime: start, endTime: endV, signal, skipStatic: false });
+  state.frames = frames; state.extractReport = report;
+  state.extractSeq = (state.extractSeq || 0) + 1;
+  if (!frames.length) { const e = new Error('extraction finished with 0 frames containing a pose'); e.code = 'NO_POSE'; throw e; }
+  return { frames, report };
+}
+function doBuildClip(frames, smoothMode) {
+  const fps = state.fpsOverride || Number($('vms-fps').value) || 24;
+  const baseName = state.clipNameOverride
+    || (state.file ? state.file.name.replace(/\.[^.]+$/, '') : 'video');
+  const clip = landmarksToClip(frames, {
+    name: baseName + '-mocap',
+    fps, source: 'video', smoothMode: smoothMode || $('vms-smooth').value,
+    outlierThreshold: 0.25, extraction: state.extractReport,
+  });
+  state.clip = clip;
+  state.audit = auditFrames(frames);
+  state.report = buildClipReport(frames, { sampled: state.extractReport ? state.extractReport.sampled : frames.length, fps });
+  state.report.mean_abs_angular_step = meanAbsAngularStep(clip.tracks);
+  renderReport();
+  drawOverlay(0);
+  return clip;
+}
+
+// ---------- manual buttons ----------
+$('vms-btn-extract').onclick = async () => {
+  if (!state.file) { $('vms-error').textContent = 'Chưa chọn video.'; return; }
+  clearError();
+  const { bar } = getBar();
+  try {
+    bar.setProgress(0, 1, 'Bắt đầu trích pose…');
+    await doExtract();
+    doBuildClip(state.frames);
+    bar.complete();
+  } catch (err) {
+    if (err && err.code === 'CANCELLED' && err.partialFrames && err.partialFrames.length) {
+      state.frames = err.partialFrames;
+      try { doBuildClip(state.frames); } catch (_) { /* keep partial */ }
+    }
+    showError(err);
+    try { bar.fail(err.message || String(err)); } catch (_) { /* noop */ }
+  }
+};
+$('vms-btn-smooth').onclick = () => {
+  if (!state.clip) { $('vms-error').textContent = 'Chưa có clip — trích pose trước.'; return; }
+  const before = meanAbsAngularStep(state.clip.tracks);
+  for (const tr of state.clip.tracks) {
+    if (tr.unit === 'm' || !Array.isArray(tr.values)) continue;
+    tr.values = savgol7(tr.values);
+  }
+  const after = meanAbsAngularStep(state.clip.tracks);
+  state.smoothStep = { before: before.all, after: after.all };
+  state.report.mean_abs_angular_step = after;
+  $('vms-fix-info').textContent = `Làm mượt SG7: mean |bước góc| ${before.all} → ${after.all} °/frame (càng nhỏ càng mượt; giữ nguyên chuyển động nhanh vì SG giữ đa thức bậc 2).`;
+  renderReport();
+};
+$('vms-btn-fix').onclick = () => {
+  if (!state.frames.length || !state.audit) { $('vms-error').textContent = 'Chưa có frame để sửa.'; return; }
+  state.flagsBeforeFix = state.audit.flagCount;
+  const fixed = fixFlaggedFrames(state.frames, state.audit.flags);
+  state.fixedCount = fixed.fixed;
+  state.frames = fixed.frames;
+  doBuildClip(state.frames);
+  $('vms-fix-info').textContent = `Đã sửa ${fixed.fixed} frame cờ đơn lẻ (nội suy từ 2 frame kề). Cờ: ${state.flagsBeforeFix} → ${fixed.remainingFlagCount}. Cờ kéo dài nhiều frame giữ nguyên (chuyển động thật).`;
+};
+
+// ---------- character ----------
+let charRenderer = null, charCamera = null, charControls = null;
+function initCharView() {
+  if (charRenderer) return;
+  const canvas = $('vms-charview');
+  charRenderer = new THREE.WebGLRenderer({ canvas, antialias: true });
+  charRenderer.setSize(640, 340, false);
+  charCamera = new THREE.PerspectiveCamera(45, 640 / 340, 0.01, 100);
+  charCamera.position.set(0, 1.2, 3);
+  let az = 0, dragging = false, lx = 0;
+  canvas.addEventListener('pointerdown', (e) => { dragging = true; lx = e.clientX; });
+  window.addEventListener('pointerup', () => { dragging = false; });
+  window.addEventListener('pointermove', (e) => {
+    if (!dragging) return;
+    az += (e.clientX - lx) * 0.01; lx = e.clientX;
+    if (state.charScene) {
+      const c = state.charScene.position;
+      charCamera.position.set(Math.sin(az) * 3, 1.2, Math.cos(az) * 3);
+      charCamera.lookAt(c.x, 1.0, c.z);
+      state.charNeedsRender = true;
+    }
+  });
+  const loop = () => {
+    requestAnimationFrame(loop);
+    if (state.mixer && state.playingChar) state.mixer.update(1 / 60);
+    // Chỉ render khi đang phát clip hoặc vừa có thay đổi (load nhân vật /
+    // xoay camera) — không render liên tục: vừa đỡ tốn pin/GPU, vừa để
+    // trình duyệt không bị chiếm main thread khi idle.
+    if (charRenderer && state.charScene && (state.playingChar || state.charNeedsRender)) {
+      charRenderer.render(state.charScene, charCamera);
+      state.charNeedsRender = false;
+    }
+  };
+  loop();
+}
+async function loadCharacter(file) {
+  initCharView();
+  const buf = await file.arrayBuffer();
+  const gltf = await new GLTFLoader().parseAsync(buf, '');
+  const scene = new THREE.Scene();
+  scene.background = new THREE.Color(0x11131a);
+  scene.add(new THREE.HemisphereLight(0xffffff, 0x334455, 1.2));
+  const dir = new THREE.DirectionalLight(0xffffff, 1.5); dir.position.set(2, 4, 3); scene.add(dir);
+  scene.add(gltf.scene);
+  // auto-fit
+  const box = new THREE.Box3().setFromObject(gltf.scene);
+  const center = box.getCenter(new THREE.Vector3());
+  const size = box.getSize(new THREE.Vector3());
+  gltf.scene.position.sub(center); gltf.scene.position.y += size.y / 2;
+  state.charScene = scene;
+  state.charScene.position.set(0, 0, 0);
+  charCamera.position.set(0, size.y * 0.7, Math.max(2.5, size.y * 1.8));
+  charCamera.lookAt(0, size.y * 0.5, 0);
+  // bones
+  state.charBones = [];
+  gltf.scene.traverse((o) => { if (o.isBone) state.charBones.push(o); });
+  if (!state.charBones.length) gltf.scene.traverse((o) => { if (o.isSkinnedMesh && o.skeleton) state.charBones = o.skeleton.bones; });
+  state.charBoneNames = state.charBones.map((b) => b.name);
+  state.charRestQuats = new Map(state.charBones.map((b) => [b.name, b.quaternion.clone()]));
+  state.charRestEuler = {};
+  for (const b of state.charBones) {
+    const e = new THREE.Euler().setFromQuaternion(b.quaternion, 'XYZ');
+    state.charRestEuler[b.name] = [e.x * 180 / Math.PI, e.y * 180 / Math.PI, e.z * 180 / Math.PI];
+  }
+  const mapping = autoMapWithFallbacks(state.charBoneNames);
+  state.roleBoneMap = mapping.map || {};
+  const mapped = Object.keys(state.roleBoneMap).length;
+  $('vms-map-info').textContent = `Xương: ${state.charBoneNames.length} — map được ${mapped} role (${Math.round((mapped / 23) * 100)}% trên 23 role chuẩn).`;
+  $('vms-map-table').innerHTML = '<table><tr><th>Role</th><th>Xương</th><th>Ứng viên khác</th></tr>'
+    + Object.keys(state.roleBoneMap).sort().map((role) => {
+      const cands = candidatesForRole(role, state.charBoneNames).map((c) => c.bone).filter((b) => b !== state.roleBoneMap[role]).slice(0, 3).join(', ');
+      return `<tr><td>${role}</td><td>${state.roleBoneMap[role]}</td><td style="color:var(--mut)">${cands}</td></tr>`;
+    }).join('') + '</table>';
+  state.charNeedsRender = true; // vẽ 1 frame nhân vật mới, rồi idle
+  return { boneCount: state.charBoneNames.length, mapped };
+}
+$('vms-char-file').addEventListener('change', async (e) => {
+  const f = e.target.files[0];
+  if (!f) return;
+  try { await loadCharacter(f); } catch (err) { $('vms-error').textContent = 'Không đọc được GLB nhân vật: ' + (err.message || err); }
+});
+$('vms-btn-retarget').onclick = () => {
+  if (!state.clip) { $('vms-error').textContent = 'Chưa có clip — trích pose trước.'; return; }
+  if (!state.charScene) { $('vms-error').textContent = 'Chưa có nhân vật — chọn file GLB đã rig.'; return; }
+  clearError();
+  const keyToRole = { hips: 'hips', spine: 'spine', armL: 'upperArmL', armR: 'upperArmR', legL: 'thighL', legR: 'thighR', head: 'head' };
+  const named = [];
+  for (const tr of state.clip.tracks) {
+    const role = keyToRole[tr.bone];
+    const boneName = role ? state.roleBoneMap[role] : null;
+    if (!boneName || tr.unit === 'm') continue;
+    named.push({ bone: boneName, axis: tr.axis, unit: tr.unit, times: tr.times, values: tr.values });
+  }
+  const tracks = [];
+  for (const c of combineAxisTracksToQuats(named)) {
+    const node = state.charScene.getObjectByName(c.bone);
+    if (!node) continue;
+    tracks.push(new THREE.QuaternionKeyframeTrack(`${c.bone}.quaternion`, c.times, c.quats));
+  }
+  state.charClip = tracks.length ? new THREE.AnimationClip(state.clip.name, state.clip.duration, tracks) : null;
+  if (!state.charClip) { $('vms-error').textContent = 'Không map được track nào lên xương nhân vật (kiểm tra bảng mapping).'; return; }
+  state.mixer = new THREE.AnimationMixer(state.charScene);
+  state.mixerAction = state.mixer.clipAction(state.charClip);
+  state.mixerAction.play();
+  state.playingChar = true;
+  $('vms-btn-playchar').disabled = false;
+  $('vms-btn-playchar').textContent = '⏸ Tạm dừng';
+  $('vms-map-info').textContent += ` — clip đã gắn: ${tracks.length} track xương.`;
+};
+$('vms-btn-playchar').onclick = () => {
+  if (!state.mixerAction) return;
+  state.playingChar = !state.playingChar;
+  if (state.playingChar) state.mixerAction.play(); else state.mixerAction.stop();
+  $('vms-btn-playchar').textContent = state.playingChar ? '⏸ Tạm dừng' : '▶ Phát clip trên nhân vật';
+};
+
+// ---------- export ----------
+function downloadText(text, name, type = 'text/plain') {
+  downloadBlob(new Blob([text], { type }), name);
+}
+$('vms-btn-bvh').onclick = () => {
+  if (!state.clip || !state.frames.length) { $('vms-error').textContent = 'Chưa có clip — trích pose trước.'; return; }
+  clearError();
+  const { joints, hipHeight } = buildCMU31Joints(state.frames);
+  const frames = sevenKeyClipToBVHFrames(state.clip, hipHeight);
+  const bvh = buildBVH(joints, frames);
+  downloadText(bvh.text, `${state.clip.name}.bvh`);
+  $('vms-export-info').textContent = `BVH CMU-31: ${bvh.frames} frame, ${bvh.joints} khớp, ${bvh.channels} kênh. Lưu ý: chỉ 7 khớp mang xoay (hips/spine/tay/chân/head chia); khuỷu/cẳng tay/cẳng chân/bàn tay/bàn chân = 0 (giới hạn clip 7-key — góc của chúng xem ở bảng kiểm khớp).`;
+};
+$('vms-btn-bvh-char').onclick = () => {
+  if (!state.clip || !state.charScene) { $('vms-error').textContent = 'Cần cả clip và nhân vật đã retarget.'; return; }
+  const joints = state.charBones.map((b) => {
+    const p = new THREE.Vector3(); b.getWorldPosition(p);
+    return { name: b.name, parent: b.parent && b.parent.isBone ? b.parent.name : null, position: [p.x, p.y, p.z] };
+  });
+  const frames = procClipToBVHFrames(state.clip, state.roleBoneMap, joints);
+  const bvh = buildBVH(joints, frames);
+  downloadText(bvh.text, `${state.clip.name}-character.bvh`);
+  $('vms-export-info').textContent = `BVH nhân vật: ${bvh.frames} frame, ${bvh.joints} khớp (${bvh.root} làm root).`;
+};
+$('vms-btn-glb').onclick = async () => {
+  if (!state.clip || !state.charScene) { $('vms-error').textContent = 'Cần cả clip và nhân vật (GLB = nhân vật + clip).'; return; }
+  clearError();
+  try {
+    const blob = await exportCharacterGLB(state.charScene, [state.clip], state.roleBoneMap);
+    downloadBlob(blob, `${state.clip.name}.glb`);
+    $('vms-export-info').textContent = `GLB đã tải: nhân vật + 1 clip (${state.clip.name}, ${state.clip.duration.toFixed(2)} s).`;
+  } catch (err) { showError(err); }
+};
+$('vms-btn-report').onclick = () => {
+  if (!state.report) { $('vms-error').textContent = 'Chưa có report.'; return; }
+  downloadText(JSON.stringify({ ...state.report, extraction: state.extractReport, clip: state.clip ? state.clip.name : null }, null, 2), `${state.clip ? state.clip.name : 'video'}-report.json`, 'application/json');
+};
+
+// ---------- Auto Gen AI: 1 button, 8 steps ----------
+$('vms-btn-autogen').onclick = async () => {
+  if (!state.file) { $('vms-error').textContent = 'Chọn video trước (nhân vật là tùy chọn — có nhân vật thì retarget + GLB, không có thì vẫn xuất BVH CMU-31).'; return; }
+  clearError();
+  const statuses = Array(8).fill('');
+  const results = {};
+  const setSt = (i, v) => { statuses[i] = v; renderPlan(statuses); };
+  const { bar, signal } = getBar();
+  const ctx = { file: state.file };
+  const steps = [
+    { label: 'Nhập video + kiểm giải mã được', run: async () => {
+      const v = $('vms-video');
+      if (!state.file) throw new Error('chưa chọn video');
+      await new Promise((res, rej) => {
+        if (v.readyState >= 1 && v.duration) return res();
+        v.onloadedmetadata = res; v.onerror = () => rej(Object.assign(new Error('cannot load video file'), { code: 'VIDEO_DECODE' }));
+        if (!v.src) v.src = URL.createObjectURL(state.file);
+      });
+      results.import = { name: state.file.name, sizeMB: +(state.file.size / 1048576).toFixed(2), durationSec: +v.duration.toFixed(2) };
+      return results.import;
+    } },
+    { label: 'Trích pose 3D từng frame (MediaPipe)', run: async ({ progress }) => {
+      const r = await doExtract(progress);
+      results.extract = { frames: r.frames.length, sampled: r.report.sampled, withPose: r.report.withPose, noPose: r.report.noPose, skippedStatic: r.report.skippedStatic, model: r.report.model, delegate: r.report.delegate, probeMs: r.report.probeMs ? Math.round(r.report.probeMs) : null, fromCache: r.report.fromCache };
+      return results.extract;
+    } },
+    { label: 'Làm mượt (One Euro + Savitzky-Golay)', run: async () => {
+      const raw = landmarksToClip(state.frames, { name: 'raw', fps: Number($('vms-fps').value) || 24, source: 'video', smoothMode: 'none', outlierThreshold: 0.25, extraction: state.extractReport });
+      const before = meanAbsAngularStep(raw.tracks);
+      const clip = doBuildClip(state.frames); // one-euro (mặc định UI)
+      for (const tr of clip.tracks) { if (tr.unit !== 'm' && Array.isArray(tr.values)) tr.values = savgol7(tr.values); }
+      const after = meanAbsAngularStep(clip.tracks);
+      results.smooth = { meanStepBefore: before.all, meanStepAfter: after.all, mode: $('vms-smooth').value + ' + SG7' };
+      return results.smooth;
+    } },
+    { label: 'Kiểm khớp tay/chân từng frame', run: async () => {
+      state.audit = auditFrames(state.frames);
+      state.report = buildClipReport(state.frames, { sampled: state.extractReport.sampled, fps: Number($('vms-fps').value) || 24 });
+      state.report.mean_abs_angular_step = meanAbsAngularStep(state.clip.tracks);
+      renderReport();
+      results.audit = { flags: state.report.audit_flag_count, spikes: state.report.angular_spike_count, heightM: state.report.estimated_height_m, meanPresence: state.report.mean_presence };
+      return results.audit;
+    } },
+    { label: 'Tự sửa frame lỗi', run: async () => {
+      const before = state.audit.flagCount;
+      const fixed = fixFlaggedFrames(state.frames, state.audit.flags);
+      state.fixedCount = fixed.fixed;
+      state.frames = fixed.frames;
+      doBuildClip(state.frames);
+      results.fix = { flagsBefore: before, fixedFrames: fixed.fixed, flagsAfter: fixed.remainingFlagCount, note: 'chỉ sửa cờ đơn lẻ; cờ kéo dài = chuyển động thật, giữ nguyên' };
+      return results.fix;
+    } },
+    { label: 'Retarget lên nhân vật', run: async () => {
+      if (!state.charScene) { results.retarget = { skipped: true, reason: 'chưa chọn nhân vật — bỏ qua (vẫn xuất BVH CMU-31 ở bước 8)' }; return results.retarget; }
+      $('vms-btn-retarget').click();
+      results.retarget = { boneCount: state.charBoneNames.length, mappedRoles: Object.keys(state.roleBoneMap || {}).length, tracks: state.charClip ? state.charClip.tracks.length : 0 };
+      return results.retarget;
+    } },
+    { label: 'Kiểm biến dạng + tự sửa (Rigbiendang / Auto AI)', run: async () => {
+      if (!state.charScene) {
+        results.deform = { skipped: true, reason: 'chưa có nhân vật — cổng kiểm Rigbiendang không đo được (không bịa PASS)' };
+        return results.deform;
+      }
+      // Đo trên tư thế NGHỈ sau khi dừng clip + reset về rest. KHÔNG đo
+      // giữa clip đang phát: mọi tư thế động đều lệch khỏi rest >15° nên
+      // sẽ bị báo "biến dạng" giả. Đo ở rest bắt đúng lỗi thật — đổi clip
+      // không reset nên "nướng" tư thế cũ vào xương (2026-11-30).
+      if (state.mixerAction) state.mixerAction.stop();
+      state.playingChar = false;
+      $('vms-btn-playchar').textContent = '▶ Phát clip trên nhân vật';
+      const readPose = () => {
+        const p = {};
+        for (const b of state.charBones) {
+          const e = new THREE.Euler().setFromQuaternion(b.quaternion, 'XYZ');
+          p[b.name] = [e.x * 180 / Math.PI, e.y * 180 / Math.PI, e.z * 180 / Math.PI];
+        }
+        return p;
+      };
+      const resetBones = () => { for (const b of state.charBones) b.quaternion.copy(state.charRestQuats.get(b.name)); };
+      resetBones();
+      const rest = { ...state.charRestEuler };
+      let detection = detectDeformation({ current: readPose(), rest });
+      const gates = await runGates({ boneNames: state.charBoneNames });
+      // Chỉ gọi autoFix khi THẬT SỰ biến dạng ở rest. Test Rig / neck /
+      // 14 pose cần mesh live nên không đo được trên clip — ghi rõ là
+      // "không đo được", không tính vào PASS/FAIL (theo trang batch).
+      let fix = null;
+      if (detection.deformed) {
+        try {
+          fix = await autoFix({
+            boneNames: state.charBoneNames,
+            getPose: readPose,
+            getRestPose: () => ({ ...rest }),
+            resetPose: resetBones,
+            setJointPose: (name, v) => {
+              const b = state.charBones.find((x) => x.name === name);
+              if (!b || !Array.isArray(v)) return false;
+              b.rotation.set(v[0] * Math.PI / 180, v[1] * Math.PI / 180, v[2] * Math.PI / 180);
+              return true;
+            },
+          }, { signal });
+        } catch (e) { fix = { fixed: false, error: String(e && e.message || e) }; }
+        detection = detectDeformation({ current: readPose(), rest });
+      }
+      // Trả clip về trạng thái phát để người dùng xem tiếp.
+      if (state.mixerAction && state.charClip) {
+        state.mixerAction.play();
+        state.playingChar = true;
+        $('vms-btn-playchar').textContent = '⏸ Tạm dừng';
+      }
+      results.deform = {
+        detection: { deformed: detection.deformed, maxDeg: detection.maxDeg, joints: detection.joints.slice(0, 5) },
+        gates: formatGatesSummary(gates),
+        gatesPass: gates.pass,
+        gatesUnmeasured: gates.unmeasured,
+        mappingPct: gates.mapping ? gates.mapping.pct : null,
+        note: 'Test Rig / neck / 14 pose cần mesh live nên không đo được trên clip — không tính vào PASS/FAIL; chỉ cổng mapping là đo được.',
+        autoFix: fix ? { fixed: fix.fixed, rounds: fix.rounds, unfixable: (fix.unfixable || []).slice(0, 3) } : null,
+        honesty: HONESTY_NOTE,
+      };
+      return results.deform;
+    } },
+    { label: 'Xuất BVH + GLB kèm clip', run: async () => {
+      const { joints, hipHeight } = buildCMU31Joints(state.frames);
+      const frames = sevenKeyClipToBVHFrames(state.clip, hipHeight);
+      const bvh = buildBVH(joints, frames);
+      // Parse lại BVH vừa xuất bằng chính parser của repo (js/mocap-bvh.js).
+      const { parseBVH: parseBVHFn } = await import('../js/mocap-bvh.js');
+      const reparsed = parseBVHFn(bvh.text, 'autogen.bvh');
+      const ok = reparsed.parsed.sourceBones.length === 31 && reparsed.parsed.animations[0].tracks[0].times.length === bvh.frames;
+      results.export = { bvhFrames: bvh.frames, bvhJoints: bvh.joints, bvhChannels: bvh.channels, reparseOk: ok, glb: state.charScene ? 'sẵn sàng (bấm Xuất GLB)' : 'chưa có nhân vật — chỉ BVH', fbx: 'KHÔNG xuất trực tiếp; dùng fbx_writer.py từ BVH' };
+      state.autogenBVH = bvh.text;
+      return results.export;
+    } },
+  ];
+  const out = await runSteps(steps, { bar, signal, onStep: (i, label) => setSt(i, 'ĐANG CHẠY') });
+  out.results.forEach((_, i) => { if (statuses[i] !== 'FAIL') setSt(i, 'PASS'); });
+  // Trạng thái thật theo kết quả đo (không phải "chạy xong = PASS"):
+  // bước retarget/deform bị bỏ qua (chưa có nhân vật) -> BỎ QUA; deform
+  // còn biến dạng sau sửa -> FAIL.
+  if (results.retarget && results.retarget.skipped) setSt(5, 'BỎ QUA');
+  if (results.deform && results.deform.skipped) setSt(6, 'BỎ QUA');
+  else if (results.deform && results.deform.detection && results.deform.detection.deformed) setSt(6, 'FAIL');
+  if (out.cancelled) {
+    setSt(out.completedSteps, 'HỦY');
+    $('vms-autogen-result').innerHTML = `<p class="warn-t">Đã hủy sau bước ${out.completedSteps}/8 — các bước đã xong giữ nguyên kết quả.</p>`;
+    return;
+  }
+  if (out.error) {
+    setSt(out.completedSteps, 'FAIL');
+    showError(out.error);
+    return;
+  }
+  state.autogen = results;
+  $('vms-autogen-result').innerHTML = '<h3>Kết quả từng bước</h3><table>'
+    + Object.entries(results).map(([k, v]) => `<tr><td><b>${k}</b></td><td>${escapeHtml(JSON.stringify(v))}</td></tr>`).join('') + '</table>'
+    + `<p style="color:var(--mut)">Cờ kiểm khớp: trước sửa ${results.fix ? results.fix.flagsBefore : '—'} → sau sửa ${results.fix ? results.fix.flagsAfter : '—'}. ${HONESTY_NOTE}.</p>`
+    + (state.autogenBVH ? '<p><button id="vms-btn-dl-autogen-bvh">⬇ Tải BVH Auto Gen AI</button></p>' : '');
+  const dl = $('vms-btn-dl-autogen-bvh');
+  if (dl) dl.onclick = () => downloadText(state.autogenBVH, `${state.clip ? state.clip.name : 'autogen'}.bvh`);
+};
+function escapeHtml(s) { return String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;'); }
+
+// ---- test hook (cho probe headless; không phải phần UI) ----
+window.__videomocapStudio = {
+  getState() {
+    return {
+      hasFile: !!state.file,
+      fileName: state.file ? state.file.name : null,
+      frames: state.frames.length,
+      clip: state.clip ? { name: state.clip.name, frames: state.clip.frames, duration: state.clip.duration, tracks: state.clip.tracks.length } : null,
+      report: state.report,
+      auditFlagCount: state.audit ? state.audit.flagCount : null,
+      extract: state.extractReport,
+      extractSeq: state.extractSeq || 0,
+      charBones: state.charBoneNames.length,
+      mappedRoles: state.roleBoneMap ? Object.keys(state.roleBoneMap).length : 0,
+      charClipTracks: state.charClip ? state.charClip.tracks.length : 0,
+      autogen: state.autogen || null,
+      planStatuses: Array.from(document.querySelectorAll('#vms-plan .st')).map((el) => el.textContent),
+      error: $('vms-error').textContent || null,
+    };
+  },
+  // Test hooks for segmented extraction (probe resilience: long video
+  // extraction gets killed by runtime restarts, so the probe extracts in
+  // ~1.5s segments and reassembles the full frame list through here).
+  getFrames() { return state.frames; },
+  loadFrames(frames) {
+    state.frames = frames;
+    doBuildClip(state.frames);
+    drawOverlay(0);
+    return { frames: state.frames.length, clip: state.clip ? state.clip.name : null,
+      flags: state.report ? state.report.audit_flag_count : null };
+  },
+  // Verify exports IN PAGE (không cần tải file về): BVH build lại + parse
+  // lại bằng js/mocap-bvh.js; GLB export rồi parse lại bằng GLTFLoader.
+  async verifyExports() {    const out = {};
+    if (state.clip && state.frames.length) {
+      const { joints, hipHeight } = buildCMU31Joints(state.frames);
+      const frames = sevenKeyClipToBVHFrames(state.clip, hipHeight);
+      const bvh = buildBVH(joints, frames);
+      const { parseBVH: parseBVHFn } = await import('../js/mocap-bvh.js');
+      const reparsed = parseBVHFn(bvh.text, 'verify.bvh');
+      out.bvh = {
+        frames: bvh.frames, joints: bvh.joints, channels: bvh.channels, bytes: bvh.text.length,
+        reparseBones: reparsed.parsed.sourceBones.length,
+        reparseFrames: reparsed.parsed.animations[0].tracks[0].times.length,
+        reparseRoot: reparsed.parsed.sourceBones[0],
+      };
+    }
+    if (state.charScene && state.clip) {
+      const blob = await exportCharacterGLB(state.charScene, [state.clip], state.roleBoneMap);
+      out.glb = { bytes: blob.size };
+      const gltf = await new GLTFLoader().parseAsync(await blob.arrayBuffer(), '');
+      out.glb.animations = gltf.animations.length;
+      out.glb.animationTracks = gltf.animations[0] ? gltf.animations[0].tracks.length : 0;
+      out.glb.animationDuration = gltf.animations[0] ? gltf.animations[0].duration : 0;
+    }
+    return out;
+  },
+};
+
+// ---- nhận clip chuyển từ Live Camera Mocap / Video to BVH ----
+// Hai trang đó ghi clip vào sessionStorage key 'videomocap.clip.v1'
+// (js/video-to-bvh-solve.js buildStudioTransfer) rồi mở trang này.
+// Đọc 1 lần khi load; nhận xong key bị xóa (readStudioTransfer) để F5
+// không nạp lại. Key hỏng: báo rõ ở #vms-error, không crash trang.
+try {
+  const transfer = readStudioTransfer(sessionStorage);
+  if (transfer) {
+    state.frames = transfer.frames;
+    state.fpsOverride = transfer.fps;
+    state.clipNameOverride = transfer.name;
+    state.extractReport = null; // clip chuyển sang, không trích tại đây
+    const fpsSel = $('vms-fps');
+    if ([...fpsSel.options].some((o) => Number(o.value) === transfer.fps)) fpsSel.value = String(transfer.fps);
+    doBuildClip(state.frames);
+    $('vms-frame').max = Math.max(0, state.frames.length - 1);
+    $('vms-file-info').textContent = `Đã nhận clip chuyển sang Studio: ${transfer.name} — ${transfer.frames.length} frame, ${transfer.fps} fps${transfer.solved ? ' — kèm bản giải CMU-31 từ trang gửi (xem report.json khi xuất)' : ''}. Chạy tiếp: làm mượt → kiểm khớp → retarget → xuất như clip vừa trích.`;
+  }
+} catch (err) {
+  $('vms-error').textContent = 'Không nhận được clip chuyển sang Studio: ' + (err && err.message ? err.message : String(err)) + ' (key hỏng đã bị xóa — gửi lại từ trang nguồn).';
+}
+</script>
+</body>
+</html>

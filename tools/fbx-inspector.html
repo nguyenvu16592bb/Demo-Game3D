@@ -1,0 +1,155 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>FBX Inspector — Demo-Game3D</title>
+<link rel="stylesheet" href="../css/main.css">
+<script type="importmap">
+{ "imports": {
+  "three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js",
+  "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/"
+} }
+</script>
+<style>
+.stat-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; font-size: 14px; }
+.stat-grid div { background: var(--panel2); border-radius: 8px; padding: 8px 10px; }
+.stat-grid b { display: block; font-size: 18px; }
+.stat-grid span { color: var(--muted); font-size: 12px; }
+#node-tree { font-size: 13px; line-height: 1.7; }
+#node-tree ul { list-style: none; padding-left: 18px; margin: 0; }
+#node-tree li { white-space: nowrap; }
+#node-tree summary { cursor: pointer; }
+#node-tree summary:hover { color: var(--accent); }
+#node-tree .tag { color: var(--muted); font-size: 12px; }
+.insp-tabs { display: flex; gap: 4px; margin-bottom: 10px; flex-wrap: wrap; }
+.insp-tab { flex: 1; min-height: 40px; white-space: nowrap; }
+.insp-tab.active { background: var(--accent); color: #fff; }
+.insp-panel { display: none; } .insp-panel.active { display: block; }
+.table-scroll { overflow-x: auto; max-width: 100%; }
+table.kv { width: 100%; border-collapse: collapse; font-size: 13px; }
+table.kv td, table.kv th { padding: 5px 6px; border-bottom: 1px solid var(--border); vertical-align: top; text-align: left; white-space: nowrap; }
+table.kv td:first-child { color: var(--muted); }
+table.kv th { color: var(--muted); font-size: 12px; }
+#viewport.drag { outline: 2px dashed var(--accent); outline-offset: -4px; }
+#progress-wrap { margin: 10px 0; }
+.ok { color: var(--ok); } .bad { color: var(--bad); }
+/* Mobile: .viewer-layout in css/main.css sets 290px 1fr 320px AFTER the
+   <=900px media query, so it overrides the 1-column collapse and forces
+   ~634px horizontal overflow on phones (site-wide bug on the other
+   viewer-layout pages). This page overrides it locally — main.css itself
+   is shared and owned by the fix-all round, so it is NOT edited here. */
+@media (max-width: 900px) {
+  .layout.viewer-layout { grid-template-columns: minmax(0, 1fr); }
+  #node-tree li { white-space: normal; overflow-wrap: anywhere; }
+  .insp-tab { white-space: normal; font-size: 14px; }
+}
+</style>
+</head>
+<body>
+<header class="top">
+  <div class="logo">Demo<span>-Game3D</span></div>
+  <h1>FBX Inspector</h1>
+  <button id="btn-what">Công cụ này làm gì</button>
+  <span id="char-status" class="status bad">Chưa tải mô hình</span>
+  <button id="btn-import" class="primary">Import Model</button>
+  <input type="file" id="file-input" accept=".fbx" hidden>
+  <div id="what-box">
+    <p>Soi sâu cấu trúc file .fbx: phiên bản FBX, cây phân cấp node, bảng xương, clip hoạt ảnh và track chi tiết từng clip, vật liệu, texture, morph target — kèm cảnh báo (xương trùng tên, track thiếu key, texture thiếu file, clip rỗng).</p>
+    <p class="muted">Chỉ đọc và hiển thị, không sửa, không convert, không rig file. Mọi xử lý chạy local trong trình duyệt, không tải lên máy chủ.</p>
+  </div>
+</header>
+<div class="layout viewer-layout">
+  <div class="left-col">
+    <nav class="side">
+      <a href="3d-viewer.html">Trình xem 3D <span class="tag">Viewer</span></a>
+      <a href="analyzer.html">Phân tích</a>
+      <a href="mesh-cleaner.html">Làm sạch</a>
+      <a href="retopology.html">Retopology</a>
+      <a href="lod.html">LOD</a>
+      <a href="texture.html">Texture</a>
+      <a href="animation.html">Hoạt ảnh</a>
+      <a href="landscape.html">Cảnh quan</a>
+      <a href="fbx-inspector.html" class="active">FBX Inspector</a>
+      <a href="../index.html">← Tất cả công cụ</a>
+    </nav>
+    <aside class="packs">
+      <h2>SOI CẤU TRÚC FBX</h2>
+      <p>Nhập một file .fbx (kéo-thả vào khung xem hoặc bấm Import) để soi toàn bộ cấu trúc bên trong của nó.</p>
+      <div id="progress-wrap"></div>
+      <div class="actions">
+        <button id="btn-export-json" disabled>Xuất báo cáo JSON</button>
+        <button id="btn-copy-report" disabled>Sao chép báo cáo</button>
+        <button id="btn-clear">Xóa</button>
+        <button id="btn-reset-view">Đặt lại camera</button>
+      </div>
+      <section><h3 style="font-size:12px;color:var(--muted)">LƯU Ý</h3>
+        <p class="muted">Texture ngoài (thư mục .fbm đi kèm file) không có khi chỉ kéo một file .fbx — trang báo "thiếu file" chứ không tự tìm. Số khung và FPS của clip là ước tính từ khoảng key nhỏ nhất, vì file FBX không lưu FPS riêng.</p>
+      </section>
+    </aside>
+  </div>
+  <main class="workspace">
+    <div id="viewport">
+      <div class="toolbar">
+        <button id="btn-fit">Vừa khít mô hình</button>
+        <span style="flex:1"></span>
+        <button id="btn-reset-view2">Đặt lại camera</button>
+      </div>
+      <div id="empty-state">
+        <h2>Nhập một file .fbx để soi cấu trúc</h2>
+        <button id="btn-import2" class="primary">Import Model</button>
+        <p class="muted">.fbx · Kéo-thả file vào khung này cũng được · Được xử lý trong trình duyệt của bạn. Không có gì được tải lên.</p>
+      </div>
+    </div>
+    <div>
+      <h3 style="margin:4px 0">Các bước quy trình</h3>
+      <div id="steps">
+        <span class="step active">1. Import file .fbx</span>
+        <span class="step">2. Xem cây phân cấp, bảng xương và clip</span>
+        <span class="step">3. Xuất báo cáo JSON</span>
+      </div>
+      <p class="muted" id="next-label">Tiếp theo: nhập một file .fbx.</p>
+    </div>
+    <p class="muted">Kéo để xoay · Cuộn để thu phóng · Kéo chuột phải để di chuyển</p>
+    <div class="insp-tabs">
+      <button class="insp-tab active" data-tab="tab-tree">Cây phân cấp</button>
+      <button class="insp-tab" data-tab="tab-bones">Xương</button>
+      <button class="insp-tab" data-tab="tab-clips">Hoạt ảnh</button>
+      <button class="insp-tab" data-tab="tab-materials">Vật liệu &amp; Texture</button>
+      <button class="insp-tab" data-tab="tab-warnings">Morph &amp; Cảnh báo</button>
+    </div>
+    <div id="tab-tree" class="insp-panel active">
+      <div id="node-tree"><p class="muted">Chưa tải file.</p></div>
+      <div id="node-detail"></div>
+    </div>
+    <div id="tab-bones" class="insp-panel"><div id="bone-table"><p class="muted">Chưa tải file.</p></div></div>
+    <div id="tab-clips" class="insp-panel">
+      <div id="clip-table"><p class="muted">Chưa tải file.</p></div>
+      <h3 style="margin:12px 0 6px">Track chi tiết từng clip</h3>
+      <select id="clip-select" disabled style="width:100%;margin-bottom:8px"></select>
+      <div id="track-table"><p class="muted">Chưa tải file.</p></div>
+    </div>
+    <div id="tab-materials" class="insp-panel">
+      <h3 style="margin:8px 0">Vật liệu</h3>
+      <div id="material-table"><p class="muted">Chưa tải file.</p></div>
+      <h3 style="margin:12px 0 6px">Texture</h3>
+      <div id="texture-table"><p class="muted">Chưa tải file.</p></div>
+    </div>
+    <div id="tab-warnings" class="insp-panel">
+      <h3 style="margin:8px 0">Morph target</h3>
+      <div id="morph-list"><p class="muted">Chưa tải file.</p></div>
+      <h3 style="margin:12px 0 6px">Cảnh báo</h3>
+      <div id="warn-list"><p class="muted">Chưa tải file.</p></div>
+    </div>
+  </main>
+  <aside class="state">
+    <h2>TỔNG QUAN</h2>
+    <div id="results">
+      <p class="muted">Phiên bản FBX, kích thước, chiều cao, bounding box và số lượng thành phần sẽ xuất hiện ở đây khi file được tải.</p>
+    </div>
+  </aside>
+</div>
+<div id="toast"></div>
+<script type="module" src="../js/fbx-inspector-app.js"></script>
+</body>
+</html>

@@ -1,0 +1,636 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Mocap Clip Library — Demo-Game3D</title>
+<link rel="stylesheet" href="../css/main.css">
+<script type="importmap">
+{ "imports": {
+  "three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js",
+  "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/"
+} }
+</script>
+<style>
+/* Mocap Clip Library — chỉ trang này dùng (không sửa css/main.css). */
+.mcl-filters { display: flex; flex-wrap: wrap; gap: 8px; align-items: end; margin: 10px 0; }
+.mcl-filters label { display: flex; flex-direction: column; font-size: 12px; color: var(--muted); gap: 2px; }
+.mcl-filters select, .mcl-filters input[type="search"] { min-width: 0; }
+#mcl-search { flex: 1 1 180px; }
+#clip-count { font-size: 13px; color: var(--muted); }
+#clip-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(270px, 1fr)); gap: 12px; margin: 10px 0 18px; }
+.clip-card { border: 1px solid var(--border); border-radius: 10px; padding: 10px; background: var(--panel); display: flex; flex-direction: column; gap: 6px; min-width: 0; }
+.clip-card h3 { margin: 0; font-size: 15px; }
+.clip-card .src { font-size: 12px; color: var(--muted); }
+.clip-card .meta { font-size: 13px; }
+.clip-card .flags { font-size: 13px; }
+.clip-card .flags.bad { color: #d97706; }
+.clip-card .flags.ok { color: #15803d; }
+.clip-card .flag-list { font-size: 12px; color: var(--muted); max-height: 96px; overflow-y: auto; margin: 0; padding-left: 16px; }
+.clip-card .flag-note { font-size: 12px; color: var(--muted); }
+.clip-card .skel { align-self: center; background: var(--panel2); border-radius: 8px; }
+.clip-card .actions { display: flex; flex-wrap: wrap; gap: 6px; margin-top: auto; }
+.clip-card .actions button { flex: 1 1 auto; white-space: nowrap; }
+.clip-card.active { border-color: var(--accent); }
+.badge { display: inline-block; font-size: 11px; border: 1px solid var(--border); border-radius: 20px; padding: 1px 8px; margin-right: 4px; }
+#mcl-preview { border: 1px solid var(--border); border-radius: 10px; padding: 12px; background: var(--panel); margin-bottom: 18px; }
+#viewport { width: 100%; height: 340px; background: #101418; border-radius: 8px; overflow: hidden; position: relative; }
+#viewport canvas { display: block; width: 100%; height: 100%; }
+#pv-name { font-size: 16px; margin: 8px 0 2px; }
+#pv-status { font-size: 13px; color: var(--muted); }
+.playback { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-top: 8px; }
+.playback input[type="range"] { flex: 1 1 160px; min-width: 120px; }
+.playback .time-label, .playback .frame-label { font-variant-numeric: tabular-nums; font-size: 14px; white-space: nowrap; }
+#pv-angles { font-size: 13px; display: flex; flex-wrap: wrap; gap: 4px 14px; margin-top: 6px; }
+#pv-angles b { font-variant-numeric: tabular-nums; }
+.mcl-panel { border-top: 1px solid var(--border); margin-top: 12px; padding-top: 10px; }
+.mcl-panel h3 { margin: 0 0 6px; font-size: 14px; }
+.mcl-panel .row { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.mcl-panel .hint { font-size: 13px; color: var(--muted); }
+.mcl-panel .result { font-size: 13px; margin-top: 6px; }
+#progress-box { margin-top: 10px; }
+.mcl-limits { font-size: 13px; color: var(--muted); border: 1px solid var(--border); border-radius: 10px; padding: 12px; margin-bottom: 18px; }
+.mcl-limits li { margin-bottom: 4px; }
+@media (max-width: 767px) {
+  #viewport { height: 300px; }
+  .mcl-filters label { flex: 1 1 45%; }
+  #mcl-search { flex-basis: 100%; }
+}
+@media (min-width: 1280px) {
+  #viewport { height: 420px; }
+}
+</style>
+</head>
+<body>
+<header class="top">
+  <div class="logo">Demo<span>-Game3D</span></div>
+  <h1>Mocap Clip Library</h1>
+  <button id="btn-what">Công cụ này làm gì</button>
+  <span id="char-status" class="status bad">Chưa tải nhân vật</span>
+  <div id="what-box">
+    <p>Thư viện duyệt các clip mocap <b>đã trích từ video</b> (5 clip) + 12 clip mocap thật của CMU. Mỗi clip có tên, video nguồn, thời lượng/frame, skeleton CMU 31 khớp, mean presence / độ tin cậy, số cờ kiểm khớp + danh sách cờ, ảnh skeleton xem trước, nút Xem (phát skeleton animation trong trang), nút Gắn lên nhân vật (retarget qua luồng importMocap có sẵn), nút Tải BVH / GLB.</p>
+    <p class="muted">Khác trang FBX Clip Library: trang này KHÔNG gắn clip procedural chung lên FBX — chỉ duyệt clip mocap đã trích từ video + CMU. 5 clip video-mocap giữ NGOÀI repo (trang chỉ lưu metadata đã đo từ report.json thật; muốn Xem/Gắn/Tải thì nạp file .bvh tương ứng, session-only). 12 clip CMU đã có BVH trong repo nên xem được ngay. Mọi xử lý chạy local trong trình duyệt, không tải lên máy chủ.</p>
+  </div>
+</header>
+<main style="max-width:1280px;margin:0 auto;padding:0 12px 24px">
+  <div class="mcl-filters">
+    <label>Nguồn
+      <select id="f-source">
+        <option value="all">Tất cả nguồn</option>
+        <option value="video">Video của user</option>
+        <option value="cmu">Mocap CMU thật</option>
+        <option value="user">BVH bạn tải lên</option>
+      </select>
+    </label>
+    <label>Kiểm khớp
+      <select id="f-flags">
+        <option value="all">Tất cả</option>
+        <option value="flagged">Có cờ kiểm</option>
+        <option value="clean">0 cờ</option>
+      </select>
+    </label>
+    <label>Sắp xếp
+      <select id="f-sort">
+        <option value="confidence-desc">Độ tin cậy cao → thấp</option>
+        <option value="name">Tên A → Z</option>
+        <option value="duration-desc">Thời lượng dài → ngắn</option>
+        <option value="frames-desc">Nhiều frame → ít</option>
+        <option value="flags-desc">Nhiều cờ → ít</option>
+      </select>
+    </label>
+    <label id="mcl-search">Tìm clip
+      <input type="search" id="f-search" placeholder="Tên clip, video nguồn, file BVH…" aria-label="Tìm clip">
+    </label>
+    <button id="btn-upload-bvh" title="Tải file .bvh của bạn lên để thêm vào thư viện (chỉ trong phiên này)">+ Thêm BVH của bạn</button>
+    <input type="file" id="user-bvh-file" accept=".bvh" hidden>
+    <input type="file" id="bvh-file" accept=".bvh" hidden>
+  </div>
+  <p id="clip-count" aria-live="polite">Đang tải danh mục clip…</p>
+  <div id="clip-grid"></div>
+
+  <section id="mcl-preview" aria-label="Xem trước clip">
+    <h2 style="margin:0 0 4px">Xem trước clip</h2>
+    <div id="viewport"></div>
+    <h3 id="pv-name">Chưa chọn clip</h3>
+    <p id="pv-status">Chọn 1 clip rồi bấm “Xem”. Clip CMU phát ngay; clip video cần nạp file .bvh tương ứng (file nằm ngoài repo).</p>
+    <div class="playback">
+      <button id="pv-play" disabled>▶ Phát</button>
+      <input type="range" id="pv-scrub" min="0" max="0" value="0" step="1" aria-label="Tua frame" disabled>
+      <span class="frame-label" id="pv-frame">frame —</span>
+      <span class="time-label" id="pv-time">0.00 s</span>
+    </div>
+    <div id="pv-angles" aria-live="polite"></div>
+
+    <div class="mcl-panel" id="attach-panel">
+      <h3>Gắn lên nhân vật</h3>
+      <div class="row">
+        <button id="btn-char" class="primary">Tải nhân vật (.glb)</button>
+        <input type="file" id="char-file" accept=".glb,.gltf" hidden>
+        <span class="hint" id="char-name">Chưa có nhân vật. Nhân vật test: nhanvat2_Rigged.glb (~/workspace/nhanvat23/).</span>
+      </div>
+      <div class="row" style="margin-top:8px">
+        <button id="btn-attach" disabled>Gắn clip đang xem lên nhân vật</button>
+        <span class="hint">Retarget qua luồng importMocap có sẵn (parseBVH → importMocap → autoMap xương đích). Clip phát trên nhân vật ngay trong viewport.</span>
+      </div>
+      <p class="result" id="attach-status" aria-live="polite"></p>
+      <div id="progress-box"></div>
+    </div>
+
+    <div class="mcl-panel" id="export-panel">
+      <h3>Tải file</h3>
+      <div class="row">
+        <button id="btn-bvh-orig" disabled>Tải BVH gốc (đủ 31 khớp)</button>
+        <button id="btn-bvh-attached" disabled>Tải BVH đã gắn (7 khớp chính)</button>
+        <button id="btn-glb" disabled>Tải GLB (nhân vật + clip đã gắn)</button>
+        <button id="btn-fbx-info">Đổi BVH → FBX bằng cách nào?</button>
+      </div>
+      <p class="result" id="export-status" aria-live="polite"></p>
+    </div>
+  </section>
+
+  <section class="mcl-limits" aria-label="Giới hạn thật">
+    <h2 style="margin:0 0 6px;font-size:15px;color:var(--text)">Giới hạn thật — đọc trước khi dùng</h2>
+    <ul>
+      <li><b>5 clip video-mocap giữ ngoài repo</b> (~/workspace/monk-form-mocap/MonkForm.bvh, ~/workspace/monster-mocap/*/Monster*.bvh). Trang chỉ lưu metadata đã đo từ report.json thật; file BVH/FBX không copy vào repo. Muốn Xem/Gắn/Tải: nạp file .bvh tương ứng khi trang hỏi (chỉ trong phiên này, không lưu lại).</li>
+      <li><b>Trình duyệt KHÔNG xuất FBX trực tiếp:</b> trong repo không có thư mục js/exporter/ và không có FBX writer nào chạy trong trình duyệt (js/bvh-export.js ghi rõ điều này). Đổi BVH → FBX bằng script Python <code>fbx_writer.py</code> (hàm <code>write_fbx</code>, dùng trong ~/workspace/monster-mocap/solve_clip.py và ~/workspace/monk-form-mocap/fbx_writer.py), hoặc import BVH vào Blender rồi xuất FBX.</li>
+      <li><b>“Tải BVH đã gắn” chỉ có 7 khớp chính</b> (hips/spine/armL/armR/legL/legR/head — giới hạn của js/bvh-export.js buildBVH). Muốn đủ 31 khớp thì tải “BVH gốc” (đúng từng byte file nguồn).</li>
+      <li><b>Clip CMU không có mean presence / cờ kiểm kiểu MediaPipe</b> (không phải trích từ video): presence hiển thị “—”, cờ = 0. Credit CMU: “The data used in this project was obtained from mocap.cs.cmu.edu. The database was created with funding from NSF EIA-0196217.” 12 clip CMU là take thô chưa cắt (vd Idle 29,69 s).</li>
+      <li><b>BVH của CMU không dùng mét</b> (chiều cao nghỉ ~22–24 đơn vị, gốc Hips y≈16,7): trang tự scale về người cao 1,7 m khi xem trước (ghi rõ hệ số trong dòng trạng thái), góc khớp không đổi. Khi gắn clip CMU lên nhân vật, clip phát tại chỗ — root motion ngang (vd đi bộ CMU dịch chuyển ~60 đơn vị) không dịch chuyển nhân vật theo.</li>
+      <li><b>Cờ kiểm không phải lúc nào cũng là lỗi:</b> 15 cờ cổ chân của MonkForm lúc xoay người là động tác thật; 3 cờ cổ tay trái của MonsterAttack (frame 69/71/72) do motion blur. Xem ghi chú từng clip trên thẻ.</li>
+    </ul>
+  </section>
+</main>
+
+<script type="module">
+import * as THREE from 'three';
+import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import { GLTFExporter } from 'three/addons/exporters/GLTFExporter.js';
+import {
+  CLIP_CATALOG, CMU_CREDIT, flagCount, flagSummary, jointLabel,
+  filterClips, sortClips, formatPresence, formatSeconds, formatBytes,
+  parseBvhHierarchy, buildPoseSampler, frameJointAngles,
+  retargetBvhText, autoTargetMapping, sourceJointsForBvh, clipToBVHText,
+  addUserClip, restPositions, SKELETON_SEGMENTS, sampleAxisTrack,
+} from '../js/mocap-clip-library.js';
+import { wireAutoGenBar, runSteps } from '../js/autogen-progress.js';
+
+const $ = (id) => document.getElementById(id);
+const state = {
+  clips: [...CLIP_CATALOG],
+  filters: { source: 'all', flags: 'all', query: '' },
+  sort: 'confidence-desc',
+  current: null,          // clip đang xem
+  sampler: null,          // buildPoseSampler của clip đang xem
+  hierarchy: null, parsed: null, bvhText: null,
+  frame: 0, playing: false,
+  charScene: null, charBones: [], charName: '',
+  charMixer: null, threeClip: null, attachedClip: null, targetMapping: null,
+  pendingPreviewId: null,
+};
+window.__mcl = state; // handle cho kiểm thử tự động
+
+// ---------- ảnh skeleton tĩnh trên thẻ (SVG từ vị trí nghỉ CMU 31) ----------
+function skeletonSVG() {
+  const pos = restPositions();
+  const pts = Object.values(pos);
+  const xs = pts.map((p) => p[0]), ys = pts.map((p) => p[1]);
+  const minX = Math.min(...xs), maxX = Math.max(...xs);
+  const minY = Math.min(...ys), maxY = Math.max(...ys);
+  const W = 120, H = 150, pad = 8;
+  const sx = (x) => pad + ((x - minX) / (maxX - minX || 1)) * (W - 2 * pad);
+  const sy = (y) => pad + ((maxY - y) / (maxY - minY || 1)) * (H - 2 * pad);
+  let s = `<svg class="skel" width="${W}" height="${H}" viewBox="0 0 ${W} ${H}" role="img" aria-label="Ảnh skeleton CMU 31 khớp ở tư thế nghỉ">`;
+  for (const [a, b] of SKELETON_SEGMENTS) {
+    if (!pos[a] || !pos[b]) continue;
+    s += `<line x1="${sx(pos[a][0]).toFixed(1)}" y1="${sy(pos[a][1]).toFixed(1)}" x2="${sx(pos[b][0]).toFixed(1)}" y2="${sy(pos[b][1]).toFixed(1)}" stroke="#4da3ff" stroke-width="1.6"/>`;
+  }
+  for (const p of pts) s += `<circle cx="${sx(p[0]).toFixed(1)}" cy="${sy(p[1]).toFixed(1)}" r="1.8" fill="#ffb020"/>`;
+  return s + '</svg>';
+}
+const SKEL_SVG = skeletonSVG();
+
+// ---------- render danh mục ----------
+function esc(s) { return String(s ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c])); }
+
+function renderGrid() {
+  const list = sortClips(filterClips(state.clips, state.filters), state.sort);
+  $('clip-count').textContent = `Hiển thị ${list.length}/${state.clips.length} clip — 5 clip video-mocap + 12 clip CMU thật (+ ${state.clips.length - CLIP_CATALOG.length} clip bạn thêm). ${CMU_CREDIT}`;
+  const grid = $('clip-grid');
+  grid.innerHTML = '';
+  for (const c of list) {
+    const n = flagCount(c);
+    const card = document.createElement('article');
+    card.className = 'clip-card' + (state.current?.id === c.id ? ' active' : '');
+    card.dataset.clipId = c.id;
+    const flagsHtml = n
+      ? `<p class="flags bad">⚠ ${esc(flagSummary(c))}</p><ul class="flag-list">${c.flags.slice(0, 5).map((f) => `<li>${esc(jointLabel(f.joint))} — frame ${f.frame} (${f.timeS}s): ${f.valueDeg}° (giới hạn ${f.limit[0]}–${f.limit[1]}°)</li>`).join('')}${n > 5 ? `<li>…+${n - 5} cờ nữa (xem chi tiết khi bấm Xem)</li>` : ''}</ul><p class="flag-note">${esc(c.flagNote || '')}</p>`
+      : `<p class="flags ok">✓ ${esc(flagSummary(c))}</p><p class="flag-note">${esc(c.flagNote || '')}</p>`;
+    card.innerHTML = `
+      ${SKEL_SVG}
+      <h3>${esc(c.name)}</h3>
+      <p class="src"><span class="badge">${esc(c.sourceLabel)}</span> ${esc(c.sourceVideo)}</p>
+      <p class="meta">⏱ ${esc(formatSeconds(c))} · ${c.frames} frame · ${c.fps} fps · Skeleton: ${esc(c.skeleton)}<br>
+      Độ tin cậy (mean presence): <b>${esc(formatPresence(c))}</b>${c.heightM ? ` · Cao ước tính: ${c.heightM} m` : ''}${c.bytes ? ` · ${esc(formatBytes(c.bytes))}` : ''}<br>
+      File: <code>${esc(c.bvhFile)}</code> — ${esc(c.localDir)}</p>
+      ${flagsHtml}
+      <div class="actions">
+        <button data-act="view">Xem</button>
+        <button data-act="attach">Gắn lên nhân vật</button>
+        <button data-act="bvh">Tải BVH gốc</button>
+      </div>`;
+    card.querySelectorAll('button').forEach((b) => {
+      b.addEventListener('click', () => {
+        const act = b.dataset.act;
+        if (act === 'view') previewClip(c);
+        else if (act === 'attach') { previewClip(c).then(() => attachClip()); }
+        else if (act === 'bvh') downloadOriginalBvh(c);
+      });
+    });
+    grid.appendChild(card);
+  }
+  if (!list.length) grid.innerHTML = '<p class="hint">Không có clip nào khớp bộ lọc. Thử nới bộ lọc hoặc xóa từ tìm kiếm.</p>';
+}
+
+// ---------- viewport THREE (skeleton lines + nhân vật) ----------
+const viewport = $('viewport');
+const renderer = new THREE.WebGLRenderer({ antialias: true });
+renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+viewport.appendChild(renderer.domElement);
+const scene = new THREE.Scene();
+scene.background = new THREE.Color(0x101418);
+const camera = new THREE.PerspectiveCamera(45, 1, 0.05, 100);
+camera.position.set(0.6, 1.5, 2.6);
+camera.lookAt(0, 1.0, 0);
+scene.add(new THREE.AmbientLight(0xffffff, 0.9));
+const dl = new THREE.DirectionalLight(0xffffff, 1.2); dl.position.set(2, 4, 3); scene.add(dl);
+const grid = new THREE.GridHelper(4, 20, 0x335577, 0x223344); grid.position.y = 0; scene.add(grid);
+let lineSeg = null, jointPts = null;
+function ensureSkeletonObjects(jointNames) {
+  clearSkeletonObjects();
+  const segPairs = [];
+  const names = jointNames;
+  const byName = new Map(names.map((n, i) => [n, i]));
+  // Đoạn thẳng cha-con lấy từ hierarchy thật của clip đang xem (fallback: CMU parents).
+  const pairs = state._segPairs || [];
+  const posArr = new Float32Array(pairs.length * 2 * 3);
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.BufferAttribute(posArr, 3));
+  lineSeg = new THREE.LineSegments(geo, new THREE.LineBasicMaterial({ color: 0x4da3ff }));
+  lineSeg.frustumCulled = false;
+  scene.add(lineSeg);
+  const pGeo = new THREE.BufferGeometry();
+  pGeo.setAttribute('position', new THREE.BufferAttribute(new Float32Array(names.length * 3), 3));
+  jointPts = new THREE.Points(pGeo, new THREE.PointsMaterial({ color: 0xffb020, size: 0.045 }));
+  jointPts.frustumCulled = false;
+  scene.add(jointPts);
+}
+function clearSkeletonObjects() {
+  if (lineSeg) { scene.remove(lineSeg); lineSeg.geometry.dispose(); lineSeg.material.dispose(); lineSeg = null; }
+  if (jointPts) { scene.remove(jointPts); jointPts.geometry.dispose(); jointPts.material.dispose(); jointPts = null; }
+}
+function resizeViewport() {
+  const w = viewport.clientWidth || 300, h = viewport.clientHeight || 300;
+  renderer.setSize(w, h, false);
+  camera.aspect = w / h; camera.updateProjectionMatrix();
+}
+window.addEventListener('resize', resizeViewport);
+resizeViewport();
+
+function drawFrame(frame) {
+  if (!state.sampler) return;
+  const { positions } = state.sampler.sample(frame);
+  if (lineSeg) {
+    const arr = lineSeg.geometry.attributes.position.array;
+    const pairs = state._segPairs || [];
+    pairs.forEach(([a, b], i) => {
+      const pa = positions[a] || [0, 0, 0], pb = positions[b] || [0, 0, 0];
+      arr.set(pa, i * 6); arr.set(pb, i * 6 + 3);
+    });
+    lineSeg.geometry.attributes.position.needsUpdate = true;
+  }
+  if (jointPts) {
+    const arr = jointPts.geometry.attributes.position.array;
+    state.sampler.joints.forEach((j, i) => {
+      const p = positions[j.name] || [0, 0, 0];
+      arr[i * 3] = p[0]; arr[i * 3 + 1] = p[1]; arr[i * 3 + 2] = p[2];
+    });
+    jointPts.geometry.attributes.position.needsUpdate = true;
+  }
+  const angles = frameJointAngles(positions);
+  const fmt = (v) => (v == null ? '—' : `${v.toFixed(1)}°`);
+  $('pv-angles').innerHTML = `Khuỷu trái <b>${fmt(angles.elbowL)}</b> · Khuỷu phải <b>${fmt(angles.elbowR)}</b> · Gối trái <b>${fmt(angles.kneeL)}</b> · Gối phải <b>${fmt(angles.kneeR)}</b>`;
+  const total = state.sampler.frames;
+  $('pv-frame').textContent = `frame ${frame + 1}/${total}`;
+  const ft = state.hierarchy ? state.hierarchy.frameTime : 0;
+  $('pv-time').textContent = `${(frame * ft).toFixed(2)} s`;
+  const scrub = $('pv-scrub');
+  if (document.activeElement !== scrub) scrub.value = String(frame);
+}
+let lastT = 0;
+function tick(t) {
+  requestAnimationFrame(tick);
+  const dt = Math.min(0.1, (t - lastT) / 1000 || 0); lastT = t;
+  if (state.playing && state.sampler) {
+    const ft = state.hierarchy.frameTime;
+    state._acc = (state._acc || 0) + dt;
+    let f = state.frame;
+    while (state._acc >= ft) { state._acc -= ft; f = (f + 1) % state.sampler.frames; }
+    state.frame = f;
+    drawFrame(f);
+  }
+  if (state.charMixer) state.charMixer.update(dt);
+  renderer.render(scene, camera);
+}
+requestAnimationFrame(tick);
+
+// ---------- tải BVH text của 1 clip ----------
+async function loadClipBvh(clip) {
+  if (clip.bvhText) return clip.bvhText;
+  if (clip.inRepo && clip.bvhPath) {
+    const r = await fetch(clip.bvhPath);
+    if (!r.ok) throw new Error(`Không tải được ${clip.bvhPath} (HTTP ${r.status})`);
+    const t = await r.text();
+    clip.bvhText = t;
+    return t;
+  }
+  // Clip ngoài repo: hỏi user nạp file .bvh tương ứng.
+  state.pendingPreviewId = clip.id;
+  $('pv-status').textContent = `Clip “${clip.name}” nằm ngoài repo — hãy chọn file ${clip.bvhFile} trên máy của bạn (thư mục ${clip.localDir}).`;
+  $('bvh-file').click();
+  throw new Error('need-bvh-file');
+}
+$('bvh-file').addEventListener('change', async (e) => {
+  const f = e.target.files?.[0];
+  e.target.value = '';
+  if (!f) return;
+  const text = await f.text();
+  const clip = state.clips.find((c) => c.id === state.pendingPreviewId);
+  if (!clip) { $('pv-status').textContent = 'Đã nạp BVH nhưng không còn clip đang chờ.'; return; }
+  if (!/\.bvh$/i.test(f.name)) { $('pv-status').textContent = `File ${f.name} không phải .bvh — hãy chọn đúng file ${clip.bvhFile}.`; return; }
+  clip.bvhText = text;
+  $('pv-status').textContent = `Đã nạp ${f.name} (${formatBytes(f.size)}) cho clip “${clip.name}”.`;
+  await previewClip(clip);
+});
+
+// ---------- xem trước ----------
+async function previewClip(clip) {
+  state.current = clip;
+  state.playing = false; $('pv-play').textContent = '▶ Phát'; $('pv-play').disabled = true;
+  $('pv-name').textContent = clip.name;
+  $('pv-status').textContent = `Đang tải ${clip.bvhFile}…`;
+  renderGrid();
+  try {
+    const text = await loadClipBvh(clip);
+    const hierarchy = parseBvhHierarchy(text);
+    const { parsed } = await import('../js/mocap-bvh.js').then((m) => m.parseBVH(text, clip.bvhFile));
+    const sampler = buildPoseSampler(hierarchy, parsed);
+    // Cặp cha-con cho LineSegments (bỏ End Site).
+    const joints = hierarchy.joints.filter((j) => !j.isEndSite);
+    const names = new Set(joints.map((j) => j.name));
+    state._segPairs = hierarchy.joints
+      .filter((j) => j.parent && names.has(j.parent) && !j.isEndSite)
+      .map((j) => [j.parent, j.name]);
+    state.sampler = sampler; state.hierarchy = hierarchy; state.parsed = parsed; state.bvhText = text;
+    state.frame = 0; state._acc = 0;
+    ensureSkeletonObjects(joints.map((j) => j.name));
+    // Ẩn nhân vật khi xem skeleton thuần (nhân vật vẫn còn trong scene nếu đã tải — giữ nguyên, chỉ vẽ skeleton đè lên).
+    $('pv-scrub').max = String(sampler.frames - 1);
+    $('pv-scrub').disabled = false; $('pv-play').disabled = false;
+    $('btn-bvh-orig').disabled = false;
+    $('btn-attach').disabled = !state.charScene;
+    drawFrame(0);
+    $('pv-status').textContent = `Đang xem “${clip.name}” — ${sampler.frames} frame, ${hierarchy.frameTime}s/frame, ${joints.length} khớp${sampler.scale !== 1 ? ` (BVH gốc không dùng mét — đã tự scale ×${sampler.scale.toFixed(3)} về người cao 1,7 m)` : ''}. Kéo thanh tua hoặc bấm Phát.`;
+    document.getElementById('mcl-preview').scrollIntoView({ behavior: 'smooth', block: 'start' });
+  } catch (err) {
+    if (err?.message === 'need-bvh-file') return;
+    $('pv-status').textContent = `Không xem được “${clip.name}”: ${err?.message || err}`;
+    $('pv-play').disabled = true; $('pv-scrub').disabled = true;
+  }
+}
+$('pv-play').addEventListener('click', () => {
+  if (!state.sampler) return;
+  state.playing = !state.playing;
+  $('pv-play').textContent = state.playing ? '⏸ Tạm dừng' : '▶ Phát';
+});
+$('pv-scrub').addEventListener('input', (e) => {
+  if (!state.sampler) return;
+  state.frame = parseInt(e.target.value, 10) || 0;
+  state._acc = 0;
+  drawFrame(state.frame);
+});
+
+// ---------- nhân vật GLB ----------
+$('btn-char').addEventListener('click', () => $('char-file').click());
+$('char-file').addEventListener('change', async (e) => {
+  const f = e.target.files?.[0];
+  e.target.value = '';
+  if (!f) return;
+  try {
+    $('char-name').textContent = `Đang tải ${f.name}…`;
+    const buf = await f.arrayBuffer();
+    const gltf = await new GLTFLoader().parseAsync(buf, '');
+    if (state.charScene) scene.remove(state.charScene);
+    state.charScene = gltf.scene;
+    scene.add(state.charScene);
+    state.charBones = [];
+    state.charScene.traverse((o) => { if (o.isBone) state.charBones.push(o); });
+    state.charName = f.name;
+    $('char-status').textContent = `Nhân vật: ${f.name} (${state.charBones.length} xương)`;
+    $('char-status').className = 'status ok';
+    $('char-name').textContent = `${f.name} — ${state.charBones.length} xương. Bấm “Gắn clip đang xem lên nhân vật”.`;
+    $('btn-attach').disabled = !state.current;
+    // Căn camera theo XƯƠNG (không dùng Box3.setFromObject): với nhân vật
+    // skinned, Box3 đo được chỉ 0,50×0,33×0,50 m (geometry bind-pose, không
+    // tính skinning) nên camera đặt cách 0,53 m — chỉ thấy bàn chân. Đo theo
+    // vị trí world của các xương thì cao ~1,7 m, khung hình vừa nhân vật.
+    const min = new THREE.Vector3(Infinity, Infinity, Infinity);
+    const max = new THREE.Vector3(-Infinity, -Infinity, -Infinity);
+    const v = new THREE.Vector3();
+    for (const b of state.charBones) {
+      b.updateWorldMatrix(true, false);
+      b.getWorldPosition(v);
+      min.min(v); max.max(v);
+    }
+    const height = Math.max(0.5, max.y - min.y);
+    const cx = (min.x + max.x) / 2, cy = (min.y + max.y) / 2, cz = (min.z + max.z) / 2;
+    camera.position.set(cx + 0.6, cy + height * 0.2, cz + height * 1.6);
+    camera.lookAt(cx, cy, cz);
+    resizeViewport();
+  } catch (err) {
+    $('char-name').textContent = `Không tải được nhân vật: ${err?.message || err}`;
+  }
+});
+
+// ---------- gắn clip lên nhân vật (retarget qua importMocap) ----------
+const { bar, controller, signal } = wireAutoGenBar($('progress-box'), { showCancel: true });
+async function attachClip() {
+  if (!state.current) { $('attach-status').textContent = 'Hãy bấm “Xem” 1 clip trước.'; return; }
+  if (!state.charScene) { $('attach-status').textContent = 'Hãy tải nhân vật (.glb) trước — bấm “Tải nhân vật”.'; return; }
+  const clip = state.current;
+  $('attach-status').textContent = `Đang gắn “${clip.name}” lên ${state.charName}…`;
+  $('btn-attach').disabled = true;
+  const steps = [
+    { label: 'Nạp BVH clip', run: async () => { state.bvhText = await loadClipBvh(clip); } },
+    { label: 'Parse BVH', run: async () => {
+      state.hierarchy = parseBvhHierarchy(state.bvhText);
+      const { parsed } = await import('../js/mocap-bvh.js').then((m) => m.parseBVH(state.bvhText, clip.bvhFile));
+      state.parsed = parsed;
+    } },
+    { label: 'Retarget lên nhân vật', run: async () => {
+      const boneNames = state.charBones.map((b) => b.name);
+      const tm = autoTargetMapping(boneNames);
+      state.targetMapping = tm.map;
+      const { clip: rc } = retargetBvhText(state.bvhText, clip.bvhFile, tm.map, []);
+      if (!rc || !rc.mappable) throw new Error(`Retarget không map được xương nào (độ phủ ${tm.summary}). Nhân vật cần có xương Hips/Spine/Arm/Leg/Head.`);
+      state.attachedClip = rc;
+      state._attachMap = tm;
+    } },
+    { label: 'Dựng clip cho nhân vật', run: async () => {
+      state.threeClip = buildThreeClip(state.attachedClip, state.charScene);
+      if (state.charMixer) state.charMixer.stopAllAction();
+      state.charMixer = new THREE.AnimationMixer(state.charScene);
+      const action = state.charMixer.clipAction(state.threeClip);
+      action.play();
+    } },
+  ];
+  const out = await runSteps(steps, { bar, signal: controller.signal });
+  $('btn-attach').disabled = false;
+  if (out.cancelled) { $('attach-status').textContent = `Đã hủy gắn clip sau ${out.completedSteps}/${steps.length} bước.`; return; }
+  if (out.error) { $('attach-status').textContent = `Gắn clip thất bại: ${out.error?.message || out.error}`; return; }
+  const tm = state._attachMap, rc = state.attachedClip;
+  $('attach-status').textContent = `Đã gắn “${clip.name}” lên ${state.charName}: ${tm.summary}, clip ${rc.name} (${rc.frames} frame, ${rc.duration}s, ${rc.tracks.length} track) — đang phát trên nhân vật.`;
+  $('btn-bvh-attached').disabled = false;
+  $('btn-glb').disabled = false;
+}
+$('btn-attach').addEventListener('click', attachClip);
+
+// Dựng THREE.AnimationClip từ clip dạng repo: mỗi key (hips/spine/armL/…) ->
+// xương đích trong targetBones; Euler deg theo trục -> quaternion (XYZ),
+// cộng với quaternion nghỉ của xương để giữ tư thế gốc của nhân vật.
+function buildThreeClip(repoClip, charScene) {
+  const boneByName = new Map();
+  charScene.traverse((o) => { if (o.isBone) boneByName.set(o.name, o); });
+  const byKey = new Map();
+  for (const t of repoClip.tracks || []) {
+    if (!byKey.has(t.bone)) byKey.set(t.bone, []);
+    byKey.get(t.bone).push(t);
+  }
+  const tracks = [];
+  const sample = (list, axis, t) => {
+    const tr = list.find((x) => x.axis === axis && x.unit !== 'm');
+    if (!tr) return 0;
+    const { times, values } = tr;
+    if (t <= times[0]) return values[0];
+    if (t >= times[times.length - 1]) return values[values.length - 1];
+    let i = 0;
+    while (i < times.length - 2 && times[i + 1] < t) i++;
+    const s = times[i + 1] - times[i] || 1;
+    return values[i] + (values[i + 1] - values[i]) * ((t - times[i]) / s);
+  };
+  for (const [key, list] of byKey) {
+    const targetName = repoClip.targetBones?.[key];
+    const bone = targetName && boneByName.get(targetName);
+    if (!bone) continue;
+    const times = list[0].times;
+    const restQ = bone.quaternion.clone();
+    const restP = bone.position.clone();
+    const hasPos = list.some((x) => x.unit === 'm');
+    const qVals = [], pVals = [];
+    const e = new THREE.Euler(), dq = new THREE.Quaternion(), q = new THREE.Quaternion();
+    // Vị trí chỉ lấy từ track đơn vị 'm' (nảy hông) — KHÔNG dùng sample(list,'y')
+    // vì track xoay Y (độ) đứng trước trong list và sẽ đẩy nhân vật lên ~70 m.
+    const posTrack = list.find((x) => x.unit === 'm');
+    for (const t of times) {
+      const ex = THREE.MathUtils.degToRad(sample(list, 'x', t));
+      const ey = THREE.MathUtils.degToRad(sample(list, 'y', t));
+      const ez = THREE.MathUtils.degToRad(sample(list, 'z', t));
+      e.set(ex, ey, ez, 'XYZ'); dq.setFromEuler(e);
+      q.copy(restQ).multiply(dq);
+      qVals.push(q.x, q.y, q.z, q.w);
+      if (hasPos) pVals.push(restP.x, restP.y + (posTrack ? sampleAxisTrack(posTrack, t) : 0), restP.z);
+    }
+    tracks.push(new THREE.QuaternionKeyframeTrack(`${bone.name}.quaternion`, times, qVals));
+    if (hasPos) tracks.push(new THREE.VectorKeyframeTrack(`${bone.name}.position`, times, pVals));
+  }
+  return new THREE.AnimationClip(repoClip.name || 'mocap', repoClip.duration || -1, tracks);
+}
+
+// ---------- tải file ----------
+function downloadBlob(blob, filename) {
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob);
+  a.download = filename;
+  document.body.appendChild(a); a.click();
+  setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 1000);
+}
+async function downloadOriginalBvh(clip) {
+  try {
+    const text = await loadClipBvh(clip);
+    const blob = new Blob([text], { type: 'text/plain' });
+    downloadBlob(blob, clip.bvhFile);
+    $('export-status').textContent = `Đã tải BVH gốc ${clip.bvhFile} (${formatBytes(blob.size)}) — đủ 31 khớp, đúng từng byte file nguồn.`;
+  } catch (err) {
+    if (err?.message !== 'need-bvh-file') $('export-status').textContent = `Không tải được BVH gốc: ${err?.message || err}`;
+  }
+}
+$('btn-bvh-orig').addEventListener('click', () => { if (state.current) downloadOriginalBvh(state.current); });
+$('btn-bvh-attached').addEventListener('click', () => {
+  try {
+    if (!state.attachedClip || !state.hierarchy || !state.parsed || !state.targetMapping) throw new Error('Chưa gắn clip nào.');
+    const joints = sourceJointsForBvh(state.hierarchy, state.parsed);
+    const text = clipToBVHText(state.attachedClip, state.targetMapping, joints);
+    const blob = new Blob([text], { type: 'text/plain' });
+    downloadBlob(blob, `${state.current?.id || 'clip'}-attached.bvh`);
+    $('export-status').textContent = `Đã tải BVH đã gắn (${formatBytes(blob.size)}) — chỉ 7 khớp chính (hips/spine/armL/armR/legL/legR/head), giới hạn của js/bvh-export.js. Muốn đủ 31 khớp: tải “BVH gốc”.`;
+  } catch (err) { $('export-status').textContent = `Không xuất được BVH đã gắn: ${err?.message || err}`; }
+});
+$('btn-glb').addEventListener('click', () => {
+  if (!state.charScene || !state.threeClip) { $('export-status').textContent = 'Chưa gắn clip nào lên nhân vật.'; return; }
+  const btn = $('btn-glb');
+  btn.disabled = true;
+  // GLTFExporter chạy đồng bộ trên main thread và có thể mất hàng chục giây
+  // với nhân vật 50.000 tris (đo trên VM headless: box 1.936 B mất ~18 s,
+  // nhân vật còn lâu hơn) — báo trước rồi mới parse để dòng trạng thái kịp vẽ.
+  $('export-status').textContent = 'Đang xuất GLB… (nhân vật 50.000 tris, trình duyệt có thể đơ một lúc — đừng bấm thêm, file sẽ tự tải khi xong.)';
+  setTimeout(() => {
+    new GLTFExporter().parse(state.charScene, (buf) => {
+      const blob = new Blob([buf], { type: 'model/gltf-binary' });
+      downloadBlob(blob, `${state.current?.id || 'clip'}-on-${(state.charName || 'character').replace(/\.[^.]+$/, '')}.glb`);
+      $('export-status').textContent = `Đã tải GLB nhân vật + clip đã gắn (${formatBytes(blob.size)}). Mở trong Blender rồi xuất lại FBX nếu cần.`;
+      btn.disabled = false;
+    }, (err) => { $('export-status').textContent = `Không xuất được GLB: ${err?.message || err}`; btn.disabled = false; }, { binary: true, animations: [state.threeClip] });
+  }, 50);
+});
+$('btn-fbx-info').addEventListener('click', () => {
+  $('export-status').textContent = 'Trình duyệt KHÔNG xuất FBX trực tiếp (repo không có js/exporter/ hay FBX writer). Cách đổi: tải “BVH gốc” rồi chạy script Python fbx_writer.py (hàm write_fbx — xem ~/workspace/monster-mocap/solve_clip.py, ~/workspace/monk-form-mocap/fbx_writer.py), hoặc import BVH vào Blender → File → Export → FBX.';
+});
+
+// ---------- thêm BVH của user ----------
+$('btn-upload-bvh').addEventListener('click', () => $('user-bvh-file').click());
+$('user-bvh-file').addEventListener('change', async (e) => {
+  const f = e.target.files?.[0];
+  e.target.value = '';
+  if (!f) return;
+  const text = await f.text();
+  const res = addUserClip(state.clips, f.name, text);
+  if (!res.ok) { $('clip-count').textContent = `Không thêm được ${f.name}: ${res.error}`; return; }
+  state.clips = res.clips;
+  renderGrid();
+  $('clip-count').textContent = `Đã thêm “${res.entry.name}” — ${res.entry.frames} frame, ${res.entry.seconds}s (chỉ trong phiên này). Hiển thị ${state.clips.length} clip.`;
+});
+
+// ---------- bộ lọc ----------
+$('f-source').addEventListener('change', (e) => { state.filters.source = e.target.value; renderGrid(); });
+$('f-flags').addEventListener('change', (e) => { state.filters.flags = e.target.value; renderGrid(); });
+$('f-sort').addEventListener('change', (e) => { state.sort = e.target.value; renderGrid(); });
+$('f-search').addEventListener('input', (e) => { state.filters.query = e.target.value; renderGrid(); });
+$('btn-what').addEventListener('click', () => {
+  const box = $('what-box');
+  box.style.display = box.style.display === 'block' ? 'none' : 'block';
+});
+
+// ---------- khởi động ----------
+renderGrid();
+</script>
+</body>
+</html>

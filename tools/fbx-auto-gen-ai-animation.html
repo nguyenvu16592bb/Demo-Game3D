@@ -1,0 +1,157 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>FBX Auto Gen AI Animation — Demo-Game3D</title>
+<link rel="stylesheet" href="../css/main.css">
+<script type="importmap">
+{ "imports": {
+  "three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js",
+  "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/"
+} }
+</script>
+<style>
+@media (max-width: 900px) { .viewer-layout { grid-template-columns: 1fr; } }
+.stat-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; font-size: 14px; }
+.stat-grid div { background: var(--panel2); border-radius: 8px; padding: 8px 10px; }
+.stat-grid b { display: block; font-size: 18px; }
+.stat-grid span { color: var(--muted); font-size: 12px; }
+.honesty { background: var(--panel2); border: 1px solid var(--border); border-radius: 8px; padding: 8px 10px; font-size: 13px; }
+.honesty b { color: var(--ok); }
+#dropzone { border: 2px dashed var(--border); border-radius: 10px; padding: 14px; text-align: center; color: var(--muted); font-size: 13px; }
+#dropzone.drag, #viewport.drag { border-color: var(--accent); background: rgba(79,140,255,.08); }
+.clip-list { list-style: none; padding: 0; margin: 6px 0; font-size: 13px; }
+.clip-list li { padding: 4px 6px; border-radius: 6px; }
+.clip-list li:nth-child(odd) { background: var(--panel2); }
+.clip-table { width: 100%; border-collapse: collapse; font-size: 13px; }
+.clip-table th, .clip-table td { border: 1px solid var(--border); padding: 6px 8px; text-align: left; vertical-align: top; }
+.clip-table th { background: var(--panel2); }
+.clip-table td.ok, .ok { color: var(--ok); }
+.clip-table td.bad, .bad { color: var(--warn); }
+#results { overflow-x: auto; }
+pre.report, #report { white-space: pre-wrap; word-break: break-word; font-size: 13px; background: var(--panel2); border-radius: 8px; padding: 10px; margin: 6px 0; }
+.actions { display: flex; flex-wrap: wrap; gap: 8px; margin: 8px 0; }
+.actions a { display: inline-block; padding: 6px 10px; border: 1px solid var(--border); border-radius: 8px; text-decoration: none; background: var(--panel2); }
+#blend-convert ol { font-size: 13px; padding-left: 18px; }
+button.primary { background: var(--accent); color: #fff; border-color: var(--accent); }
+</style>
+</head>
+<body>
+<header class="top">
+  <div class="logo">Demo<span>-Game3D</span></div>
+  <h1>FBX Auto Gen AI Animation</h1>
+  <button id="btn-what">Công cụ này làm gì</button>
+  <span id="char-status" class="status bad">Chưa tải mô hình</span>
+  <button id="btn-import" class="primary">Import FBX / Blend / GLB</button>
+  <button id="btn-generate" class="primary" disabled>Sinh clip đã chọn</button>
+  <input type="file" id="file-input" accept=".fbx,.blend,.glb" hidden>
+  <div id="what-box">
+    <p>Tự sinh clip animation cho 1 file FBX nhân vật: <b>12 clip Basic States procedural</b> (đứng yên, đi, chạy, nhảy, vẫy tay, cúi chào, đánh, chém, đâm, đấm, đánh chéo, combo) thích ứng theo dạng cơ thể đã phát hiện + <b>12 clip mocap CMU thật</b> trong repo retarget lên rig FBX. Mỗi clip đều chạy kiểm biến dạng + lập kế hoạch tự sửa, xem trước được từng clip, xuất GLB kèm clip đã chọn.</p>
+    <p class="muted"><b>Luật đo được, chạy trong trình duyệt — không phải AI cloud.</b> Không gọi API ngoài, không tải file lên máy chủ. Trình duyệt không xuất FBX trực tiếp — xuất GLB rồi đổi sang FBX bằng Blender (Import GLB → Export FBX) nếu cần.</p>
+  </div>
+</header>
+<div class="layout viewer-layout">
+  <div class="left-col">
+    <nav class="side">
+      <a href="fbx-viewer.html">FBX Viewer</a>
+      <a href="fbx-converter.html">FBX Converter</a>
+      <a href="fbx-inspector.html">FBX Inspector</a>
+      <a href="fbx-to-bvh.html">FBX to BVH</a>
+      <a href="fbx-animation-player.html">FBX Animation Player</a>
+      <a href="fbx-auto-gen-ai.html">FBX Auto Gen AI</a>
+      <a href="fbx-auto-gen-ai-animation.html" class="active">FBX Auto Gen AI Animation <span class="tag">MỚI</span></a>
+      <a href="../index.html">← Tất cả công cụ</a>
+    </nav>
+    <aside class="packs">
+      <h2>FBX AUTO GEN AI ANIMATION</h2>
+      <p class="honesty"><b>Luật đo được, chạy trong trình duyệt — không phải AI cloud.</b><br><span class="muted">Tự sinh theo luật đo được, chạy ngay trong trình duyệt — không phải AI trên cloud, không gọi API ngoài.</span></p>
+      <div id="dropzone">Kéo-thả file .fbx / .blend / .glb vào đây<br>hoặc bấm <b>Import FBX / Blend / GLB</b> ở trên</div>
+      <section><h3 style="font-size:12px;color:var(--muted)">FILE ĐÃ CHỌN</h3>
+        <ul id="file-list" class="muted" style="font-size:13px;padding-left:18px"><li>Chưa chọn file nào.</li></ul>
+      </section>
+      <section><h3 style="font-size:12px;color:var(--muted)">DẠNG CƠ THỂ ĐÃ PHÁT HIỆN</h3>
+        <p id="form-info" class="muted">Nạp file FBX / GLB để phát hiện dạng (người chibi / chuẩn / cao, quái 2 chân, thú 4 chân, dạng khác).</p>
+      </section>
+      <section><h3 style="font-size:12px;color:var(--muted)">CLIP PROCEDURAL — 12 BASIC STATES</h3>
+        <p id="proc-note" class="muted">Nạp file FBX / GLB trước để thấy clip theo dạng cơ thể.</p>
+        <div class="actions">
+          <button id="btn-sel-all-proc">Chọn tất cả</button>
+          <button id="btn-sel-none-proc">Bỏ chọn</button>
+        </div>
+        <ul id="proc-list" class="clip-list"><li class="muted">Chưa có clip.</li></ul>
+      </section>
+      <section><h3 style="font-size:12px;color:var(--muted)">CLIP MOCAP CMU THẬT — 12 CLIP</h3>
+        <p id="cmu-note" class="muted">12 file .bvh trong data/mocap/cmu-12/ của repo, retarget lên rig FBX bằng luồng mapping hiện có.</p>
+        <div class="actions">
+          <button id="btn-sel-all-cmu">Chọn tất cả</button>
+          <button id="btn-sel-none-cmu">Bỏ chọn</button>
+        </div>
+        <ul id="cmu-list" class="clip-list"><li class="muted">Đang tải danh mục CMU…</li></ul>
+      </section>
+      <div class="actions">
+        <button id="btn-rig" disabled>Rig trước (Auto Rig — chỉ khi mesh-only)</button>
+        <button id="btn-reset-view">Đặt lại camera</button>
+      </div>
+    </aside>
+  </div>
+  <main class="workspace">
+    <div id="viewport">
+      <div class="toolbar">
+        <button id="btn-fit">Vừa khít mô hình</button>
+        <span style="flex:1"></span>
+        <button id="btn-stop" disabled>■ Dừng phát</button>
+        <button id="btn-export-glb" disabled>Xuất GLB kèm clip đã chọn</button>
+      </div>
+      <div id="empty-state">
+        <h2>Nhập một file .fbx / .glb để tự sinh animation</h2>
+        <button id="btn-import2" class="primary">Import FBX / Blend / GLB</button>
+        <p class="muted">.fbx / .glb (đã rig hoặc mesh-only) · .blend (chỉ phân tích, cần chuyển đổi trong Blender trước) · Được xử lý trong trình duyệt của bạn. Không có gì được tải lên.</p>
+      </div>
+    </div>
+    <div id="progress-wrap"></div>
+    <div>
+      <h3 style="margin:4px 0">Báo cáo phân tích .blend</h3>
+      <p id="blend-report" class="report muted">Chưa phân tích file .blend nào — kéo file .blend vào để xem phiên bản Blender, số block, tên object/mesh/armature/action. Trình duyệt không đọc hết file .blend — cần chuyển đổi trong Blender trước.</p>
+    </div>
+    <div id="blend-convert" hidden>
+      <h3 style="margin:4px 0">Chuyển đổi .blend trong Blender</h3>
+      <p class="muted">Trình duyệt chỉ đọc được header, danh sách block và tên trong file .blend — <b>không đọc được đỉnh mesh, skin weight, curve animation</b>, modifiers, materials/textures hay shape keys. Muốn có hình học, rig và animation thật, xuất GLB hoặc FBX từ Blender rồi kéo file đã xuất lại vào trang.</p>
+      <div class="actions">
+        <a href="../scripts/export_blend_to_glb.py" download="export_blend_to_glb.py">Tải script xuất GLB</a>
+        <a href="../scripts/export_blend_to_fbx.py" download="export_blend_to_fbx.py">Tải script xuất FBX</a>
+      </div>
+      <pre class="report" id="blend-cli">blender --background &lt;tên file&gt; --python export_blend_to_glb.py -- out.glb</pre>
+      <pre class="report" id="blend-cli-fbx">blender --background &lt;tên file&gt; --python export_blend_to_fbx.py -- out.fbx</pre>
+      <ol class="muted">
+        <li><b>Cách 1 — Dòng lệnh:</b> chạy 1 trong 2 lệnh trên trong thư mục chứa file .blend và script (đã tải về). File xuất ra là out.glb / out.fbx.</li>
+        <li><b>Cách 2 — Blender UI:</b> mở file .blend trong Blender → workspace Scripting → Open script đã tải → bấm Run Script. File xuất ra cùng thư mục với file .blend.</li>
+      </ol>
+      <p class="muted">Khuyên dùng GLB: xuất GLB rồi kéo lại vào trang (luồng sinh clip chạy như bình thường). Hoặc xuất FBX rồi kéo lại. Nếu đã phân tích .blend trước, trang sẽ ghi "Tiếp tục từ file .blend …" trong kết quả.</p>
+    </div>
+    <div>
+      <h3 style="margin:4px 0">Kết quả sinh clip — kiểm biến dạng từng clip</h3>
+      <p id="report" class="report muted">Chưa sinh clip nào.</p>
+      <div id="results">
+        <p class="muted">Bảng PASS/FAIL từng clip (khớp tay/chân vung đúng hướng, không xoắn, vòng lặp khép kín) sẽ xuất hiện ở đây sau khi sinh.</p>
+      </div>
+    </div>
+    <p class="muted">Kéo để xoay · Cuộn để thu phóng · Kéo chuột phải để di chuyển · Đổi clip giữa chừng không cộng dồn tư thế (Viewer tự resetPose trước mỗi lần phát).</p>
+  </main>
+  <aside class="state">
+    <h2>THỐNG KÊ</h2>
+    <div id="stats">
+      <p class="muted">Số xương, chiều cao, mapping và số clip sinh được sẽ xuất hiện ở đây khi mô hình được tải.</p>
+    </div>
+    <h2 style="margin-top:16px">GHI CHÚ TRUNG THỰC</h2>
+    <div class="muted" style="font-size:13px">
+      <p>Clip procedural được sinh bằng công thức sine trong trình duyệt (js/packs.js) — không phải motion capture thật.</p>
+      <p>Clip CMU là mocap thật (120 fps, 31 khớp) retarget qua mapping 7 vai trò chính (hips / spine / tay / chân / đầu); khuỷu tay, đầu gối, bàn tay/bàn chân không có track riêng nên chuyển động của chúng không được phát — giống giới hạn của trang Hoạt ảnh.</p>
+      <p>Kiểm biến dạng đo trên chính track của clip: vòng lặp khép kín, lệch cuối clip so với tư thế nghỉ (ngưỡng 15° của Rigbiendang), góc khớp ≤ 150°, đòn đánh ra trước, không xoắn thân quá 60°, clip đúng dạng cơ thể.</p>
+    </div>
+  </aside>
+</div>
+<div id="toast"></div>
+<script type="module" src="../js/fbx-auto-gen-ai-animation-app.js"></script>
+</body>
+</html>

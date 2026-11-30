@@ -1,0 +1,121 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>FBX Converter — Demo-Game3D</title>
+<link rel="stylesheet" href="../css/main.css">
+<script type="importmap">
+{ "imports": {
+  "three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js",
+  "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/"
+} }
+</script>
+<style>
+#dropzone { border: 2px dashed var(--border); border-radius: 10px; padding: 22px 14px; text-align: center; cursor: pointer; background: var(--panel2); }
+#dropzone.drag { border-color: var(--accent); background: #12233a; }
+#queue-list li { cursor: pointer; padding: 6px 8px; border-radius: 8px; }
+#queue-list li.selected { background: #12233a; outline: 1px solid var(--accent); }
+#log-list { max-height: 260px; overflow: auto; font-size: 13px; padding-left: 18px; }
+#log-list li { margin-bottom: 4px; }
+table th, table td { padding: 6px 8px; border-bottom: 1px solid var(--border); }
+.target-opt { display: block; padding: 4px 0; }
+.target-opt small { color: var(--muted); display: block; }
+</style>
+</head>
+<body>
+<header class="top">
+  <div class="logo">Demo<span>-Game3D</span></div>
+  <h1>FBX Converter</h1>
+  <button id="btn-what">Công cụ này làm gì</button>
+  <span id="char-status" class="status bad">Chưa tải file FBX</span>
+  <button id="btn-import" class="primary">Chọn file FBX</button>
+  <input type="file" id="file-input" accept=".fbx" multiple hidden>
+  <div id="what-box">
+    <p>Chuyển đổi file <b>.fbx</b> sang GLB / OBJ / STL / JSON ngay trong trình duyệt — nhiều file một lần (batch). Khác 3D Converter (nhận nhiều định dạng, một file một lần): trang này chỉ nhận FBX nhưng chuyên sâu cho FBX — chọn clip animation để xuất, giữ/bỏ skin, xuất texture nhúng ra ảnh riêng, dump scene ra JSON, log từng bước + kích thước trước/sau, và kiểm lại file GLB vừa xuất.</p>
+    <p class="muted">Được xử lý trong trình duyệt của bạn. Không có gì được tải lên.</p>
+    <p class="warn"><b>Không hỗ trợ xuất FBX trong trình duyệt</b> — three.js không có FBX writer và không có encoder FBX nào chạy bằng JavaScript thuần. Muốn FBX: xuất GLB rồi mở bằng Blender và xuất FBX.</p>
+    <p class="warn"><b>File đã rig (skinned):</b> đích OBJ/STL chỉ giữ hình học — trọng số skin và liên kết bộ xương sẽ mất. Muốn giữ rig + animation, xuất GLB và bật “Giữ skin”. Trang xử lý kèm cảnh báo, không chặn file đã rig.</p>
+  </div>
+</header>
+<div class="layout viewer-layout">
+  <div class="left-col">
+    <nav class="side">
+      <a href="3d-viewer.html">Trình xem 3D <span class="tag">Viewer</span></a>
+      <a href="analyzer.html">Phân tích</a>
+      <a href="mesh-cleaner.html">Làm sạch</a>
+      <a href="retopology.html">Retopology</a>
+      <a href="lod.html">LOD</a>
+      <a href="texture.html">Texture</a>
+      <a href="animation.html">Hoạt ảnh</a>
+      <a href="landscape.html">Cảnh quan</a>
+      <a href="converter.html">3D Converter</a>
+      <a href="../index.html">← Tất cả công cụ</a>
+    </nav>
+    <aside class="packs">
+      <h2>FBX → GLB / OBJ / STL / JSON</h2>
+      <p>Chỉ nhận file <b>.fbx</b> (tối đa 100 MB/file). Kéo-thả nhiều file cùng lúc để convert hàng loạt.</p>
+      <p class="muted">File .glb / .gltf / .obj / .stl dùng 3D Converter. FBX → FBX không làm được trong trình duyệt (xem ghi chú dưới).</p>
+      <div id="dropzone">
+        <b>Kéo-thả file .fbx vào đây</b><br>
+        <span class="muted">hoặc bấm để chọn nhiều file</span>
+      </div>
+      <section><h3 style="font-size:12px;color:var(--muted)">ĐỊNH DẠNG ĐÍCH</h3>
+        <label class="target-opt"><input type="radio" name="target" value="glb" checked> GLB (.glb) <small>Giữ mesh, material, animation (clip đã chọn) và skin (khi bật “Giữ skin”).</small></label>
+        <label class="target-opt"><input type="radio" name="target" value="obj"> OBJ (.obj) <small>Chỉ hình học (vị trí, normal, UV). Mất material, animation, skin.</small></label>
+        <label class="target-opt"><input type="radio" name="target" value="stl-ascii"> STL ASCII (.stl) <small>Chỉ hình học tam giác. Mất material, UV, animation, skin.</small></label>
+        <label class="target-opt"><input type="radio" name="target" value="stl-binary"> STL nhị phân (.stl) <small>Chỉ hình học tam giác, nhỏ hơn STL ASCII. Mất material, UV, animation, skin.</small></label>
+        <label class="target-opt"><input type="radio" name="target" value="json"> JSON dump (.json) <small>Dump scene: cây node, xương, clip, material, texture — để xem/kiểm tra, không phải file 3D.</small></label>
+        <label class="target-opt" style="opacity:.6"><input type="radio" name="target" value="fbx" disabled> FBX (.fbx) — KHÔNG hỗ trợ <small>three.js không có FBX writer. Muốn FBX: xuất GLB rồi mở bằng Blender và xuất FBX.</small></label>
+        <p class="warn"><b>Không hỗ trợ xuất FBX trong trình duyệt</b> — three.js không có FBX writer và không có encoder FBX nào chạy bằng JavaScript thuần.</p>
+      </section>
+      <section><h3 style="font-size:12px;color:var(--muted)">TÙY CHỌN XUẤT (chỉ áp dụng cho GLB)</h3>
+        <label><input type="checkbox" id="opt-keep-anim" checked> Giữ animation (xuất các clip đã tick bên dưới)</label><br>
+        <label><input type="checkbox" id="opt-keep-skin" checked> Giữ skin (rig + binding; tắt = file GLB tĩnh)</label>
+        <p class="muted">OBJ/STL luôn chỉ giữ hình học — hai tùy chọn trên không áp dụng. JSON dump không phụ thuộc tùy chọn.</p>
+      </section>
+      <div class="actions">
+        <button id="btn-convert-one" class="primary" disabled>Chuyển đổi file đã chọn</button>
+        <button id="btn-convert-all" disabled>Chuyển đổi tất cả</button>
+        <button id="btn-export-textures" disabled>Xuất texture nhúng (ảnh PNG)</button>
+        <button id="btn-clear">Xóa hàng đợi</button>
+      </div>
+      <p class="muted">File đã convert tải xuống ngay khi xong. Nút “Chuyển đổi tất cả” chạy lần lượt từng file, có thanh tiến độ + Hủy.</p>
+    </aside>
+  </div>
+  <main class="workspace">
+    <div id="progress-slot"></div>
+    <div>
+      <h3 style="margin:4px 0">Các bước quy trình</h3>
+      <div id="steps">
+        <span class="step active">1. Thêm file .fbx</span>
+        <span class="step">2. Chọn đích + clip rồi convert</span>
+        <span class="step">3. Tải xuống / tải lại</span>
+      </div>
+      <p class="muted" id="next-label">Tiếp theo: thêm file .fbx vào hàng đợi (kéo-thả hoặc chọn file).</p>
+    </div>
+    <section>
+      <h3>HÀNG ĐỢI (bấm vào một file để xem chi tiết)</h3>
+      <ul id="queue-list"><li>Chưa có file nào — kéo-thả file .fbx vào khung bên trái hoặc bấm “Chọn file FBX”.</li></ul>
+      <button id="btn-import2" class="primary">Chọn file FBX</button>
+    </section>
+    <section>
+      <h3>CHI TIẾT FILE ĐÃ CHỌN</h3>
+      <div id="detail-box"><p class="muted">Chọn một file trong hàng đợi để xem clip, texture và tùy chọn xuất.</p></div>
+    </section>
+    <section>
+      <h3>NHẬT KÝ TỪNG BƯỚC</h3>
+      <ol id="log-list"><li>Chưa có hoạt động nào.</li></ol>
+    </section>
+  </main>
+  <aside class="state">
+    <h2>KẾT QUẢ</h2>
+    <div id="results-box">
+      <p class="muted">Kết quả convert (trước/sau, thời gian) sẽ xuất hiện ở đây.</p>
+    </div>
+  </aside>
+</div>
+<div id="toast"></div>
+<script type="module" src="../js/fbx-converter-app.js"></script>
+</body>
+</html>

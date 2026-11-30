@@ -1,0 +1,148 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Live Camera Mocap — Demo-Game3D</title>
+<style>
+  :root { --bg:#0f1115; --panel:#171a21; --line:#2a2f3a; --text:#e8ecf1; --muted:#9aa3b2; --accent:#4da3ff; --ok:#3fb97f; --err:#e5534b; --warn:#d9a13b; }
+  * { box-sizing:border-box; }
+  body { margin:0; background:var(--bg); color:var(--text); font:15px/1.55 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif; }
+  a { color:var(--accent); }
+  .wrap { max-width:1180px; margin:0 auto; padding:16px; }
+  header h1 { font-size:22px; margin:4px 0; }
+  header p { color:var(--muted); margin:4px 0 0; }
+  .back { font-size:13px; }
+  .panel { background:var(--panel); border:1px solid var(--line); border-radius:10px; padding:14px; margin-top:14px; }
+  .panel h2 { font-size:16px; margin:0 0 8px; }
+  .note { color:var(--muted); font-size:13px; }
+  .note b { color:var(--text); }
+  .row { display:flex; flex-wrap:wrap; gap:10px; align-items:center; margin-top:10px; }
+  .row label { font-size:13px; color:var(--muted); }
+  select, input[type=text], input[type=file] { background:#0f1115; color:var(--text); border:1px solid var(--line); border-radius:6px; padding:6px 8px; max-width:100%; }
+  input[type=range] { flex:1 1 200px; min-width:120px; }
+  button { cursor:pointer; }
+  .btn { background:var(--accent); color:#04101f; border:0; border-radius:8px; padding:9px 14px; font-weight:600; }
+  .btn.big { padding:12px 18px; font-size:16px; }
+  .btn.secondary { background:#232833; color:var(--text); border:1px solid var(--line); }
+  .btn.danger { background:#3a1d1b; color:#ffb4ae; border:1px solid #5a2b28; }
+  .btn:disabled { opacity:.5; cursor:default; }
+  #lcm-status { margin-top:10px; font-size:13px; color:var(--muted); min-height:20px; }
+  #lcm-error { margin-top:10px; font-size:13px; color:#ffb4ae; background:#3a1d1b; border:1px solid #5a2b28; border-radius:8px; padding:10px 12px; overflow-wrap:anywhere; }
+  .stage { position:relative; margin-top:10px; background:#000; border:1px solid var(--line); border-radius:10px; overflow:hidden; }
+  .stage video { display:block; width:100%; max-height:70vh; object-fit:contain; background:#000; }
+  .stage canvas { position:absolute; inset:0; width:100%; height:100%; pointer-events:none; }
+  .autogen-progress { margin-top:8px; }
+  .apb-track { background:#0b0d10; border:1px solid var(--line); border-radius:6px; height:12px; overflow:hidden; }
+  .apb-fill { background:var(--accent); height:100%; width:0; }
+  .apb-top, .apb-meta { display:flex; justify-content:space-between; gap:8px; font-size:13px; color:var(--muted); flex-wrap:wrap; }
+  .apb-cancel { background:#3a1d1b; color:#ffb4ae; border:1px solid #5a2b28; border-radius:6px; padding:2px 8px; }
+  table { width:100%; border-collapse:collapse; font-size:13px; }
+  th, td { border:1px solid var(--line); padding:6px 8px; text-align:left; overflow-wrap:anywhere; }
+  th { background:#1d2129; }
+  tr.flagged td { color:#ffb4ae; }
+  .table-wrap { overflow-x:auto; }
+  .limits li { margin-bottom:4px; }
+  @media (max-width:768px) {
+    body { font-size:14px; }
+    .wrap { padding:10px; }
+    header h1 { font-size:19px; }
+    .btn { padding:9px 10px; }
+  }
+</style>
+<script type="importmap">
+{
+  "imports": {
+    "three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js",
+    "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/"
+  }
+}
+</script>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <a class="back" href="../index.html">← Trang chủ Demo-Game3D</a>
+    <h1>Live Camera Mocap</h1>
+    <p>Webcam → skeleton trực tiếp → ghi thành clip mocap 31 khớp → xuất BVH/GLB. Mọi xử lý chạy <b>trong trình duyệt</b>, video không rời khỏi máy.</p>
+    <p class="note"><b>Cần quyền camera</b> của trình duyệt + <b>cần mạng lần đầu</b> để tải model pose (.task ~5,5–9 MB, rồi lưu Cache Storage). Nếu trình duyệt từ chối quyền hoặc máy không có camera, trang báo rõ lý do + hướng dẫn — không treo, không im lặng.</p>
+  </header>
+
+  <section class="panel">
+    <h2>1. Nguồn hình</h2>
+    <div class="row">
+      <button type="button" class="btn" id="lcm-start-camera">📷 Bật camera</button>
+      <button type="button" class="btn secondary" id="lcm-stop-camera">Tắt camera</button>
+      <label>Model pose (chế độ giả lập) <select id="lcm-model"><option value="lite" selected>Lite (~5,5 MB — nhanh nhất)</option><option value="full">Full (~9 MB)</option><option value="heavy">Heavy (~29 MB)</option></select></label>
+    </div>
+    <p class="note" id="lcm-model-info"></p>
+    <div class="row">
+      <span class="note">Không có webcam? Dùng <b>video giả làm camera</b> (chỉ để kiểm chứng):</span>
+      <input type="file" id="lcm-fake-file" accept="video/mp4,video/webm,.mp4,.webm">
+      <button type="button" class="btn secondary" id="lcm-preview-frame">Xem thử 1 khung</button>
+    </div>
+    <p class="note" id="lcm-source-info">Chưa bật nguồn hình nào.</p>
+    <div class="stage">
+      <video id="lcm-video" muted playsinline></video>
+      <canvas id="lcm-canvas"></canvas>
+    </div>
+    <div id="lcm-progress" class="autogen-progress"></div>
+    <div id="lcm-status">Chưa bật camera.</div>
+    <div id="lcm-error" hidden></div>
+  </section>
+
+  <section class="panel">
+    <h2>2. Ghi clip</h2>
+    <div class="row">
+      <button type="button" class="btn big" id="lcm-start-rec">● Bắt đầu ghi</button>
+      <button type="button" class="btn danger big" id="lcm-stop-rec">■ Dừng ghi</button>
+      <span class="note" id="lcm-rec-info"></span>
+    </div>
+    <p class="note">Ghi landmarks từng khung + timestamp. Ở chế độ video giả làm camera, trang trích 5 khung / 1 giây video (mỗi khung trích xong mới sang khung sau — trên GPU phần mềm sẽ chậm, số khung tăng dần là thật).</p>
+  </section>
+
+  <section class="panel">
+    <h2>3. Xem lại clip đã ghi</h2>
+    <div class="row">
+      <button type="button" class="btn secondary" id="lcm-play">▶ Xem lại clip đã ghi</button>
+      <input type="range" id="lcm-scrub" min="0" max="0" value="0" step="1" aria-label="Tua clip đã ghi">
+      <span class="note" id="lcm-review-info"></span>
+    </div>
+    <p class="note">Phát lại skeleton đã ghi trên cùng khung hình — kéo thanh tua để xem từng khung.</p>
+  </section>
+
+  <section class="panel">
+    <h2>4. Làm mượt + kiểm khớp</h2>
+    <div class="row">
+      <label>Tên clip <input type="text" id="lcm-clip-name" value="live-clip"></label>
+      <button type="button" class="btn" id="lcm-solve">Giải clip + kiểm khớp</button>
+    </div>
+    <p class="note">Giải 31 khớp CMU theo đúng pipeline Python (<code>solve_clip.py</code>): loại frame ngoại lệ &gt; 0,25 m + nội suy, One Euro (minCutoff 1,0 / beta 0,02), Savitzky-Golay <b>chỉ khớp ngón</b>. Kiểm khớp đo góc khuỷu/gối/cổ tay/cổ chân/vai/hông theo giới hạn Python — cờ chỉ BÁO, không tự sửa.</p>
+    <div id="lcm-audit"><p class="note">Chưa có clip đã giải.</p></div>
+  </section>
+
+  <section class="panel">
+    <h2>5. Xuất file</h2>
+    <div class="row">
+      <button type="button" class="btn big" id="lcm-export-bvh">Tải BVH</button>
+      <button type="button" class="btn secondary" id="lcm-export-glb">Tải GLB</button>
+      <button type="button" class="btn secondary" id="lcm-export-json">Tải JSON landmarks</button>
+      <button type="button" class="btn secondary" id="lcm-to-studio">Gửi sang Video Mocap Studio</button>
+    </div>
+    <p class="note">BVH 31 khớp (parse lại được bằng <code>js/mocap-bvh.js</code>). GLB là skeleton + animation, không kèm mesh. <b>Không xuất FBX trực tiếp</b> trong trình duyệt (không có FBX writer) — đường đổi: BVH → <code>fbx_writer.py</code> (<code>~/workspace/monster-mocap/fbx_writer.py</code>). Nút "Gửi sang Video Mocap Studio" chỉ chuyển clip qua <code>sessionStorage</code> (key <code>videomocap.clip.v1</code>) rồi mở Studio — Studio hiện chưa đọc key này, xem DOCS.</p>
+  </section>
+
+  <section class="panel">
+    <h2>Giới hạn thật</h2>
+    <ul class="limits">
+      <li>Webcam cần quyền trình duyệt + HTTPS/localhost; lần đầu tải model pose + runtime tasks-vision cần mạng, lần sau dùng Cache Storage.</li>
+      <li>MediaPipe Pose không có ngón tay thật (chỉ 2 khớp ngón giả lập từ bàn tay) và không bắt được xoắn cẳng tay/cẳng chân quanh trục của nó.</li>
+      <li>Người phải quay mặt về camera, đủ sáng, trong khung hình — khung không thấy người được đếm, không bịa pose.</li>
+      <li>Chế độ video giả làm camera chỉ để kiểm chứng khi không có webcam; số giây ghi là giây VIDEO, thời gian tường sẽ dài hơn nhiều trên GPU phần mềm (mỗi khung detect mất nhiều giây).</li>
+      <li>Chưa thử trên điện thoại thật — tốc độ trên máy thật nhanh hơn SwiftShader nhiều nhưng chưa đo.</li>
+    </ul>
+  </section>
+</div>
+<script type="module" src="../js/live-camera-mocap.js"></script>
+</body>
+</html>

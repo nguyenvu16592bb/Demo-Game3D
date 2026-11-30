@@ -1,0 +1,137 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>FBX Animation Player — Demo-Game3D</title>
+<link rel="stylesheet" href="../css/main.css">
+<script type="importmap">
+{ "imports": {
+  "three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js",
+  "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/"
+} }
+</script>
+<style>
+/* FBX Animation Player — chỉ trang này dùng (không sửa css/main.css). */
+#clip-list { display: flex; flex-direction: column; gap: 6px; }
+.clip-btn { display: block; width: 100%; text-align: left; margin-bottom: 0; }
+.clip-btn.active { border-color: var(--accent); background: var(--panel2); }
+.clip-btn b { display: block; }
+.clip-btn span { font-size: 12px; color: var(--muted); }
+#bone-table { width: 100%; border-collapse: collapse; font-size: 13px; }
+#bone-table th, #bone-table td { padding: 4px 6px; border-bottom: 1px solid var(--border); text-align: left; vertical-align: top; }
+#bone-table td.num { font-variant-numeric: tabular-nums; white-space: nowrap; }
+#bone-table tr.moving td { color: #ffd43b; }
+#bone-table tr.hot td { color: #ff8787; font-weight: 600; }
+#bone-wrap { max-height: 320px; overflow-y: auto; min-width: 0; }
+#viewport.drop { outline: 3px dashed var(--accent); outline-offset: -3px; }
+#progress-box { margin-top: 10px; }
+.playback .time-label { font-variant-numeric: tabular-nums; font-size: 14px; white-space: nowrap; }
+.playback .frame-label { font-variant-numeric: tabular-nums; font-size: 13px; color: var(--muted); white-space: nowrap; }
+</style>
+</head>
+<body>
+<header class="top">
+  <div class="logo">Demo<span>-Game3D</span></div>
+  <h1>FBX Animation Player</h1>
+  <button id="btn-what">Công cụ này làm gì</button>
+  <span id="char-status" class="status bad">Chưa tải file FBX</span>
+  <button id="btn-import" class="primary">Nhập file .fbx</button>
+  <input type="file" id="file-input" accept=".fbx" hidden>
+  <div id="what-box">
+    <p>Phát đúng các clip hoạt ảnh có sẵn trong file .fbx của bạn (ví dụ nhanvat2_Rigged_Anims.fbx có 3 clip Attack / Idle / Run): chọn clip, phát / tạm dừng / dừng, tua timeline tới khung bất kỳ, đổi tốc độ, lặp lại, tự phát clip tiếp theo, xem góc xoay từng xương.</p>
+    <p class="muted">Trang này CHỈ XEM clip gốc trong file — không rig lại, không sửa rig, mapping hay clip. Đổi clip liên tiếp không cần bấm Stop: trang reset về tư thế nghỉ thật trước khi phát clip mới nên không bị dồn tư thế (lỗi đã biết trên trang Hoạt ảnh). File .fbx chỉ nạp 1 file: texture ngoài (.fbm) không kèm theo sẽ không hiện — hình học, xương và clip vẫn phát bình thường. Mọi xử lý chạy local trong trình duyệt, không tải lên máy chủ.</p>
+  </div>
+</header>
+<div class="layout viewer-layout">
+  <div class="left-col">
+    <nav class="side">
+      <a href="3d-viewer.html">Trình xem 3D <span class="tag">Viewer</span></a>
+      <a href="analyzer.html">Phân tích</a>
+      <a href="mesh-cleaner.html">Làm sạch</a>
+      <a href="retopology.html">Retopology</a>
+      <a href="lod.html">LOD</a>
+      <a href="texture.html">Texture</a>
+      <a href="animation.html">Hoạt ảnh</a>
+      <a href="landscape.html">Cảnh quan</a>
+      <a href="gltf-viewer.html">glTF Viewer</a>
+      <a href="fbx-animation-player.html" class="active">FBX Animation Player</a>
+      <a href="../index.html">← Tất cả công cụ</a>
+    </nav>
+    <aside class="packs">
+      <h2>CLIP TRONG FILE FBX</h2>
+      <p class="muted" id="clip-count">Chưa có clip — nhập file .fbx có hoạt ảnh.</p>
+      <div id="clip-list"></div>
+      <section><h3 style="font-size:12px;color:var(--muted)">PHÁT LẠI</h3>
+        <label><input type="checkbox" id="opt-loop" checked> Lặp lại clip (loop)</label><br>
+        <label><input type="checkbox" id="opt-autoplay" checked> Tự phát clip tiếp theo (khi tắt lặp)</label><br>
+        <label for="speed-select">Tốc độ phát</label>
+        <select id="speed-select">
+          <option value="0.25">0.25x — chậm</option>
+          <option value="0.5">0.5x — nửa tốc độ</option>
+          <option value="1" selected>1x — bình thường</option>
+          <option value="2">2x — nhanh</option>
+        </select>
+      </section>
+      <section><h3 style="font-size:12px;color:var(--muted)">HIỂN THỊ</h3>
+        <label><input type="checkbox" id="opt-grid" checked> Lưới mặt đất</label>
+      </section>
+      <p class="muted">Kéo-thả file .fbx vào khung xem cũng được. Nút Khung dây / Bộ xương nằm trên thanh công cụ của khung xem.</p>
+    </aside>
+  </div>
+  <main class="workspace">
+    <div id="viewport">
+      <div class="toolbar">
+        <button id="btn-fit">Vừa khít mô hình</button>
+        <button id="btn-reset-view">Đặt lại camera</button>
+        <span style="flex:1"></span>
+        <button id="btn-wire2">Khung dây</button>
+        <button id="btn-skeleton2">Bộ xương</button>
+      </div>
+      <div id="empty-state">
+        <h2>Nhập một file .fbx để phát clip của nó</h2>
+        <button id="btn-import2" class="primary">Nhập file .fbx</button>
+        <p class="muted">.fbx · Chỉ xem clip có sẵn trong file — không rig lại, không sửa clip. Được xử lý trong trình duyệt của bạn. Không có gì được tải lên.</p>
+      </div>
+    </div>
+    <div id="progress-box"></div>
+    <div class="playback">
+      <button id="btn-prev" disabled>‹ Clip trước</button>
+      <button id="btn-play" class="primary" disabled>Phát</button>
+      <button id="btn-stop" disabled>Dừng</button>
+      <button id="btn-next" disabled>Clip sau ›</button>
+      <input type="range" id="seek" min="0" max="100" value="0" step="1" disabled aria-label="Tua timeline">
+      <span class="time-label" id="time-label">— / —</span>
+      <span class="frame-label" id="frame-label">Khung — / —</span>
+    </div>
+    <div>
+      <h3 style="margin:4px 0">Các bước quy trình</h3>
+      <div id="steps">
+        <span class="step active">1. Nhập file .fbx</span>
+        <span class="step">2. Chọn clip</span>
+        <span class="step">3. Phát + tua + xem xương</span>
+      </div>
+      <p class="muted" id="next-label">Tiếp theo: nhập một file .fbx.</p>
+    </div>
+    <p class="muted">Kéo để xoay · Cuộn để thu phóng · Kéo chuột phải để di chuyển · Kéo-thả file .fbx vào khung xem</p>
+  </main>
+  <aside class="state">
+    <h2>XƯƠNG ĐANG CHẠY</h2>
+    <p class="muted" id="bone-moving-count">Chưa tải file.</p>
+    <div id="bone-wrap">
+      <table id="bone-table">
+        <thead><tr><th>Xương</th><th>Xoay X, Y, Z (°)</th><th>Lệch nghỉ (°)</th></tr></thead>
+        <tbody id="bone-rows"><tr><td colspan="3" class="muted">Chưa tải file.</td></tr></tbody>
+      </table>
+    </div>
+    <p class="muted">Vàng = đang chuyển động (lệch ≥3°), đỏ đậm = chuyển động mạnh (lệch ≥10°). Góc xoay là góc Euler địa phương hiện tại của xương.</p>
+    <h2>THỐNG KÊ</h2>
+    <div id="results">
+      <p class="muted">Số clip, xương, tam giác và đỉnh sẽ xuất hiện ở đây khi file được tải.</p>
+    </div>
+  </aside>
+</div>
+<div id="toast"></div>
+<script type="module" src="../js/fbx-animation-player-app.js"></script>
+</body>
+</html>

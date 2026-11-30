@@ -1,0 +1,628 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Video Mocap Mixer — Trộn clip video-mocap + procedural</title>
+<meta name="description" content="Trộn 2 clip (video-mocap BVH đã trích hoặc procedural từ packs.json) thành clip mới: trộn theo thời gian hoặc theo khớp, làm mượt Savitzky-Golay, kiểm khớp, xuất BVH/GLB.">
+<script type="importmap">
+{ "imports": {
+  "three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js",
+  "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/"
+} }
+</script>
+<style>
+  :root { --bg:#0f1115; --panel:#171a21; --line:#2a2f3a; --txt:#e8eaf0; --mut:#9aa3b2; --acc:#4da3ff; --ok:#3ecf6e; --warn:#ffb020; --bad:#ff5c5c; }
+  * { box-sizing:border-box; }
+  body { margin:0; background:var(--bg); color:var(--txt); font:15px/1.55 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif; }
+  header { padding:16px 20px; border-bottom:1px solid var(--line); }
+  header h1 { margin:0 0 4px; font-size:22px; }
+  header p { margin:0; color:var(--mut); max-width:1100px; }
+  main { max-width:1280px; margin:0 auto; padding:16px 20px 40px; display:grid; gap:16px; }
+  section { background:var(--panel); border:1px solid var(--line); border-radius:12px; padding:16px; }
+  h2 { margin:0 0 10px; font-size:18px; }
+  h3 { margin:14px 0 8px; font-size:15px; }
+  .row { display:flex; flex-wrap:wrap; gap:10px; align-items:center; }
+  .grid2 { display:grid; grid-template-columns:1fr 1fr; gap:16px; }
+  .grid3 { display:grid; grid-template-columns:1fr 1fr 1fr; gap:16px; }
+  @media (max-width:900px){ .grid3{ grid-template-columns:1fr; } }
+  @media (max-width:768px){ .grid2{ grid-template-columns:1fr; } header h1{ font-size:19px; } }
+  button { background:var(--acc); color:#04101f; border:0; border-radius:8px; padding:9px 14px; font-weight:600; cursor:pointer; }
+  button.ghost { background:transparent; color:var(--txt); border:1px solid var(--line); }
+  button.warn { background:var(--warn); color:#231600; }
+  button:disabled { opacity:.45; cursor:not-allowed; }
+  input[type=file]{ max-width:100%; }
+  select, input[type=number], input[type=text] { background:#0d0f13; color:var(--txt); border:1px solid var(--line); border-radius:8px; padding:8px; max-width:100%; }
+  input[type=range]{ flex:1; min-width:120px; }
+  label { color:var(--mut); font-size:13px; }
+  .note { background:#0d0f13; border:1px solid var(--line); border-left:3px solid var(--warn); border-radius:8px; padding:10px 12px; color:var(--mut); font-size:13.5px; }
+  .note b { color:var(--txt); }
+  .ok { color:var(--ok); } .bad { color:var(--bad); } .warn-t { color:var(--warn); }
+  .stage canvas { display:block; width:100%; height:300px; border-radius:10px; background:#000; }
+  .clipinfo { font-size:13.5px; color:var(--mut); min-height:42px; }
+  .clipinfo b { color:var(--txt); }
+  table { width:100%; border-collapse:collapse; font-size:13.5px; }
+  th, td { border-bottom:1px solid var(--line); padding:5px 8px; text-align:left; }
+  th { color:var(--mut); font-weight:600; }
+  td.flag { color:var(--bad); font-weight:700; }
+  td.num { text-align:right; font-variant-numeric:tabular-nums; }
+  .scroll { max-height:320px; overflow:auto; }
+  .kv { display:grid; grid-template-columns:repeat(auto-fit,minmax(140px,1fr)); gap:8px; }
+  .kv div { background:#0d0f13; border:1px solid var(--line); border-radius:8px; padding:8px 10px; }
+  .kv b { display:block; font-size:18px; }
+  .kv span { color:var(--mut); font-size:12.5px; }
+  #vmm-error { color:var(--bad); font-weight:600; white-space:pre-wrap; }
+  #vmm-status { color:var(--mut); white-space:pre-wrap; }
+  footer { color:var(--mut); font-size:13px; padding:0 20px 30px; max-width:1280px; margin:0 auto; }
+  .slider-val { font-variant-numeric:tabular-nums; font-weight:700; color:var(--txt); min-width:52px; }
+</style>
+</head>
+<body>
+<header>
+  <h1>🎞️ Video Mocap Mixer</h1>
+  <p>Trộn 2 clip thành 1 clip mới: clip trích từ video (BVH tải lên) hoặc clip procedural (12 clip Basic States + 81 clip trong <code>data/packs.json</code>). Trộn theo thời gian (A rồi chuyển sang B) hoặc theo khớp (thân trên lấy A, thân dưới lấy B), làm mượt điểm nối, kiểm khớp, xuất BVH / GLB.</p>
+</header>
+<main>
+  <section>
+    <h2>Giới hạn thật — đọc trước khi trộn</h2>
+    <div class="note">
+      <b>Trang này KHÔNG tự trích video:</b> clip video-mocap phải do user tải file <code>.bvh</code> lên, hoặc lấy từ trang Studio / Batch (5 clip đã trích: MonsterWalk, MonsterIdle, MonsterAttack, MonsterWalkAI, MonkForm — file BVH/FBX không có trong repo, chỉ có metadata để đối chiếu).<br>
+      <b>FBX:</b> trình duyệt <b>không xuất FBX trực tiếp được</b> (three.js không có FBX writer; đã kiểm toàn bộ <code>js/</code> — không có thư mục <code>js/exporter/</code> hay encoder FBX JavaScript nào). Muốn FBX thì tải BVH rồi chạy <code>fbx_writer.py</code> trong <code>~/workspace/monster-mocap/</code> (hoặc <code>~/workspace/monk-form-mocap/fbx_writer.py</code>), hoặc import BVH vào Blender → File → Export → FBX.<br>
+      <b>Engine sửa biến dạng:</b> <code>js/rigbiendang.js</code> làm việc trên <b>1 tư thế tĩnh</b> (căn về rest) — không có API sửa clip theo frame. Nút “Tự sửa” dùng bước sửa tối thiểu của riêng trang này (reset khớp cờ về nghỉ + làm mượt cục bộ, kiểm lại từng vòng) và chỉ <b>thăm dò</b> engine Rigbiendang trên frame cờ nặng nhất, ghi kết quả thăm dò vào báo cáo — không áp kết quả reset-pose tĩnh của engine vào clip.<br>
+      <b>Khung xương trộn:</b> mọi clip đều đưa về khung CMU 31 khớp của pipeline Python (<code>solve_clip.py</code>). Clip procedural chỉ có 7–8 khớp thật — các khớp còn lại giữ tư thế nghỉ. Clip BVH thiếu khớp chuẩn cũng giữ nghỉ + ghi cảnh báo, không crash.<br>
+      <b>Kiểm khớp:</b> cùng giới hạn góc của pipeline Python (<code>validate_clip.py</code> / <code>solve_clip.py</code> LIMITS): khuỷu (−5,155), gối (−5,150), cổ tay (0,75), cổ chân (55,145), vai (0,180), hông (40,180) — độ.
+    </div>
+  </section>
+
+  <div class="grid2">
+    <section>
+      <h2>Clip A</h2>
+      <div class="row">
+        <label>Nguồn <select id="vmm-a-kind">
+          <option value="procedural" selected>Procedural (packs.json)</option>
+          <option value="video">Video-mocap (BVH tải lên)</option>
+        </select></label>
+        <label>Pack <select id="vmm-a-pack"></select></label>
+        <label>Clip <select id="vmm-a-clip"></select></label>
+      </div>
+      <div class="row" id="vmm-a-video-row" style="display:none; margin-top:10px">
+        <label>Clip video đã trích <select id="vmm-a-video"></select></label>
+        <button id="vmm-a-upload-btn" class="ghost">Tải BVH lên</button>
+        <input type="file" id="vmm-a-file" accept=".bvh" hidden>
+      </div>
+      <div class="clipinfo" id="vmm-a-info">Chưa chọn clip.</div>
+      <div class="stage"><canvas id="vmm-a-view"></canvas></div>
+      <div class="row" style="margin-top:10px">
+        <button id="vmm-a-play" class="ghost">▶ Phát A</button>
+        <input type="range" id="vmm-a-frame" min="0" max="0" value="0">
+        <span id="vmm-a-frame-label">—</span>
+      </div>
+    </section>
+
+    <section>
+      <h2>Clip B</h2>
+      <div class="row">
+        <label>Nguồn <select id="vmm-b-kind">
+          <option value="procedural" selected>Procedural (packs.json)</option>
+          <option value="video">Video-mocap (BVH tải lên)</option>
+        </select></label>
+        <label>Pack <select id="vmm-b-pack"></select></label>
+        <label>Clip <select id="vmm-b-clip"></select></label>
+      </div>
+      <div class="row" id="vmm-b-video-row" style="display:none; margin-top:10px">
+        <label>Clip video đã trích <select id="vmm-b-video"></select></label>
+        <button id="vmm-b-upload-btn" class="ghost">Tải BVH lên</button>
+        <input type="file" id="vmm-b-file" accept=".bvh" hidden>
+      </div>
+      <div class="clipinfo" id="vmm-b-info">Chưa chọn clip.</div>
+      <div class="stage"><canvas id="vmm-b-view"></canvas></div>
+      <div class="row" style="margin-top:10px">
+        <button id="vmm-b-play" class="ghost">▶ Phát B</button>
+        <input type="range" id="vmm-b-frame" min="0" max="0" value="0">
+        <span id="vmm-b-frame-label">—</span>
+      </div>
+    </section>
+  </div>
+
+  <section>
+    <h2>Trộn</h2>
+    <div class="row">
+      <label><input type="radio" name="vmm-mode" value="time" checked> Theo thời gian — A rồi chuyển sang B</label>
+      <label><input type="radio" name="vmm-mode" value="joints"> Theo khớp — thân trên lấy A, thân dưới lấy B</label>
+    </div>
+    <div class="row" style="margin-top:10px">
+      <label>Điểm chuyển (frame) <input type="range" id="vmm-blend" min="1" max="60" value="30"><span class="slider-val" id="vmm-blend-val">30 frame</span></label>
+    </div>
+    <div class="row">
+      <label>Tỉ lệ trộn (trọng số của B) <input type="range" id="vmm-ratio" min="0" max="100" value="100"><span class="slider-val" id="vmm-ratio-val">100%</span></label>
+    </div>
+    <p style="color:var(--mut); font-size:13.5px; margin:8px 0 0">Theo thời gian: trong N frame chuyển tiếp, tư thế trượt dần từ A sang B (smoothstep); sau đó B chiếm trọng số theo tỉ lệ. Theo khớp: tỉ lệ 100% = thân trên đúng A + thân dưới đúng B; 50% = nửa-nửa khắp cơ thể. Điểm nối luôn được làm mượt Savitzky-Golay (cửa sổ 7, đa thức 2 — đúng spec <code>solve_clip.py</code>).</p>
+    <div class="row" style="margin-top:12px">
+      <button id="vmm-btn-mix">Trộn clip</button>
+      <button id="vmm-btn-audit" class="ghost" disabled>Kiểm khớp</button>
+      <button id="vmm-btn-fix" class="warn" disabled>Tự sửa biến dạng</button>
+      <button id="vmm-btn-bvh" class="ghost" disabled>Xuất BVH</button>
+      <button id="vmm-btn-glb" class="ghost" disabled>Xuất GLB</button>
+      <button id="vmm-btn-fbx" class="ghost">FBX — cách đổi?</button>
+    </div>
+    <div id="vmm-progress" style="margin-top:10px"></div>
+    <div id="vmm-error"></div>
+    <div id="vmm-status" style="margin-top:8px"></div>
+  </section>
+
+  <section>
+    <h2>Kết quả trộn — xem trước</h2>
+    <div class="stage"><canvas id="vmm-mix-view"></canvas></div>
+    <div class="row" style="margin-top:10px">
+      <button id="vmm-mix-play" class="ghost">▶ Phát clip trộn</button>
+      <input type="range" id="vmm-mix-frame" min="0" max="0" value="0">
+      <span id="vmm-mix-frame-label">chưa có clip trộn</span>
+    </div>
+    <div class="kv" style="margin-top:12px">
+      <div><b id="vmm-kv-frames">—</b><span>frame (24 fps)</span></div>
+      <div><b id="vmm-kv-dur">—</b><span>thời lượng</span></div>
+      <div><b id="vmm-kv-seam">—</b><span>bước góc TB quanh điểm nối (°/frame)</span></div>
+      <div><b id="vmm-kv-flags">—</b><span>cờ kiểm khớp (tổng / mới do trộn)</span></div>
+    </div>
+    <h3>Bảng kiểm khớp sau trộn</h3>
+    <div class="scroll"><table id="vmm-audit-table">
+      <thead><tr><th>Khớp</th><th>Giới hạn (°)</th><th>Min</th><th>Max</th><th>Mean</th><th>Cờ</th></tr></thead>
+      <tbody><tr><td colspan="6" style="color:var(--mut)">Chưa trộn — bấm “Trộn clip” rồi “Kiểm khớp”.</td></tr></tbody>
+    </table></div>
+    <h3>Cờ vượt giới hạn</h3>
+    <div class="scroll" id="vmm-flags" style="color:var(--mut)">Chưa có cờ.</div>
+    <h3>Báo cáo tự sửa + thăm dò engine Rigbiendang</h3>
+    <div id="vmm-fix-report" style="color:var(--mut); white-space:pre-wrap">Chưa chạy tự sửa.</div>
+  </section>
+
+  <section>
+    <h2>Xuất</h2>
+    <div id="vmm-export-status" style="color:var(--mut)">Chưa xuất. BVH xuất bằng <code>js/bvh-export.js buildBVH()</code> (khung CMU 31 khớp, ZXY, mét); GLB xuất bằng <code>GLTFExporter</code> (skeleton + clip). Sau khi xuất BVH, trang parse lại file vừa xuất bằng <code>js/mocap-bvh.js parseBVH()</code> và báo số frame / số khớp để đối chiếu.</div>
+  </section>
+</main>
+<footer>
+  Video Mocap Mixer — trộn clip video-mocap (BVH) với clip procedural (<code>data/packs.json</code>). Trang không tự trích video, không xuất FBX trực tiếp. Làm mượt Savitzky-Golay 7/2, kiểm khớp cùng LIMITS với pipeline Python <code>~/workspace/monster-mocap/</code>.
+</footer>
+
+<script type="module">
+import * as THREE from 'three';
+import { GLTFExporter } from 'three/addons/exporters/GLTFExporter.js';
+import { parseBVH } from '../js/mocap-bvh.js';
+import { PACKS, getClip, generateProceduralClip } from '../js/packs.js';
+import {
+  VIDEO_MOCAP_CLIPS, JOINT_ORDER, PARENT, UPPER_BONES,
+  bvhToClip, proceduralToClip, mixTime, mixJoints, auditClip,
+  fixClipFlags, seamStep, canonicalJoints, clipToBVHFrames,
+  describeClip, fkPositions,
+} from '../js/videomocap-mixer.js';
+import { buildBVH } from '../js/bvh-export.js';
+import { wireAutoGenBar, runSteps } from '../js/autogen-progress.js';
+import { detectDeformation, fixDeformation, formatFixReport } from '../js/rigbiendang.js';
+
+const $ = (id) => document.getElementById(id);
+const state = { clipA: null, clipB: null, mixed: null, auditA: null, auditB: null, auditMixed: null, probe: null };
+
+// ---------- skeleton preview (THREE line skeleton, không cần model) ----------
+const BONE_PAIRS = JOINT_ORDER.filter((b) => PARENT[b]).map((b) => [PARENT[b], b]);
+class SkeletonView {
+  constructor(canvas) {
+    this.canvas = canvas;
+    this.renderer = new THREE.WebGLRenderer({ canvas, antialias: true, preserveDrawingBuffer: true });
+    this.scene = new THREE.Scene();
+    this.scene.background = new THREE.Color(0x0b0d12);
+    this.camera = new THREE.PerspectiveCamera(45, 2, 0.01, 100);
+    this.camera.position.set(0.4, 1.15, 3.4);
+    this.camera.lookAt(0, 0.95, 0);
+    this.scene.add(new THREE.HemisphereLight(0xffffff, 0x334455, 1.4));
+    const grid = new THREE.GridHelper(4, 8, 0x2a2f3a, 0x1c2029);
+    grid.position.y = 0; this.scene.add(grid);
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute('position', new THREE.BufferAttribute(new Float32Array(BONE_PAIRS.length * 6), 3));
+    this.lines = new THREE.LineSegments(geo, new THREE.LineBasicMaterial({ color: 0x4da3ff }));
+    this.scene.add(this.lines);
+    const dotGeo = new THREE.BufferGeometry();
+    dotGeo.setAttribute('position', new THREE.BufferAttribute(new Float32Array(JOINT_ORDER.length * 3), 3));
+    this.dots = new THREE.Points(dotGeo, new THREE.PointsMaterial({ color: 0x3ecf6e, size: 0.05 }));
+    this.scene.add(this.dots);
+    this.clip = null; this.frame = 0; this.playing = false; this.lastT = 0;
+    this.resize();
+    this.renderer.setAnimationLoop(() => this.tick());
+  }
+  resize() {
+    const w = this.canvas.clientWidth || 640, h = 300;
+    this.renderer.setSize(w, h, false);
+    this.camera.aspect = w / h; this.camera.updateProjectionMatrix();
+  }
+  setClip(clip) { this.clip = clip; this.frame = 0; this.draw(); }
+  setFrame(f) { if (!this.clip) return; this.frame = Math.max(0, Math.min(this.clip.frames - 1, f | 0)); this.draw(); }
+  draw() {
+    if (!this.clip) { this.renderer.render(this.scene, this.camera); return; }
+    const pos = fkPositions(this.clip, this.frame);
+    const lp = this.lines.geometry.attributes.position.array;
+    BONE_PAIRS.forEach(([a, b], i) => {
+      lp[i * 6] = pos[a][0]; lp[i * 6 + 1] = pos[a][1]; lp[i * 6 + 2] = pos[a][2];
+      lp[i * 6 + 3] = pos[b][0]; lp[i * 6 + 4] = pos[b][1]; lp[i * 6 + 5] = pos[b][2];
+    });
+    this.lines.geometry.attributes.position.needsUpdate = true;
+    const dp = this.dots.geometry.attributes.position.array;
+    JOINT_ORDER.forEach((b, i) => { dp[i * 3] = pos[b][0]; dp[i * 3 + 1] = pos[b][1]; dp[i * 3 + 2] = pos[b][2]; });
+    this.dots.geometry.attributes.position.needsUpdate = true;
+    this.renderer.render(this.scene, this.camera);
+  }
+  tick() {
+    if (this.playing && this.clip) {
+      const now = performance.now();
+      if (now - this.lastT >= 1000 / this.clip.fps) {
+        this.lastT = now;
+        this.frame = (this.frame + 1) % this.clip.frames;
+        this.draw();
+        if (this.onFrame) this.onFrame(this.frame);
+      }
+    }
+  }
+  togglePlay(btn) {
+    this.playing = !this.playing; this.lastT = performance.now();
+    if (btn) btn.textContent = this.playing ? '⏸ Dừng' : '▶ Phát';
+    return this.playing;
+  }
+}
+const viewA = new SkeletonView($('vmm-a-view'));
+const viewB = new SkeletonView($('vmm-b-view'));
+const viewMix = new SkeletonView($('vmm-mix-view'));
+window.addEventListener('resize', () => { viewA.resize(); viewB.resize(); viewMix.resize(); });
+
+// ---------- chọn clip ----------
+function fillPackSelect(sel) {
+  sel.innerHTML = PACKS.map((p) => `<option value="${p.id}">${p.name} (${p.clips.length})</option>`).join('');
+}
+function fillClipSelect(packSel, clipSel, wantId) {
+  const pack = PACKS.find((p) => p.id === packSel.value);
+  clipSel.innerHTML = (pack ? pack.clips : []).map((c) => `<option value="${c.id}">${c.name} — ${c.duration}s</option>`).join('');
+  if (wantId && [...clipSel.options].some((o) => o.value === wantId)) clipSel.value = wantId;
+}
+function fillVideoSelect(sel) {
+  sel.innerHTML = VIDEO_MOCAP_CLIPS.map((c) =>
+    `<option value="${c.id}">${c.name} — ${c.frames}f/${c.fps}fps, ${c.durationSec}s, cao ${c.heightM}m, ${c.auditFlags} cờ gốc</option>`).join('');
+}
+fillPackSelect($('vmm-a-pack')); fillPackSelect($('vmm-b-pack'));
+$('vmm-a-pack').value = 'basic-states-12'; $('vmm-b-pack').value = 'basic-states-12';
+fillClipSelect($('vmm-a-pack'), $('vmm-a-clip'), 'basic_idle');
+fillClipSelect($('vmm-b-pack'), $('vmm-b-clip'), 'basic_walk');
+fillVideoSelect($('vmm-a-video')); fillVideoSelect($('vmm-b-video'));
+
+function loadProcedural(side) {
+  const packSel = $(`vmm-${side}-pack`), clipSel = $(`vmm-${side}-clip`);
+  const meta = getClip(packSel.value, clipSel.value);
+  if (!meta) throw new Error(`Không tìm thấy clip procedural ${clipSel.value}`);
+  const proc = generateProceduralClip(meta);
+  const clip = proceduralToClip(proc);
+  clip.name = `${meta.name} (procedural)`;
+  setSideClip(side, clip, `Procedural — pack <b>${packSel.value}</b>, clip <b>${meta.name}</b>, kind <b>${meta.kind}</b>, ${meta.duration}s.`);
+}
+function setSideClip(side, clip, extraHtml) {
+  state[side === 'a' ? 'clipA' : 'clipB'] = clip;
+  const view = side === 'a' ? viewA : viewB;
+  view.setClip(clip);
+  const slider = $(`vmm-${side}-frame`);
+  slider.max = Math.max(0, clip.frames - 1); slider.value = 0;
+  $(`vmm-${side}-frame-label`).textContent = `frame 0/${clip.frames - 1}`;
+  const warn = clip.warnings && clip.warnings.length ? `<br><span class="warn-t">⚠ ${clip.warnings.join(' ')}</span>` : '';
+  $(`vmm-${side}-info`).innerHTML = `<b>${describeClip(clip)}</b><br>${extraHtml || ''}${warn}`;
+  updateMixEnabled();
+  if (side === 'a') state.auditA = auditClip(clip); else state.auditB = auditClip(clip);
+}
+function updateMixEnabled() {
+  $('vmm-btn-mix').disabled = !(state.clipA && state.clipB);
+}
+async function loadBVHFile(side, file) {
+  const text = await file.text();
+  const { parsed, notes } = parseBVH(text, file.name);
+  const clip = bvhToClip(parsed, file.name.replace(/\.bvh$/i, ''));
+  const meta = VIDEO_MOCAP_CLIPS.find((c) => c.id === $(`vmm-${side}-video`).value);
+  const metaHtml = meta
+    ? `Video-mocap <b>${meta.name}</b> (metadata thật từ report.json: ${meta.frames} frame, ${meta.durationSec}s, cao ${meta.heightM}m, ${meta.auditFlags} cờ gốc — ${meta.note}).`
+    : 'Video-mocap — file BVH do user tải lên.';
+  setSideClip(side, clip, `${metaHtml}${notes && notes.length ? `<br>Ghi chú parser: ${notes.join('; ')}` : ''}`);
+  $('vmm-status').textContent = `Đã tải ${file.name} → clip ${side.toUpperCase()}: ${clip.frames} frame, ${clip.fps} fps.`;
+}
+
+function wireSide(side) {
+  const kindSel = $(`vmm-${side}-kind`);
+  const syncKind = () => {
+    const isVideo = kindSel.value === 'video';
+    $(`vmm-${side}-video-row`).style.display = isVideo ? 'flex' : 'none';
+    $(`vmm-${side}-pack`).closest('label').style.display = isVideo ? 'none' : '';
+    $(`vmm-${side}-clip`).closest('label').style.display = isVideo ? 'none' : '';
+    if (!isVideo) loadProcedural(side);
+    else $(`vmm-${side}-info`).innerHTML = 'Chưa tải BVH — chọn clip video đã trích rồi bấm <b>Tải BVH lên</b> (file .bvh của clip đó).';
+  };
+  kindSel.addEventListener('change', syncKind);
+  $(`vmm-${side}-pack`).addEventListener('change', () => { fillClipSelect($(`vmm-${side}-pack`), $(`vmm-${side}-clip`)); loadProcedural(side); });
+  $(`vmm-${side}-clip`).addEventListener('change', () => loadProcedural(side));
+  $(`vmm-${side}-upload-btn`).addEventListener('click', () => $(`vmm-${side}-file`).click());
+  $(`vmm-${side}-file`).addEventListener('change', async (e) => {
+    const f = e.target.files[0]; if (!f) return;
+    try { await loadBVHFile(side, f); } catch (err) { $('vmm-error').textContent = `Không tải được BVH (${side.toUpperCase()}): ${err?.message || err}`; }
+    e.target.value = '';
+  });
+  const view = side === 'a' ? viewA : viewB;
+  $(`vmm-${side}-play`).addEventListener('click', (e) => {
+    if (!state[side === 'a' ? 'clipA' : 'clipB']) { $('vmm-error').textContent = `Chưa có clip ${side.toUpperCase()} để phát.`; return; }
+    view.togglePlay(e.currentTarget);
+  });
+  $(`vmm-${side}-frame`).addEventListener('input', (e) => {
+    view.setFrame(+e.target.value);
+    $(`vmm-${side}-frame-label`).textContent = `frame ${view.frame}/${view.clip ? view.clip.frames - 1 : 0}`;
+  });
+  view.onFrame = (f) => {
+    $(`vmm-${side}-frame`).value = f;
+    $(`vmm-${side}-frame-label`).textContent = `frame ${f}/${view.clip.frames - 1}`;
+  };
+}
+wireSide('a'); wireSide('b');
+loadProcedural('a'); loadProcedural('b');
+
+// ---------- trộn ----------
+const prog = wireAutoGenBar($('vmm-progress'));
+$('vmm-blend').addEventListener('input', (e) => { $('vmm-blend-val').textContent = `${e.target.value} frame`; });
+$('vmm-ratio').addEventListener('input', (e) => { $('vmm-ratio-val').textContent = `${e.target.value}%`; });
+
+function currentMode() { return document.querySelector('input[name="vmm-mode"]:checked').value; }
+
+function baselineFlagsFor(mode, clipA, clipB, mixed, blendFrames) {
+  const set = new Set();
+  const a = auditClip(clipA).flags, b = auditClip(clipB).flags;
+  if (mode === 'time') {
+    for (const fl of a) set.add(`${fl.frame}:${fl.joint}`);
+    for (const fl of b) set.add(`${fl.frame + clipA.frames - blendFrames}:${fl.joint}`);
+  } else {
+    for (const fl of a) set.add(`${fl.frame}:${fl.joint}`);
+    for (const fl of b) set.add(`${fl.frame}:${fl.joint}`);
+  }
+  return [...set].map((s) => { const [frame, joint] = s.split(':'); return { frame: +frame, joint }; });
+}
+
+function showAudit(audit) {
+  const order = Object.keys(audit.summary);
+  const counts = {};
+  for (const fl of audit.flags) counts[fl.joint] = (counts[fl.joint] || 0) + 1;
+  const LIMITS = { elbow_L: [-5, 155], elbow_R: [-5, 155], knee_L: [-5, 150], knee_R: [-5, 150], wrist_L: [0, 75], wrist_R: [0, 75], ankle_L: [55, 145], ankle_R: [55, 145], shoulder_L: [0, 180], shoulder_R: [0, 180], hip_L: [40, 180], hip_R: [40, 180] };
+  $('vmm-audit-table').querySelector('tbody').innerHTML = order.map((k) => {
+    const s = audit.summary[k], c = counts[k] || 0;
+    return `<tr><td>${k}</td><td class="num">${LIMITS[k][0]}…${LIMITS[k][1]}</td><td class="num">${s.min}</td><td class="num">${s.max}</td><td class="num">${s.mean}</td><td class="${c ? 'flag' : 'num'}">${c || '—'}</td></tr>`;
+  }).join('');
+  $('vmm-flags').innerHTML = audit.flags.length
+    ? audit.flags.slice(0, 60).map((fl) => `frame ${fl.frame} — <b>${fl.joint}</b> = ${fl.value}° (giới hạn ${fl.limit[0]}…${fl.limit[1]})`).join('<br>')
+      + (audit.flags.length > 60 ? `<br>…và ${audit.flags.length - 60} cờ nữa (tổng ${audit.flags.length}).` : '')
+    : '<span class="ok">0 cờ — không khớp nào vượt giới hạn.</span>';
+  $('vmm-kv-flags').textContent = `${audit.flagCount} / ${audit.newFlagCount}`;
+}
+
+function showMixed(clip, audit) {
+  state.mixed = clip; state.auditMixed = audit;
+  viewMix.setClip(clip);
+  const slider = $('vmm-mix-frame');
+  slider.max = Math.max(0, clip.frames - 1); slider.value = 0;
+  $('vmm-mix-frame-label').textContent = `frame 0/${clip.frames - 1}`;
+  $('vmm-kv-frames').textContent = `${clip.frames}`;
+  $('vmm-kv-dur').textContent = `${(clip.frames / clip.fps).toFixed(2)} s`;
+  const seam = clip.seam ? seamStep(clip, clip.seam.center) : null;
+  $('vmm-kv-seam').textContent = seam ? `${seam.mean}° (max ${seam.max}°)` : '— (trộn theo khớp: không có điểm nối thời gian)';
+  $('vmm-btn-audit').disabled = false;
+  $('vmm-btn-fix').disabled = false;
+  $('vmm-btn-bvh').disabled = false;
+  $('vmm-btn-glb').disabled = false;
+}
+
+$('vmm-btn-mix').addEventListener('click', async () => {
+  $('vmm-error').textContent = '';
+  if (!state.clipA || !state.clipB) { $('vmm-error').textContent = 'Chưa đủ 2 clip — chọn/tải clip A và B trước.'; return; }
+  const mode = currentMode();
+  const blendFrames = +$('vmm-blend').value;
+  const ratio = +$('vmm-ratio').value;
+  let mixedClip = null; // clip trộn giữ giữa các bước runSteps (bước kiểm cần clip của bước trộn)
+  prog.bar.start(3, 'Trộn clip');
+  const res = await runSteps([
+    { label: 'Chuẩn bị clip A + B (về khung 31 khớp, 24 fps)', run: async () => ({ a: state.clipA.frames, b: state.clipB.frames }) },
+    { label: mode === 'time' ? `Trộn theo thời gian (${blendFrames} frame chuyển tiếp, tỉ lệ ${ratio}%)` : `Trộn theo khớp (thân trên A / thân dưới B, tỉ lệ ${ratio}%)`,
+      run: async () => {
+        mixedClip = mode === 'time' ? mixTime(state.clipA, state.clipB, { blendFrames, ratio }) : mixJoints(state.clipA, state.clipB, { ratio });
+        return mixedClip;
+      } },
+    { label: 'Kiểm khớp sau trộn (LIMITS pipeline Python)', run: async ({ progress }) => {
+      const base = baselineFlagsFor(mode, state.clipA, state.clipB, mixedClip, blendFrames);
+      progress(0.5);
+      return auditClip(mixedClip, { baseline: base });
+    } },
+  ], { bar: prog.bar, signal: prog.signal });
+  if (res.cancelled) { $('vmm-status').textContent = 'Đã hủy trộn — clip trộn cũ (nếu có) vẫn giữ nguyên.'; return; }
+  if (res.error) { $('vmm-error').textContent = `Trộn lỗi: ${res.error?.message || res.error}`; return; }
+  const mixed = res.results[1];
+  showMixed(mixed, res.results[2]);
+  showAudit(res.results[2]);
+  prog.bar.complete();
+  $('vmm-status').textContent = `Đã trộn xong: ${describeClip(mixed)} — ${res.results[2].flagCount} cờ, ${res.results[2].newFlagCount} cờ mới do trộn gây ra.`;
+});
+$('vmm-btn-audit').addEventListener('click', () => {
+  if (!state.mixed) return;
+  const mode = currentMode();
+  const base = baselineFlagsFor(mode, state.clipA, state.clipB, state.mixed, +$('vmm-blend').value);
+  const audit = auditClip(state.mixed, { baseline: base });
+  state.auditMixed = audit;
+  showAudit(audit);
+  $('vmm-status').textContent = `Kiểm khớp: ${audit.flagCount} cờ, ${audit.newFlagCount} cờ mới do trộn (so với cờ gốc của A + B ở cùng frame/khớp).`;
+});
+
+// ---------- tự sửa ----------
+$('vmm-btn-fix').addEventListener('click', async () => {
+  if (!state.mixed) return;
+  $('vmm-error').textContent = '';
+  prog.bar.start(2, 'Tự sửa biến dạng');
+  const fix = await runSteps([
+    { label: 'Sửa cờ: xoay khớp cờ về nghỉ + làm mượt cục bộ, kiểm lại từng vòng', run: async () => fixClipFlags(state.mixed) },
+    { label: 'Thăm dò engine Rigbiendang trên frame cờ nặng nhất (tư thế tĩnh)', run: async () => probeRigbiendang(state.mixed) },
+  ], { bar: prog.bar, signal: prog.signal });
+  if (fix.cancelled) { $('vmm-status').textContent = 'Đã hủy tự sửa.'; return; }
+  if (fix.error) { $('vmm-error').textContent = `Tự sửa lỗi: ${fix.error?.message || fix.error}`; return; }
+  const [fixRes, probe] = fix.results;
+  state.probe = probe;
+  if (fixRes.fixed > 0 || fixRes.flagsAfter < fixRes.flagsBefore) {
+    state.mixed = fixRes.clip;
+    const mode = currentMode();
+    const base = baselineFlagsFor(mode, state.clipA, state.clipB, state.mixed, +$('vmm-blend').value);
+    const audit = auditClip(state.mixed, { baseline: base });
+    showMixed(state.mixed, audit);
+    showAudit(audit);
+  }
+  prog.bar.complete();
+  $('vmm-fix-report').textContent =
+    `Sửa tối thiểu của trang (reset khớp cờ về nghỉ + làm mượt cục bộ ±2 frame, tối đa 4 vòng):\n` +
+    `  cờ trước ${fixRes.flagsBefore} → sau ${fixRes.flagsAfter} (đã sửa ${fixRes.fixed}, ${fixRes.fixedFrames} vị trí frame:khớp, ${fixRes.rounds} vòng).` +
+    (fixRes.remaining.length ? `\n  Còn lại: ${fixRes.remaining.slice(0, 10).map((f) => `f${f.frame} ${f.joint}=${f.value}°`).join(', ')}${fixRes.remaining.length > 10 ? ` …(${fixRes.remaining.length - 10} nữa)` : ''}` : '\n  Hết cờ.') +
+    `\nThăm dò engine Rigbiendang (frame cờ nặng nhất, tư thế tĩnh — KHÔNG áp vào clip):\n  ${probe}`;
+  $('vmm-status').textContent = `Tự sửa xong: ${fixRes.flagsBefore} → ${fixRes.flagsAfter} cờ.`;
+});
+
+function probeRigbiendang(clip) {
+  // Frame cờ nặng nhất theo audit hiện tại.
+  const audit = auditClip(clip);
+  if (!audit.flags.length) return 'Không có cờ — không cần thăm dò engine.';
+  const worst = audit.flags.reduce((m, f) => {
+    const over = f.value < f.limit[0] ? f.limit[0] - f.value : f.value - f.limit[1];
+    return over > m.over ? { ...f, over } : m;
+  }, { ...audit.flags[0], over: -1 });
+  const frame = worst.frame;
+  // Tư thế tĩnh tại frame đó (quaternion từng khớp) vs tư thế nghỉ (identity).
+  const pose = {}, rest = {};
+  for (const b of JOINT_ORDER) {
+    const arr = clip.quats[b];
+    pose[b] = [arr[frame * 4], arr[frame * 4 + 1], arr[frame * 4 + 2], arr[frame * 4 + 3]];
+    rest[b] = [0, 0, 0, 1];
+  }
+  const before = detectDeformation({ current: pose, rest });
+  // Cho engine chạy đúng đường fixDeformation trên bản sao tư thế tĩnh này:
+  // resetPose = khôi phục snapshot gốc; setJointPose = ghi quat nghỉ vào bản sao.
+  const scratch = { ...pose };
+  const snapshot = { ...pose };
+  return fixDeformation({
+    getPose: () => ({ ...scratch }),
+    getRestPose: () => ({ ...rest }),
+    resetPose: () => { for (const k of Object.keys(snapshot)) scratch[k] = snapshot[k]; },
+    setJointPose: (name, value) => { scratch[name] = Array.isArray(value) ? value : [0, 0, 0, 1]; },
+  }).then((res) => {
+    const after = detectDeformation({ current: scratch, rest });
+    return `frame ${frame} (${worst.joint}=${worst.value}°, giới hạn ${worst.limit[0]}…${worst.limit[1]}): ` +
+      `engine đo lệch trước ${before.maxDeg}° (${before.joints.map((j) => `${j.name} ${j.deg}°`).join(', ') || 'không khớp nào >15°'}); ` +
+      `fixDeformation: fixed=${res.fixed} (gates không đo được trên clip — ${formatFixReport(res)}); ` +
+      `lệch sau thăm dò ${after.maxDeg}°. Kết luận: engine chỉ sửa được tư thế tĩnh, không sửa clip theo frame — bước sửa clip thật là fixClipFlags ở trên.`;
+  }).catch((e) => `Thăm dò engine lỗi: ${e?.message || e} — bước sửa clip thật (fixClipFlags) vẫn chạy độc lập.`);
+}
+
+// ---------- xuất ----------
+function downloadBlob(blob, name) {
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob);
+  a.download = name;
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(a.href), 5000);
+}
+
+$('vmm-btn-bvh').addEventListener('click', () => {
+  if (!state.mixed) return;
+  try {
+    const { frames } = clipToBVHFrames(state.mixed);
+    const out = buildBVH(canonicalJoints(), { frames, dt: state.mixed.frameTime });
+    downloadBlob(new Blob([out.text], { type: 'text/plain' }), 'mixed-clip.bvh');
+    // Parse lại file vừa xuất để đối chiếu.
+    const re = parseBVH(out.text, 'mixed-clip.bvh');
+    const nTracks = re.parsed.animations[0].tracks.length;
+    const nFrames = re.parsed.animations[0].tracks[0].times.length;
+    $('vmm-export-status').innerHTML =
+      `Đã xuất <b>BVH</b>: ${out.frames} frame, ${out.joints} khớp, ${out.channels} kênh. ` +
+      `Parse lại bằng <code>parseBVH</code>: <b>${nFrames} frame, ${nTracks} track</b> (${re.parsed.sourceBones.length} khớp nguồn) — ` +
+      `${nFrames === state.mixed.frames && re.parsed.sourceBones.length === 31 ? '<span class="ok">khớp đủ 31 khớp, đủ frame ✓</span>' : '<span class="bad">KHÔNG khớp số frame/khớp — kiểm lại!</span>'}`;
+  } catch (e) { $('vmm-error').textContent = `Xuất BVH lỗi: ${e?.message || e}`; }
+});
+
+$('vmm-btn-glb').addEventListener('click', () => {
+  if (!state.mixed) return;
+  try {
+    const clip = state.mixed;
+    const scene = new THREE.Scene();
+    const bones = {};
+    for (const name of JOINT_ORDER) {
+      const o = new THREE.Object3D();
+      o.name = name;
+      bones[name] = o;
+    }
+    for (const name of JOINT_ORDER) {
+      const parent = PARENT[name];
+      const off = clip.offsets[name];
+      bones[name].position.set(off[0], off[1], off[2]);
+      if (parent) bones[parent].add(bones[name]); else scene.add(bones[name]);
+    }
+    const times = [];
+    for (let f = 0; f < clip.frames; f++) times.push(f * clip.frameTime);
+    const tracks = [];
+    for (const name of JOINT_ORDER) {
+      const vals = [];
+      for (let f = 0; f < clip.frames; f++) {
+        const a = clip.quats[name];
+        vals.push(a[f * 4], a[f * 4 + 1], a[f * 4 + 2], a[f * 4 + 3]);
+      }
+      tracks.push(new THREE.QuaternionKeyframeTrack(`${name}.quaternion`, times, vals));
+    }
+    const posVals = [];
+    for (let f = 0; f < clip.frames; f++) posVals.push(clip.rootPos[f * 3], clip.rootPos[f * 3 + 1], clip.rootPos[f * 3 + 2]);
+    tracks.push(new THREE.VectorKeyframeTrack('Hips.position', times, posVals));
+    const anim = new THREE.AnimationClip('mixed-clip', clip.frames * clip.frameTime, tracks);
+    new GLTFExporter().parse(scene, (buf) => {
+      downloadBlob(new Blob([buf], { type: 'model/gltf-binary' }), 'mixed-clip.glb');
+      $('vmm-export-status').innerHTML = `Đã xuất <b>GLB</b>: skeleton 31 khớp + clip ${clip.frames} frame, ${(buf.byteLength / 1024).toFixed(1)} KB. Mở trong Blender rồi xuất lại FBX nếu cần.`;
+    }, (err) => { $('vmm-error').textContent = `Xuất GLB lỗi: ${err?.message || err}`; },
+    { binary: true, animations: [anim] });
+  } catch (e) { $('vmm-error').textContent = `Xuất GLB lỗi: ${e?.message || e}`; }
+});
+
+$('vmm-btn-fbx').addEventListener('click', () => {
+  $('vmm-export-status').innerHTML =
+    'Trình duyệt <b>KHÔNG xuất FBX trực tiếp</b> (repo không có <code>js/exporter/</code> hay FBX writer — three.js cũng không có FBX writer). Cách đổi: bấm “Xuất BVH”, rồi chạy <code>python fbx_writer.py mixed-clip.bvh</code> trong <code>~/workspace/monster-mocap/</code> (hàm <code>write_fbx</code> — xem <code>solve_clip.py</code>), hoặc import BVH/GLB vào Blender → File → Export → FBX.';
+});
+
+$('vmm-mix-play').addEventListener('click', (e) => {
+  if (!state.mixed) { $('vmm-error').textContent = 'Chưa có clip trộn để phát.'; return; }
+  viewMix.togglePlay(e.currentTarget);
+});
+$('vmm-mix-frame').addEventListener('input', (e) => {
+  viewMix.setFrame(+e.target.value);
+  $('vmm-mix-frame-label').textContent = `frame ${viewMix.frame}/${viewMix.clip ? viewMix.clip.frames - 1 : 0}`;
+});
+viewMix.onFrame = (f) => {
+  $('vmm-mix-frame').value = f;
+  $('vmm-mix-frame-label').textContent = `frame ${f}/${viewMix.clip.frames - 1}`;
+};
+
+// ---------- hook cho kiểm chứng tự động (probe headless) ----------
+window.__mixer = {
+  state,
+  async loadBVHText(side, text, name) { const { parsed } = parseBVH(text, name); const clip = bvhToClip(parsed, name); setSideClip(side, clip, 'BVH tải lên qua probe.'); return { frames: clip.frames, fps: clip.fps, warnings: clip.warnings }; },
+  loadProcedural(side, packId, clipId) {
+    $(`vmm-${side}-pack`).value = packId;
+    fillClipSelect($(`vmm-${side}-pack`), $(`vmm-${side}-clip`), clipId);
+    loadProcedural(side);
+    return { frames: state[side === 'a' ? 'clipA' : 'clipB'].frames };
+  },
+  mix(mode, blendFrames, ratio) {
+    const m = mode === 'time' ? mixTime(state.clipA, state.clipB, { blendFrames, ratio }) : mixJoints(state.clipA, state.clipB, { ratio });
+    const base = baselineFlagsFor(mode, state.clipA, state.clipB, m, blendFrames);
+    const audit = auditClip(m, { baseline: base });
+    showMixed(m, audit); showAudit(audit);
+    return { frames: m.frames, seam: m.seam ? seamStep(m, m.seam.center) : null, flags: audit.flagCount, newFlags: audit.newFlagCount };
+  },
+  audit() { const a = auditClip(state.mixed); return { flags: a.flagCount, newFlags: a.newFlagCount }; },
+  fix() { const r = fixClipFlags(state.mixed); state.mixed = r.clip; return { before: r.flagsBefore, after: r.flagsAfter, fixed: r.fixed, rounds: r.rounds }; },
+  exportBVHText() { const { frames } = clipToBVHFrames(state.mixed); return buildBVH(canonicalJoints(), { frames, dt: state.mixed.frameTime }).text; },
+};
+</script>
+</body>
+</html>

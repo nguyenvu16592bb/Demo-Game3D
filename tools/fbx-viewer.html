@@ -1,0 +1,177 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>FBX Viewer — Demo-Game3D</title>
+<link rel="stylesheet" href="../css/main.css">
+<script type="importmap">
+{ "imports": {
+  "three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js",
+  "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/"
+} }
+</script>
+<style>
+.stat-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; font-size: 14px; }
+.stat-grid div { background: var(--panel2); border-radius: 8px; padding: 8px 10px; }
+.stat-grid b { display: block; font-size: 18px; }
+.stat-grid span { color: var(--muted); font-size: 12px; }
+.seg { display: flex; gap: 4px; flex-wrap: wrap; }
+.seg button { flex: 1; min-width: 0; padding: 8px 6px; min-height: 40px; font-size: 13px; }
+.seg button.on { background: var(--accent); color: #fff; border-color: var(--accent); }
+#viewport.drop-active { outline: 3px dashed var(--accent); outline-offset: -6px; }
+#drop-hint { position: absolute; inset: 0; display: none; align-items: center; justify-content: center; background: rgba(79,140,255,.15); font-size: 18px; font-weight: 700; z-index: 3; }
+#drop-hint.show { display: flex; }
+#load-progress { margin-top: 10px; }
+#load-progress .autogen-progress { background: var(--panel2); border: 1px solid var(--border); border-radius: 10px; padding: 10px; }
+#load-progress .apb-track { height: 10px; background: var(--bg); border-radius: 6px; overflow: hidden; margin: 6px 0; }
+#load-progress .apb-fill { height: 100%; width: 0; background: var(--accent); }
+#load-progress .apb-top, #load-progress .apb-meta { display: flex; justify-content: space-between; gap: 8px; font-size: 13px; flex-wrap: wrap; }
+#load-progress .apb-cancel { min-height: 32px; padding: 4px 10px; font-size: 13px; }
+ul.bone-tree { list-style: none; padding-left: 0; margin: 6px 0; max-height: 260px; overflow-y: auto; font-size: 13px; }
+ul.bone-tree li { padding: 3px 6px; border-radius: 6px; cursor: pointer; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+ul.bone-tree li:hover { background: var(--panel2); }
+ul.bone-tree li.selected { background: var(--accent); color: #fff; }
+ul.bone-tree li.hidden-by-search { display: none; }
+#bone-info { font-size: 13px; background: var(--panel2); border-radius: 8px; padding: 8px 10px; margin-top: 8px; }
+#bone-info b { display: block; margin-bottom: 2px; }
+.morph-row { display: flex; gap: 8px; align-items: center; margin-bottom: 8px; font-size: 13px; }
+.morph-row span:first-child { flex: 0 0 42%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.morph-row input[type=range] { flex: 1; min-width: 0; }
+.morph-row output { flex: 0 0 34px; text-align: right; color: var(--muted); }
+.tex-item { display: flex; gap: 8px; align-items: center; font-size: 13px; background: var(--panel2); border-radius: 8px; padding: 6px 8px; margin-bottom: 6px; }
+.tex-item img { width: 48px; height: 48px; object-fit: cover; border-radius: 6px; background: #000; flex: 0 0 48px; }
+.tex-item .tex-meta { min-width: 0; overflow: hidden; }
+.tex-item .tex-meta b { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tex-item .tex-meta span { color: var(--muted); font-size: 12px; }
+@media (max-width: 900px) {
+  /* main.css's own <=900px rule stacks `.layout`, but `.viewer-layout`
+     (defined later in main.css, same specificity) wins and keeps 3 columns
+     — so this page stacks the grid itself instead of touching shared CSS. */
+  .layout.viewer-layout { grid-template-columns: 1fr; }
+  .left-col { border-right: 0; }
+  #viewport { min-height: 320px; }
+}
+#bone-search { width: 100%; margin-bottom: 6px; }
+.playback select { max-width: 100%; }
+</style>
+</head>
+<body>
+<header class="top">
+  <div class="logo">Demo<span>-Game3D</span></div>
+  <h1>FBX Viewer</h1>
+  <button id="btn-what">Công cụ này làm gì</button>
+  <span id="fbx-status" class="status bad">Chưa tải mô hình</span>
+  <button id="btn-import" class="primary">Nhập file FBX</button>
+  <input type="file" id="file-input" accept=".fbx" hidden>
+  <div id="what-box">
+    <p>Xem file .fbx ngay trên trình duyệt: xoay, thu phóng, skeleton, xương, clip hoạt ảnh, morph target và texture nhúng — riêng cho FBX.</p>
+    <p class="muted">Chỉ nhận file .fbx (nhị phân ≥ 6400 hoặc ASCII ≥ 7.0). Mọi xử lý chạy local trong trình duyệt, không tải lên máy chủ. File đã nạp được nhớ trong session này (tên + thống kê) để nạp lại nhanh.</p>
+  </div>
+</header>
+<div class="layout viewer-layout">
+  <div class="left-col">
+    <nav class="side">
+      <a href="3d-viewer.html">Trình xem 3D <span class="tag">Viewer</span></a>
+      <a href="analyzer.html">Phân tích</a>
+      <a href="mesh-cleaner.html">Làm sạch</a>
+      <a href="retopology.html">Retopology</a>
+      <a href="lod.html">LOD</a>
+      <a href="texture.html">Texture</a>
+      <a href="animation.html">Hoạt ảnh</a>
+      <a href="landscape.html">Cảnh quan</a>
+      <a href="gltf-viewer.html">glTF Viewer</a>
+      <a href="fbx-viewer.html" class="active">FBX Viewer</a>
+      <a href="../index.html">← Tất cả công cụ</a>
+    </nav>
+    <aside class="packs">
+      <h2>XEM FBX</h2>
+      <p>Nhập một file .fbx để xem: skeleton, xương, clip, morph và texture nhúng.</p>
+      <section><h3 style="font-size:12px;color:var(--muted)">CHẾ ĐỘ HIỂN THỊ</h3>
+        <div class="seg" id="view-modes">
+          <button type="button" data-mode="solid" class="on">Solid</button>
+          <button type="button" data-mode="wireframe">Wireframe</button>
+          <button type="button" data-mode="xray">X-Ray</button>
+        </div>
+      </section>
+      <section><h3 style="font-size:12px;color:var(--muted)">LỚP HIỂN THỊ</h3>
+        <label><input type="checkbox" id="opt-skeleton" checked> Skeleton (đường nối xương)</label><br>
+        <label><input type="checkbox" id="opt-bones" checked> Điểm xương (chấm tại mỗi khớp)</label><br>
+        <label><input type="checkbox" id="opt-grid" checked> Lưới mặt đất</label><br>
+        <label><input type="checkbox" id="opt-rotate"> Tự xoay</label>
+      </section>
+      <section><h3 style="font-size:12px;color:var(--muted)">FILE ĐÃ CHỌN</h3>
+        <ul id="file-list" class="muted" style="font-size:13px;padding-left:18px"><li>Chưa chọn file nào.</li></ul>
+        <p class="muted" id="last-session">Chưa có file nào trong session này.</p>
+        <div class="actions">
+          <button id="btn-reload-last" disabled>Nạp lại file vừa rồi</button>
+          <button id="btn-clear">Xóa mô hình</button>
+        </div>
+      </section>
+      <section><h3 style="font-size:12px;color:var(--muted)">TIẾN ĐỘ NẠP FILE</h3>
+        <div id="load-progress" style="display:none"></div>
+        <p class="muted">Nạp file lớn chạy theo từng bước (đọc → kiểm tra → phân tích → dựng cảnh), có % và nút Hủy.</p>
+      </section>
+      <div class="actions">
+        <button id="btn-fit">Vừa khít mô hình</button>
+        <button id="btn-screenshot">Chụp ảnh màn hình (PNG)</button>
+      </div>
+    </aside>
+  </div>
+  <main class="workspace">
+    <div id="viewport">
+      <div class="toolbar">
+        <span class="muted" style="background:rgba(38,42,51,.92);border-radius:8px;padding:6px 9px;font-size:13px">Kéo để xoay · Cuộn để thu phóng · Kéo chuột phải để di chuyển · Kéo-thả file .fbx vào đây</span>
+      </div>
+      <div id="empty-state">
+        <h2>Nhập một file .fbx để xem</h2>
+        <p class="muted">Bấm “Nhập file FBX” ở trên hoặc kéo-thả file .fbx vào khung này.</p>
+        <p class="muted">.fbx · Được xử lý trong trình duyệt của bạn. Không có gì được tải lên.</p>
+      </div>
+      <div id="drop-hint">Thả file .fbx vào đây</div>
+    </div>
+    <div class="playback" aria-label="Hoạt ảnh FBX">
+      <b>Clip</b>
+      <select id="clip-select" disabled aria-label="Chọn clip hoạt ảnh"><option>Chưa có clip</option></select>
+      <button id="btn-play" disabled>Phát</button>
+      <button id="btn-pause" disabled>Tạm dừng</button>
+      <button id="btn-stop" disabled>Dừng</button>
+      <input type="range" id="clip-time" min="0" max="1" step="0.001" value="0" disabled aria-label="Thời gian clip">
+      <span class="muted" id="clip-time-val">0:00 / 0:00</span>
+      <label class="muted"><input type="checkbox" id="opt-loop" checked> Lặp lại</label>
+      <select id="clip-speed" disabled aria-label="Tốc độ phát">
+        <option value="0.25">0.25×</option><option value="0.5">0.5×</option>
+        <option value="1" selected>1×</option><option value="1.5">1.5×</option><option value="2">2×</option>
+      </select>
+    </div>
+    <div>
+      <h3 style="margin:4px 0">Các bước quy trình</h3>
+      <div id="steps">
+        <span class="step active">1. Nhập file .fbx</span>
+        <span class="step">2. Xem + skeleton + clip</span>
+        <span class="step">3. Đọc thống kê / chụp ảnh</span>
+      </div>
+      <p class="muted" id="next-label">Tiếp theo: nhập một file .fbx.</p>
+    </div>
+  </main>
+  <aside class="state">
+    <h2>THỐNG KÊ FBX</h2>
+    <div id="results">
+      <p class="muted">Số đỉnh, tam giác, xương, clip, vật liệu, texture nhúng và kích thước file sẽ xuất hiện ở đây khi mô hình được tải.</p>
+    </div>
+    <h2 style="margin-top:16px">XƯƠNG (CÂY PHÂN CẤP)</h2>
+    <input type="search" id="bone-search" placeholder="Tìm xương…" disabled aria-label="Tìm xương">
+    <p class="muted" id="bone-count">Chưa có xương.</p>
+    <ul id="bone-tree" class="bone-tree"></ul>
+    <div id="bone-info" hidden></div>
+    <h2 style="margin-top:16px">MORPH TARGET</h2>
+    <div id="morph-list"><p class="muted">Chưa có morph target.</p></div>
+    <div class="actions" style="margin-top:6px"><button id="btn-morph-reset" disabled>Đặt lại morph về 0</button></div>
+    <h2 style="margin-top:16px">TEXTURE NHÚNG TRONG FBX</h2>
+    <div id="texture-list"><p class="muted">Chưa có texture.</p></div>
+  </aside>
+</div>
+<div id="toast"></div>
+<script type="module" src="../js/fbx-viewer-app.js"></script>
+</body>
+</html>

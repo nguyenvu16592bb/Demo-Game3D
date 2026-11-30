@@ -1,0 +1,139 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>FBX Splitter — Demo-Game3D</title>
+<link rel="stylesheet" href="../css/main.css">
+<script type="importmap">
+{ "imports": {
+  "three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js",
+  "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/"
+} }
+</script>
+<style>
+.stat-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; font-size: 14px; }
+.stat-grid div { background: var(--panel2); border-radius: 8px; padding: 8px 10px; }
+.stat-grid b { display: block; font-size: 18px; }
+.stat-grid span { color: var(--muted); font-size: 12px; }
+#dropzone { border: 2px dashed var(--border); border-radius: 10px; padding: 28px 16px; text-align: center; cursor: pointer; background: var(--panel); }
+#dropzone.drag { border-color: var(--accent); background: var(--panel2); }
+#dropzone h2 { margin: 0 0 6px; font-size: 17px; }
+.clip-table-wrap { overflow-x: auto; background: var(--panel); border: 1px solid var(--border); border-radius: 10px; }
+#clip-table { width: 100%; border-collapse: collapse; font-size: 13px; min-width: 640px; }
+#clip-table th, #clip-table td { padding: 8px 8px; border-bottom: 1px solid var(--border); text-align: left; vertical-align: middle; }
+#clip-table th { color: var(--muted); font-size: 12px; }
+#clip-table td.outname { word-break: break-all; }
+#clip-table input[type=number] { width: 64px; min-height: 36px; padding: 6px; font-size: 13px; }
+#clip-table input[type=checkbox] { width: 20px; height: 20px; }
+.range-cell { white-space: nowrap; }
+#split-progress { display: none; }
+#result-list { list-style: none; padding: 0; margin: 0; display: flex; flex-direction: column; gap: 8px; }
+#result-list li { background: var(--panel); border: 1px solid var(--border); border-radius: 10px; padding: 10px; font-size: 13px; word-break: break-word; }
+#log-list { list-style: none; padding: 0; margin: 0; font-size: 12px; max-height: 260px; overflow-y: auto; }
+#log-list li { padding: 4px 0; border-bottom: 1px solid var(--border); word-break: break-word; }
+@media (max-width: 900px) {
+  /* main.css dat .viewer-layout (290px 1fr 320px) SAU media query 1 cot cua
+     .layout, cung specificity nen no thang o moi co man hinh — trang nao dung
+     .viewer-layout cung tran ngang 634px (loi he thong da biet). Trang nay tu
+     sua rieng trong <style> cua minh (.layout.viewer-layout, specificity cao
+     hon) ma khong doi main.css dung chung. */
+  .layout.viewer-layout { grid-template-columns: 1fr; }
+}
+</style>
+</head>
+<body>
+<header class="top">
+  <div class="logo">Demo<span>-Game3D</span></div>
+  <h1>FBX Splitter</h1>
+  <button id="btn-what">Công cụ này làm gì</button>
+  <span id="char-status" class="status bad">Chưa tải file FBX</span>
+  <button id="btn-import" class="primary">Nhập file FBX</button>
+  <input type="file" id="file-input" accept=".fbx" hidden>
+  <div id="what-box">
+    <p>Tách từng clip animation trong 1 file FBX ra file riêng: chọn clip cần tách, mỗi clip thành 1 file GLB (nhân vật + chỉ clip đó), tên file theo tên clip.</p>
+    <p class="muted">Trình duyệt không xuất được FBX trực tiếp (three.js không có FBX writer) nên file tách ra là <b>GLB</b> — mở được bằng Blender / Unity / gltf-viewer. Có thể cắt khoảng khung cho từng clip trước khi tách, và chọn giữ hay bỏ texture. Mọi xử lý chạy local trong trình duyệt, không tải lên máy chủ.</p>
+  </div>
+</header>
+<div class="layout viewer-layout">
+  <div class="left-col">
+    <nav class="side">
+      <a href="3d-viewer.html">Trình xem 3D <span class="tag">Viewer</span></a>
+      <a href="analyzer.html">Phân tích</a>
+      <a href="mesh-cleaner.html">Làm sạch</a>
+      <a href="retopology.html">Retopology</a>
+      <a href="lod.html">LOD</a>
+      <a href="texture.html">Texture</a>
+      <a href="animation.html">Hoạt ảnh</a>
+      <a href="landscape.html">Cảnh quan</a>
+      <a href="gltf-viewer.html">glTF Viewer</a>
+      <a href="fbx-viewer.html">FBX Viewer</a>
+      <a href="fbx-splitter.html" class="active">FBX Splitter</a>
+      <a href="../index.html">← Tất cả công cụ</a>
+    </nav>
+    <aside class="packs">
+      <h2>TÁCH CLIP FBX</h2>
+      <p>Nhập 1 file .fbx có nhiều clip animation, chọn clip, tách mỗi clip ra 1 file GLB riêng.</p>
+      <section><h3 style="font-size:12px;color:var(--muted)">TÙY CHỌN TÁCH</h3>
+        <label><input type="checkbox" id="opt-keep-textures" checked> Giữ texture khi tách</label><br>
+        <span class="muted">Bỏ tick để file GLB nhẹ hơn (material chỉ còn màu, không còn ảnh texture).</span>
+      </section>
+      <section><h3 style="font-size:12px;color:var(--muted)">FILE ĐÃ CHỌN</h3>
+        <p id="file-info" class="muted">Chưa chọn file nào.</p>
+      </section>
+      <div class="actions">
+        <button id="btn-select-all" disabled>Chọn tất cả clip</button>
+        <button id="btn-deselect-all" disabled>Bỏ chọn tất cả</button>
+      </div>
+    </aside>
+  </div>
+  <main class="workspace">
+    <div id="dropzone">
+      <h2>Kéo-thả file .fbx vào đây</h2>
+      <button id="btn-import2" class="primary">Chọn file FBX</button>
+      <p class="muted">1 file .fbx · Được xử lý trong trình duyệt của bạn. Không có gì được tải lên.</p>
+    </div>
+    <div>
+      <h3 style="margin:4px 0">Các bước quy trình</h3>
+      <div id="steps">
+        <span class="step active">1. Nhập file .fbx</span>
+        <span class="step">2. Chọn clip cần tách</span>
+        <span class="step">3. Tách &amp; tải GLB</span>
+      </div>
+      <p class="muted" id="next-label">Tiếp theo: nhập một file .fbx.</p>
+    </div>
+    <div class="clip-table-wrap">
+      <table id="clip-table">
+        <thead><tr>
+          <th aria-label="Chọn">✓</th><th>Tên clip</th><th>Khung</th><th>FPS</th><th>Thời lượng</th><th>Track</th><th>Cắt khung (từ–đến)</th><th>File GLB sẽ xuất</th>
+        </tr></thead>
+        <tbody id="clip-rows"><tr><td colspan="8" class="muted">Chưa có clip nào — nhập file .fbx để liệt kê.</td></tr></tbody>
+      </table>
+    </div>
+    <div class="actions">
+      <button id="btn-split" class="primary" disabled>Tách clip đã chọn → GLB</button>
+      <button id="btn-download-all" disabled>Tải tất cả</button>
+    </div>
+    <div id="split-progress" class="autogen-progress">
+      <div class="apb-top"><span class="apb-label" id="apb-label">Đang tách…</span><span class="apb-pct" id="apb-pct">0%</span></div>
+      <div class="apb-track"><div class="apb-fill" id="apb-fill"></div></div>
+      <div class="apb-meta"><span class="apb-time" id="apb-time">Đã chạy 0s</span><span class="apb-eta" id="apb-eta"></span><button class="apb-cancel" id="apb-cancel">Hủy</button></div>
+    </div>
+    <div>
+      <h3 style="margin:4px 0">File GLB đã tách</h3>
+      <ul id="result-list"><li class="muted">Chưa có file nào được tách.</li></ul>
+    </div>
+  </main>
+  <aside class="state">
+    <h2>THỐNG KÊ</h2>
+    <div id="results">
+      <p class="muted">Số clip, tam giác, xương và mesh sẽ xuất hiện ở đây khi file FBX được tải.</p>
+    </div>
+    <h2 style="margin-top:16px">NHẬT KÝ</h2>
+    <ul id="log-list"><li class="muted">Chưa có log.</li></ul>
+  </aside>
+</div>
+<div id="toast"></div>
+<script type="module" src="../js/fbx-splitter-app.js"></script>
+</body>
+</html>

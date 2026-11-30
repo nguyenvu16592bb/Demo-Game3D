@@ -1,0 +1,171 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>FBX Pose Editor — Demo-Game3D</title>
+<link rel="stylesheet" href="../css/main.css">
+<script type="importmap">
+{ "imports": {
+  "three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js",
+  "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/"
+} }
+</script>
+<style>
+.stat-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; font-size: 14px; }
+.stat-grid div { background: var(--panel2); border-radius: 8px; padding: 8px 10px; }
+.stat-grid b { display: block; font-size: 18px; }
+.stat-grid span { color: var(--muted); font-size: 12px; }
+#viewport.drop-active { outline: 3px dashed var(--accent); outline-offset: -6px; }
+#drop-hint { position: absolute; inset: 0; display: none; align-items: center; justify-content: center; background: rgba(79,140,255,.15); font-size: 18px; font-weight: 700; z-index: 3; }
+#drop-hint.show { display: flex; }
+#load-progress, #export-progress { margin-top: 10px; }
+ul.bone-tree { list-style: none; padding-left: 0; margin: 6px 0; max-height: 260px; overflow-y: auto; font-size: 13px; }
+ul.bone-tree li { padding: 3px 6px; border-radius: 6px; cursor: pointer; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+ul.bone-tree li:hover { background: var(--panel2); }
+ul.bone-tree li.selected { background: var(--accent); color: #fff; }
+ul.bone-tree li.hidden-by-search { display: none; }
+#bone-search { width: 100%; margin-bottom: 6px; }
+.rot-row { display: flex; gap: 8px; align-items: center; margin-bottom: 10px; font-size: 14px; }
+.rot-row label { flex: 0 0 64px; }
+.rot-row input[type=range] { flex: 1; min-width: 0; }
+.rot-row output { flex: 0 0 52px; text-align: right; color: var(--muted); font-variant-numeric: tabular-nums; }
+#dev-warn { background: #3d1414; border: 1px solid var(--bad); color: #ffa8a8; border-radius: 8px; padding: 8px 10px; font-size: 13px; margin: 8px 0; }
+.dev-nums { display: flex; gap: 12px; flex-wrap: wrap; font-size: 14px; }
+.dev-nums b { font-size: 18px; }
+.preset-row { display: flex; gap: 6px; flex-wrap: wrap; }
+.preset-row input { flex: 1; min-width: 120px; }
+.preset-row select { flex: 1; min-width: 120px; }
+.btn-row { display: flex; flex-wrap: wrap; gap: 6px; }
+.btn-row button { padding: 8px 10px; min-height: 40px; font-size: 13px; }
+@media (max-width: 900px) {
+  .layout.viewer-layout { display: block; }
+  .layout.viewer-layout > .left-col,
+  .layout.viewer-layout > main.workspace,
+  .layout.viewer-layout > aside.state { border: 0; }
+  #viewport { height: 340px; }
+}
+</style>
+</head>
+<body>
+<header class="top">
+  <div class="logo">Demo<span>-Game3D</span></div>
+  <h1>FBX Pose Editor</h1>
+  <button id="btn-what">Công cụ này làm gì</button>
+  <span id="fbx-status" class="status bad">Chưa tải mô hình</span>
+  <button id="btn-import" class="primary">Nhập file FBX</button>
+  <input type="file" id="file-input" accept=".fbx" hidden>
+  <div id="what-box">
+    <p>Chỉnh tư thế khớp của nhân vật trong file .fbx rồi xuất ra file GLB mang tư thế đã chỉnh: chọn xương trên cây phân cấp, kéo trượt xoay X/Y/Z (giới hạn ±60° mỗi trục), lưu preset pose trong session, chụp ảnh PNG tư thế.</p>
+    <p class="muted">Chỉ chỉnh POSE — không rig lại, không sửa rig/mapping, không sửa hình học. Trình duyệt không xuất FBX trực tiếp nên file xuất là GLB (three.js GLTFExporter). Mọi xử lý chạy local trong trình duyệt, không tải lên máy chủ.</p>
+  </div>
+</header>
+<div class="layout viewer-layout">
+  <div class="left-col">
+    <nav class="side">
+      <a href="fbx-viewer.html">FBX Viewer <span class="tag">Viewer</span></a>
+      <a href="fbx-pose-editor.html" class="active">FBX Pose Editor <span class="tag">Pose</span></a>
+      <a href="animation.html">Hoạt ảnh</a>
+      <a href="3d-viewer.html">Trình xem 3D</a>
+      <a href="../index.html">← Tất cả công cụ</a>
+    </nav>
+    <aside class="packs">
+      <h2>DANH SÁCH XƯƠNG</h2>
+      <input type="search" id="bone-search" placeholder="Tìm xương…" aria-label="Tìm xương" disabled>
+      <p class="muted" id="bone-count">Chưa có xương.</p>
+      <ul id="bone-tree" class="bone-tree"></ul>
+      <section><h3 style="font-size:12px;color:var(--muted)">HIỂN THỊ</h3>
+        <label><input type="checkbox" id="opt-skeleton" checked> Skeleton (đường xương)</label><br>
+        <label><input type="checkbox" id="opt-grid" checked> Lưới mặt đất</label>
+      </section>
+      <section><h3 style="font-size:12px;color:var(--muted)">FILE ĐÃ CHỌN</h3>
+        <ul id="file-list" class="muted" style="font-size:13px;padding-left:18px"><li>Chưa chọn file nào.</li></ul>
+      </section>
+      <div id="load-progress"></div>
+      <div class="actions">
+        <button id="btn-clear">Xóa mô hình</button>
+      </div>
+    </aside>
+  </div>
+  <main class="workspace">
+    <div id="viewport">
+      <div class="toolbar">
+        <button id="btn-fit">Vừa khít mô hình</button>
+        <span style="flex:1"></span>
+        <button id="btn-screenshot">Chụp ảnh PNG</button>
+      </div>
+      <div id="empty-state">
+        <h2>Nhập một file .fbx để chỉnh tư thế</h2>
+        <p class="muted">Kéo-thả file vào đây hoặc bấm “Nhập file FBX”.</p>
+      </div>
+      <div id="drop-hint">Thả file .fbx vào đây</div>
+    </div>
+    <div>
+      <p class="muted" style="margin:6px 0 0">Chỉnh tư thế — khác <a href="fbx-animation-player.html">FBX Animation Player</a> chỉ phát clip: trang này không phát clip/timeline, chỉ xoay từng xương, lưu preset rồi xuất GLB.</p>
+      <h3 style="margin:4px 0">Xoay xương đã chọn</h3>
+      <p class="muted" style="margin:0 0 8px">Xương đang chọn: <b id="bone-selected-name">Chưa chọn xương nào</b> · Mỗi trục giới hạn ±60° · Số độ hiển thị bên phải mỗi trượt.</p>
+      <div class="rot-row">
+        <label for="rot-x">Xoay X</label>
+        <input type="range" id="rot-x" min="-60" max="60" step="0.5" value="0" aria-label="Xoay X của xương đã chọn" disabled>
+        <output id="rot-x-val">0.0°</output>
+      </div>
+      <div class="rot-row">
+        <label for="rot-y">Xoay Y</label>
+        <input type="range" id="rot-y" min="-60" max="60" step="0.5" value="0" aria-label="Xoay Y của xương đã chọn" disabled>
+        <output id="rot-y-val">0.0°</output>
+      </div>
+      <div class="rot-row">
+        <label for="rot-z">Xoay Z</label>
+        <input type="range" id="rot-z" min="-60" max="60" step="0.5" value="0" aria-label="Xoay Z của xương đã chọn" disabled>
+        <output id="rot-z-val">0.0°</output>
+      </div>
+      <div class="btn-row">
+        <button id="btn-reset-bone" disabled>Đặt lại xương này về gốc</button>
+        <button id="btn-reset-all">Đặt lại toàn bộ tư thế về gốc</button>
+      </div>
+    </div>
+    <p class="muted">Kéo để xoay · Cuộn để thu phóng · Kéo chuột phải để di chuyển · Bấm xương trong danh sách để chọn (xương được chọn highlight cam trên viewport).</p>
+  </main>
+  <aside class="state">
+    <h2>ĐỘ LỆCH TƯ THẾ SO VỚI GỐC</h2>
+    <div class="dev-nums">
+      <div>Lệch lớn nhất<br><b id="dev-max">0.0°</b></div>
+      <div>Đã chỉnh<br><b id="dev-changed">0 / 0 xương đã chỉnh</b></div>
+    </div>
+    <p class="muted" id="dev-threshold">Ngưỡng cảnh báo biến dạng: 15° (js/rigbiendang.js)</p>
+    <div id="dev-warn" hidden></div>
+    <div id="dev-list"><p class="muted">Nạp file FBX để đo độ lệch tư thế.</p></div>
+
+    <h2 style="margin-top:16px">PRESET POSE (SESSION)</h2>
+    <div class="preset-row">
+      <input type="text" id="preset-name" placeholder="Tên preset (vd. Chào tay phải)" maxlength="60" aria-label="Tên preset">
+      <button id="btn-preset-save" class="primary">Lưu preset</button>
+    </div>
+    <p class="muted">Preset chỉ lưu trong session của trang này (đóng tab là mất).</p>
+    <div class="preset-row">
+      <select id="preset-select" aria-label="Preset đã lưu">
+        <option value="">— Chọn preset đã lưu —</option>
+      </select>
+    </div>
+    <div class="btn-row" style="margin-top:6px">
+      <button id="btn-preset-load" disabled>Nạp preset</button>
+      <button id="btn-preset-delete" disabled>Xóa preset</button>
+    </div>
+
+    <h2 style="margin-top:16px">XUẤT FILE</h2>
+    <p class="muted">Trình duyệt không xuất FBX trực tiếp — file xuất là GLB, mang tư thế đã chỉnh (skeleton + skin được giữ).</p>
+    <div class="btn-row">
+      <button id="btn-export-glb" class="primary">Xuất GLB (tư thế đã chỉnh)</button>
+    </div>
+    <div id="export-progress"></div>
+
+    <h2 style="margin-top:16px">THỐNG KÊ</h2>
+    <div id="results">
+      <p class="muted">Số đỉnh, tam giác, xương và dung lượng file sẽ xuất hiện ở đây khi mô hình được tải.</p>
+    </div>
+  </aside>
+</div>
+<div id="toast"></div>
+<script type="module" src="../js/fbx-pose-editor-app.js"></script>
+</body>
+</html>

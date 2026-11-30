@@ -1,0 +1,166 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>FBX Merger — Demo-Game3D</title>
+<link rel="stylesheet" href="../css/main.css">
+<script type="importmap">
+{ "imports": {
+  "three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js",
+  "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/"
+} }
+</script>
+<style>
+.stat-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; font-size: 14px; }
+/* main.css's .viewer-layout (290px 1fr 320px) is defined AFTER its own
+   <=900px media query, so it wins there and the page overflows ~245px at
+   390px (a known systemic issue on the viewer pages). Override locally
+   for this page only — main.css is shared, do not touch it. */
+@media (max-width: 900px) {
+  .layout.viewer-layout { grid-template-columns: 1fr; }
+  .layout.viewer-layout .left-col { border-right: 0; }
+}
+.stat-grid div { background: var(--panel2); border-radius: 8px; padding: 8px 10px; }
+.stat-grid b { display: block; font-size: 18px; }
+.stat-grid span { color: var(--muted); font-size: 12px; }
+.merge-file { background: var(--panel2); border: 1px solid var(--border); border-radius: 8px; padding: 8px 10px; margin-bottom: 8px; list-style: none; }
+.merge-file b { display: block; word-break: break-all; }
+.merge-file span { display: block; font-size: 12px; }
+.file-remove { margin-top: 6px; min-height: 32px; padding: 4px 10px; font-size: 13px; }
+#file-list { padding: 0; margin: 0; }
+.clip-check { display: block; font-size: 14px; padding: 3px 0; }
+#clip-picker h4 { font-size: 13px; margin: 8px 0 2px; word-break: break-all; }
+#merge-progress { background: var(--panel); border: 1px solid var(--border); border-radius: 10px; padding: 10px; }
+#merge-progress .bar-wrap { height: 12px; background: var(--panel2); border-radius: 6px; overflow: hidden; margin: 6px 0; }
+#progress-bar { display: block; height: 100%; width: 0%; background: var(--accent); transition: width .15s; }
+#progress-row { display: flex; gap: 8px; align-items: center; justify-content: space-between; }
+#merge-log { max-height: 220px; overflow-y: auto; font-size: 13px; padding-left: 18px; margin: 6px 0 0; }
+#merge-log li { margin-bottom: 4px; word-break: break-word; }
+#viewport.dragging { outline: 2px dashed var(--accent); outline-offset: -2px; }
+#drop-hint { position: absolute; left: 8px; bottom: 8px; z-index: 3; font-size: 12px; color: var(--muted); background: rgba(0,0,0,.45); padding: 4px 8px; border-radius: 6px; pointer-events: none; }
+.playback select { flex: 1; min-width: 140px; }
+fieldset.merge-opt { border: 1px solid var(--border); border-radius: 8px; padding: 8px 10px; margin: 14px 0 10px; }
+fieldset.merge-opt legend { font-size: 12px; color: var(--muted); padding: 0 4px; }
+fieldset.merge-opt label { display: block; font-size: 14px; padding: 2px 0; }
+fieldset.merge-opt input[type=number], fieldset.merge-opt input[type=text] { width: 100%; margin-top: 4px; }
+</style>
+</head>
+<body>
+<header class="top">
+  <div class="logo">Demo<span>-Game3D</span></div>
+  <h1>FBX Merger</h1>
+  <button id="btn-what">Công cụ này làm gì</button>
+  <span id="merge-status" class="status bad">Chưa tải mô hình</span>
+  <button id="btn-add" class="primary">Thêm file FBX</button>
+  <input type="file" id="file-input" accept=".fbx" multiple hidden>
+  <div id="what-box">
+    <p>Gộp nhiều file .fbx thành một scene rồi xuất ra file .glb duy nhất: xếp các nhân vật cạnh nhau hoặc chồng lên nhau, giữ lại clip đã chọn, tự đổi tên node/xương/clip trùng (ghi rõ vào log, không ghi đè lặng lẽ).</p>
+    <p class="muted">Trình duyệt không xuất FBX trực tiếp — chỉ xuất GLB. Mở file GLB bằng Blender rồi chọn File → Export → FBX nếu cần file .fbx. Mọi xử lý chạy local trong trình duyệt, không tải lên máy chủ.</p>
+  </div>
+</header>
+<div class="layout viewer-layout">
+  <div class="left-col">
+    <nav class="side">
+      <a href="3d-viewer.html">Trình xem 3D <span class="tag">Viewer</span></a>
+      <a href="analyzer.html">Phân tích</a>
+      <a href="mesh-cleaner.html">Làm sạch</a>
+      <a href="retopology.html">Retopology</a>
+      <a href="lod.html">LOD</a>
+      <a href="texture.html">Texture</a>
+      <a href="animation.html">Hoạt ảnh</a>
+      <a href="landscape.html">Cảnh quan</a>
+      <a href="gltf-viewer.html">glTF Viewer</a>
+      <a href="fbx-merger.html" class="active">FBX Merger</a>
+      <a href="../index.html">← Tất cả công cụ</a>
+    </nav>
+    <aside class="packs">
+      <h2>GỘP FILE FBX</h2>
+      <p>Thêm ít nhất 2 file .fbx, chọn tùy chọn gộp, rồi bấm “Gộp scene”.</p>
+
+      <section><h3 style="font-size:12px;color:var(--muted)">FILE ĐÃ THÊM</h3>
+        <ul id="file-list"><li class="muted">Chưa chọn file nào.</li></ul>
+      </section>
+
+      <fieldset class="merge-opt"><legend>BỐ CỤC GỘP</legend>
+        <label><input type="radio" name="layout" id="layout-side" checked> Xếp cạnh nhau (offset X tự động)</label>
+        <label><input type="radio" name="layout" id="layout-stack"> Chồng lên nhau tại gốc</label>
+        <label><input type="checkbox" id="opt-normalize" checked> Chuẩn hóa chiều cao các file về bằng nhau (theo file đầu tiên — file Mixamo ~1,8 và file nv2 ~180 đơn vị sẽ đứng cao bằng nhau, nếu không file nhỏ sẽ thành chấm vô hình)</label>
+        <label>Khoảng cách giữa các file (để trống = tự động)
+          <input type="number" id="opt-gap" min="0" step="0.1" placeholder="tự động">
+        </label>
+        <label>Offset X nhập tay (vd: 0, 2.5, -2 — đủ số file, chỉ dùng khi xếp cạnh nhau)
+          <input type="text" id="opt-offsets" placeholder="để trống = tự động">
+        </label>
+      </fieldset>
+
+      <fieldset class="merge-opt"><legend>CLIP GIỮ LẠI KHI XUẤT</legend>
+        <label><input type="radio" name="clipmode" id="clip-all" checked> Giữ tất cả clip của mọi file</label>
+        <label><input type="radio" name="clipmode" id="clip-first"> Chỉ giữ clip của file đầu tiên</label>
+        <label><input type="radio" name="clipmode" id="clip-manual"> Chọn tay từng clip</label>
+        <div id="clip-picker"><p class="muted">Chọn “Chọn tay từng clip” ở trên để tích từng clip giữ lại khi xuất.</p></div>
+      </fieldset>
+
+      <div class="actions">
+        <button id="btn-merge" class="primary">Gộp scene</button>
+        <button id="btn-export">Xuất GLB</button>
+        <button id="btn-clear">Xóa tất cả</button>
+      </div>
+      <p class="muted">Xuất ra file .glb duy nhất (tên merged-N-files.glb). Trình duyệt không xuất FBX trực tiếp.</p>
+    </aside>
+  </div>
+  <main class="workspace">
+    <div id="viewport">
+      <div class="toolbar">
+        <button id="btn-fit">Vừa khít scene</button>
+        <span style="flex:1"></span>
+        <button id="btn-wire">Khung dây</button>
+        <button id="btn-grid" class="on">Lưới mặt đất</button>
+      </div>
+      <div id="empty-state">
+        <h2>Thêm ít nhất 2 file .fbx để gộp</h2>
+        <button id="btn-add2" class="primary" onclick="document.getElementById('file-input').click()">Thêm file FBX</button>
+        <p class="muted">Kéo-thả file .fbx vào khung này cũng được. Được xử lý trong trình duyệt của bạn. Không có gì được tải lên.</p>
+      </div>
+      <div id="drop-hint" hidden>Kéo để xoay · Cuộn để thu phóng · Kéo chuột phải để di chuyển</div>
+    </div>
+    <div id="merge-progress" hidden>
+      <div id="progress-row">
+        <span id="progress-step">Đang xử lý…</span>
+        <b id="progress-pct">0%</b>
+        <button id="btn-cancel">Hủy</button>
+      </div>
+      <div class="bar-wrap"><span id="progress-bar"></span></div>
+    </div>
+    <div class="playback">
+      <select id="clip-select" disabled><option>Chưa có clip đã gộp</option></select>
+      <button id="btn-play" disabled>Phát</button>
+      <button id="btn-pause" disabled>Tạm dừng</button>
+      <span id="clip-time" class="muted">0:00 / 0:00</span>
+    </div>
+    <div>
+      <h3 style="margin:4px 0">Các bước quy trình</h3>
+      <div id="steps">
+        <span class="step active">1. Thêm file .fbx</span>
+        <span class="step">2. Gộp scene</span>
+        <span class="step">3. Xem trước + phát clip</span>
+        <span class="step">4. Xuất GLB</span>
+      </div>
+      <p class="muted" id="next-label">Tiếp theo: thêm ít nhất 2 file .fbx.</p>
+    </div>
+    <div>
+      <h3 style="margin:4px 0">Nhật ký gộp (log)</h3>
+      <ol id="merge-log"></ol>
+    </div>
+  </main>
+  <aside class="state">
+    <h2>THỐNG KÊ ĐÃ GỘP</h2>
+    <div id="results">
+      <p class="muted">Kích thước trước/sau và thống kê scene đã gộp sẽ xuất hiện ở đây sau khi bấm “Gộp scene”.</p>
+    </div>
+  </aside>
+</div>
+<div id="toast"></div>
+<script type="module" src="../js/fbx-merger-app.js"></script>
+</body>
+</html>

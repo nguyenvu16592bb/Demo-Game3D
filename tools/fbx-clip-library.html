@@ -1,0 +1,165 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>FBX Clip Library — Demo-Game3D</title>
+<link rel="stylesheet" href="../css/main.css">
+<script type="importmap">
+{ "imports": {
+  "three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js",
+  "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/"
+} }
+</script>
+<style>
+/* FBX Clip Library — chỉ trang này dùng (không sửa css/main.css). */
+#clip-list { display: flex; flex-direction: column; gap: 6px; max-height: 42vh; overflow-y: auto; min-width: 0; padding-right: 2px; }
+.clip-btn { display: block; width: 100%; text-align: left; margin-bottom: 0; }
+.clip-btn.active { border-color: var(--accent); background: var(--panel2); }
+.clip-btn b { display: block; }
+.clip-btn span { font-size: 12px; color: var(--muted); }
+#viewport.drop { outline: 3px dashed var(--accent); outline-offset: -3px; }
+#progress-box { margin-top: 10px; }
+.playback { flex-wrap: wrap; }
+.playback .time-label { font-variant-numeric: tabular-nums; font-size: 14px; white-space: nowrap; }
+.playback .frame-label { font-variant-numeric: tabular-nums; font-size: 13px; color: var(--muted); white-space: nowrap; }
+#lib-search { width: 100%; box-sizing: border-box; margin: 6px 0; }
+#lib-pack, #lib-category { width: 100%; box-sizing: border-box; margin: 3px 0; }
+.attached-item { border: 1px solid var(--border); border-radius: 8px; padding: 8px 10px; margin-bottom: 6px; }
+.attached-item b { display: block; }
+.attached-item span { font-size: 12px; color: var(--muted); display: block; margin: 2px 0 6px; }
+#attached-list { min-width: 0; }
+#sel-name { font-size: 15px; margin: 6px 0 2px; }
+#export-result { font-size: 13px; }
+/* Mobile 390px: css/main.css đặt .layout 1 cột ở <=900px, nhưng rule
+   .viewer-layout (290px 1fr 320px) đứng SAU media query nên thắng lại và
+   trang tràn ngang ~634px, aside.state đè lên nút Phát (không bấm được).
+   Ghi đè ngay tại trang này (không sửa css/main.css — file dùng chung). */
+@media (max-width: 900px) {
+  .layout.viewer-layout { grid-template-columns: 1fr; }
+  .left-col { border-right: 0; border-bottom: 1px solid var(--border); }
+}
+</style>
+</head>
+<body>
+<header class="top">
+  <div class="logo">Demo<span>-Game3D</span></div>
+  <h1>FBX Clip Library</h1>
+  <button id="btn-what">Công cụ này làm gì</button>
+  <span id="char-status" class="status bad">Chưa tải file FBX</span>
+  <button id="btn-import" class="primary">Nhập file .fbx</button>
+  <input type="file" id="file-input" accept=".fbx" hidden>
+  <div id="what-box">
+    <p>Thư viện clip duyệt + gắn lên file FBX đã rig: nhập 1 file .fbx nhân vật, chọn clip trong thư viện (81 clip procedural + 12 clip mocap CMU thật), xem trước trên nhân vật, bấm "Gắn clip" (gắn nhiều clip thì lặp lại), rồi xuất GLB kèm các clip đã gắn.</p>
+    <p class="muted">Clip procedural là clip SINH TẠI CHỖ bằng keyframe sine trong trình duyệt — không phải file FBX gốc của 3DLabTools. Clip CMU là mocap thật (.bvh), được retarget lên rig của bạn trong trình duyệt bằng luồng parseBVH + importMocap có sẵn. Trình duyệt không xuất được FBX trực tiếp — chỉ xuất GLB (mở trong Blender rồi xuất lại FBX nếu cần). File .fbx chỉ nạp 1 file: texture ngoài (.fbm) không kèm theo sẽ không hiện — hình học, xương và clip vẫn chạy bình thường. Mọi xử lý chạy local trong trình duyệt, không tải lên máy chủ.</p>
+  </div>
+</header>
+<div class="layout viewer-layout">
+  <div class="left-col">
+    <nav class="side">
+      <a href="3d-viewer.html">Trình xem 3D <span class="tag">Viewer</span></a>
+      <a href="analyzer.html">Phân tích</a>
+      <a href="mesh-cleaner.html">Làm sạch</a>
+      <a href="retopology.html">Retopology</a>
+      <a href="lod.html">LOD</a>
+      <a href="texture.html">Texture</a>
+      <a href="animation.html">Hoạt ảnh</a>
+      <a href="landscape.html">Cảnh quan</a>
+      <a href="gltf-viewer.html">glTF Viewer</a>
+      <a href="fbx-animation-player.html">FBX Animation Player</a>
+      <a href="fbx-clip-library.html" class="active">FBX Clip Library</a>
+      <a href="../index.html">← Tất cả công cụ</a>
+    </nav>
+    <aside class="packs">
+      <h2>THƯ VIỆN CLIP</h2>
+      <p class="muted" id="lib-count">Đang tải danh mục clip…</p>
+      <label for="lib-pack">Pack</label>
+      <select id="lib-pack"><option value="all">Tất cả pack</option></select>
+      <label for="lib-category">Danh mục</label>
+      <select id="lib-category">
+        <option value="all">Tất cả</option>
+        <option value="walk">Đi / chạy</option>
+        <option value="attack">Tấn công</option>
+        <option value="idle">Đứng / nghỉ / chào</option>
+        <option value="jump">Nhảy / ngã</option>
+        <option value="dance">Múa / bay</option>
+      </select>
+      <input type="search" id="lib-search" placeholder="Tìm clip theo tên… (vd: walk, slash, idle)" aria-label="Tìm clip">
+      <div id="clip-list"></div>
+      <section><h3 style="font-size:12px;color:var(--muted)">CLIP ĐANG CHỌN</h3>
+        <p id="sel-name">Chưa chọn clip nào.</p>
+        <p class="muted" id="sel-meta">Chọn một clip trong thư viện để xem trước.</p>
+        <p class="muted" id="sel-coverage"></p>
+        <div class="actions">
+          <button id="btn-attach" class="primary" disabled>Gắn clip vào file</button>
+        </div>
+      </section>
+      <section><h3 style="font-size:12px;color:var(--muted)">PHÁT LẠI</h3>
+        <label><input type="checkbox" id="opt-loop" checked> Lặp lại clip (loop)</label><br>
+        <label for="speed-select">Tốc độ phát</label>
+        <select id="speed-select">
+          <option value="0.25">0.25x — chậm</option>
+          <option value="0.5">0.5x — nửa tốc độ</option>
+          <option value="1" selected>1x — bình thường</option>
+          <option value="2">2x — nhanh</option>
+        </select>
+      </section>
+      <section><h3 style="font-size:12px;color:var(--muted)">HIỂN THỊ</h3>
+        <label><input type="checkbox" id="opt-grid" checked> Lưới mặt đất</label>
+      </section>
+      <p class="muted">Kéo-thả file .fbx vào khung xem cũng được. Nút Khung dây / Bộ xương nằm trên thanh công cụ của khung xem.</p>
+    </aside>
+  </div>
+  <main class="workspace">
+    <div id="viewport">
+      <div class="toolbar">
+        <button id="btn-fit">Vừa khít mô hình</button>
+        <button id="btn-reset-view">Đặt lại camera</button>
+        <span style="flex:1"></span>
+        <button id="btn-wire2">Khung dây</button>
+        <button id="btn-skeleton2">Bộ xương</button>
+      </div>
+      <div id="empty-state">
+        <h2>Nhập một file .fbx đã rig để gắn clip</h2>
+        <button id="btn-import2" class="primary">Nhập file .fbx</button>
+        <p class="muted">.fbx · 81 clip procedural + 12 clip mocap CMU thật · Được xử lý trong trình duyệt của bạn. Không có gì được tải lên.</p>
+      </div>
+    </div>
+    <div id="progress-box"></div>
+    <div class="playback">
+      <button id="btn-play" class="primary" disabled>Phát</button>
+      <button id="btn-stop" disabled>Dừng</button>
+      <input type="range" id="seek" min="0" max="100" value="0" step="1" disabled aria-label="Tua timeline">
+      <span class="time-label" id="time-label">— / —</span>
+      <span class="frame-label" id="frame-label">Khung — / —</span>
+    </div>
+    <div>
+      <h3 style="margin:4px 0">Các bước quy trình</h3>
+      <div id="steps">
+        <span class="step active">1. Nhập file .fbx</span>
+        <span class="step">2. Chọn clip</span>
+        <span class="step">3. Gắn clip</span>
+        <span class="step">4. Xuất GLB</span>
+      </div>
+      <p class="muted" id="next-label">Tiếp theo: nhập một file .fbx đã rig.</p>
+    </div>
+    <p class="muted">Kéo để xoay · Cuộn để thu phóng · Kéo chuột phải để di chuyển · Kéo-thả file .fbx vào khung xem</p>
+  </main>
+  <aside class="state">
+    <h2>CLIP ĐÃ GẮN</h2>
+    <p class="muted" id="attached-count">Chưa gắn clip nào — chọn clip rồi bấm "Gắn clip".</p>
+    <div id="attached-list"></div>
+    <h2>MAPPING XƯƠNG</h2>
+    <p class="muted" id="map-info">Chưa tải file — mapping xương sẽ hiện ở đây sau khi nhập .fbx.</p>
+    <h2>XUẤT FILE</h2>
+    <div class="actions">
+      <button id="btn-export" class="primary" disabled>Xuất GLB kèm clip đã gắn</button>
+    </div>
+    <p class="muted">Trình duyệt không xuất được FBX trực tiếp — chỉ xuất GLB. Mở file GLB trong Blender rồi xuất lại FBX nếu cần.</p>
+    <p id="export-result"></p>
+  </aside>
+</div>
+<div id="toast"></div>
+<script type="module" src="../js/fbx-clip-library-app.js"></script>
+</body>
+</html>

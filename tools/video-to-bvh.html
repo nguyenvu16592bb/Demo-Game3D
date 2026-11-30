@@ -1,0 +1,116 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Video to BVH Converter — Demo-Game3D</title>
+<style>
+  :root { --bg:#0f1115; --panel:#171a21; --line:#2a2f3a; --text:#e8ecf1; --muted:#9aa3b2; --accent:#4da3ff; --ok:#3fb97f; --err:#e5534b; --warn:#d9a13b; }
+  * { box-sizing:border-box; }
+  body { margin:0; background:var(--bg); color:var(--text); font:15px/1.55 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif; }
+  a { color:var(--accent); }
+  .wrap { max-width:1180px; margin:0 auto; padding:16px; }
+  header h1 { font-size:22px; margin:4px 0; }
+  header p { color:var(--muted); margin:4px 0 0; }
+  .back { font-size:13px; }
+  .panel { background:var(--panel); border:1px solid var(--line); border-radius:10px; padding:14px; margin-top:14px; }
+  .panel h2 { font-size:16px; margin:0 0 8px; }
+  .note { color:var(--muted); font-size:13px; }
+  .note b { color:var(--text); }
+  .drop { border:2px dashed var(--accent); border-radius:10px; padding:26px 14px; text-align:center; color:var(--muted); margin-top:8px; }
+  .drop.over { background:#1d2b40; color:var(--text); }
+  .row { display:flex; flex-wrap:wrap; gap:10px; align-items:center; margin-top:10px; }
+  .row label { font-size:13px; color:var(--muted); }
+  select, input[type=file] { background:#0f1115; color:var(--text); border:1px solid var(--line); border-radius:6px; padding:6px 8px; max-width:100%; }
+  button { cursor:pointer; }
+  .btn { background:var(--accent); color:#04101f; border:0; border-radius:8px; padding:9px 14px; font-weight:600; }
+  .btn.big { padding:12px 18px; font-size:16px; }
+  .btn.secondary { background:#232833; color:var(--text); border:1px solid var(--line); }
+  .btn:disabled { opacity:.5; cursor:default; }
+  #v2b-status { margin-top:10px; font-size:13px; color:var(--muted); min-height:20px; }
+  #v2b-error { margin-top:10px; font-size:13px; color:#ffb4ae; background:#3a1d1b; border:1px solid #5a2b28; border-radius:8px; padding:10px 12px; overflow-wrap:anywhere; }
+  .autogen-progress { margin-top:8px; }
+  .apb-track { background:#0b0d10; border:1px solid var(--line); border-radius:6px; height:12px; overflow:hidden; }
+  .apb-fill { background:var(--accent); height:100%; width:0; }
+  .apb-top, .apb-meta { display:flex; justify-content:space-between; gap:8px; font-size:13px; color:var(--muted); flex-wrap:wrap; }
+  .apb-cancel { background:#3a1d1b; color:#ffb4ae; border:1px solid #5a2b28; border-radius:6px; padding:2px 8px; }
+  table { width:100%; border-collapse:collapse; font-size:13px; }
+  th, td { border:1px solid var(--line); padding:6px 8px; text-align:left; overflow-wrap:anywhere; }
+  th { background:#1d2129; }
+  tr.flagged td { color:#ffb4ae; }
+  .table-wrap { overflow-x:auto; }
+  .limits li { margin-bottom:4px; }
+  @media (max-width:768px) {
+    body { font-size:14px; }
+    .wrap { padding:10px; }
+    header h1 { font-size:19px; }
+    .btn { padding:9px 10px; }
+  }
+</style>
+<script type="importmap">
+{
+  "imports": {
+    "three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js",
+    "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/"
+  }
+}
+</script>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <a class="back" href="../index.html">← Trang chủ Demo-Game3D</a>
+    <h1>Video to BVH Converter</h1>
+    <p>Chỉ một việc, làm tốt: <b>video → BVH 31 khớp</b> (không retarget, không gắn nhân vật — đó là việc của Video Mocap Studio). Mọi xử lý chạy <b>trong trình duyệt</b>, video không rời khỏi máy.</p>
+    <p class="note">Lần đầu tải model pose + runtime tasks-vision cần mạng (~5,5–9 MB, rồi lưu Cache Storage). Trên GPU phần mềm mỗi khung detect mất nhiều giây — video 10 s ở 24 fps có thể mất hàng chục phút; máy yếu nên chọn 5–10 fps + model lite.</p>
+  </header>
+
+  <section class="panel">
+    <h2>1. Chọn video</h2>
+    <div class="drop" id="v2b-drop">Kéo-thả 1 file video mp4/webm vào đây<br>hoặc <button type="button" class="btn secondary" id="v2b-pick">Chọn file video…</button></div>
+    <input type="file" id="v2b-files" accept="video/mp4,video/webm,.mp4,.webm" hidden>
+    <p class="note" id="v2b-file-info">Chưa chọn video.</p>
+    <div class="row">
+      <label>Tốc độ trích <select id="v2b-fps"><option value="5">5 fps (nhanh nhất)</option><option value="10">10 fps</option><option value="15">15 fps</option><option value="24" selected>24 fps (khớp pipeline Python)</option></select></label>
+      <label>Model <select id="v2b-model"><option value="auto" selected>Tự động (thử lite, nhanh thì lên full)</option><option value="lite">Lite (~5,5 MB)</option><option value="full">Full (~9 MB)</option><option value="heavy">Heavy (~29 MB)</option></select></label>
+    </div>
+    <div class="row">
+      <button type="button" class="btn big" id="v2b-start">Trích pose → BVH</button>
+    </div>
+    <div id="v2b-progress" class="autogen-progress"></div>
+    <p class="note" id="v2b-extract-info"></p>
+    <div id="v2b-status">Chưa chạy.</div>
+    <div id="v2b-error" hidden></div>
+  </section>
+
+  <section class="panel">
+    <h2>2. Kết quả + kiểm khớp nhanh</h2>
+    <div id="v2b-result"><p class="note">Chưa có kết quả — chạy trích pose ở trên.</p></div>
+    <p class="note">Làm mượt theo đúng pipeline Python (<code>solve_clip.py</code>): loại frame ngoại lệ &gt; 0,25 m + nội suy, One Euro (minCutoff 1,0 / beta 0,02), Savitzky-Golay <b>chỉ khớp ngón</b>. Kiểm khớp đo góc khuỷu/gối/cổ tay/cổ chân/vai/hông — cờ chỉ BÁO, không tự sửa.</p>
+  </section>
+
+  <section class="panel">
+    <h2>3. Tải về</h2>
+    <div class="row">
+      <button type="button" class="btn big" id="v2b-download-bvh">⬇ Tải BVH</button>
+      <button type="button" class="btn secondary" id="v2b-download-glb">Tải GLB</button>
+      <button type="button" class="btn secondary" id="v2b-download-json">Tải JSON landmarks</button>
+      <button type="button" class="btn secondary" id="v2b-to-studio">Mở trong Video Mocap Studio</button>
+    </div>
+    <p class="note">BVH 31 khớp (parse lại được bằng <code>js/mocap-bvh.js</code>). GLB là skeleton + animation, không kèm mesh. JSON landmarks là dữ liệu thô để dùng lại (solve lại / gửi Studio). <b>Không xuất FBX trực tiếp</b> trong trình duyệt (không có FBX writer) — đường đổi: BVH → <code>fbx_writer.py</code> (<code>~/workspace/monster-mocap/fbx_writer.py</code>). Nút "Mở trong Video Mocap Studio" chỉ chuyển clip qua <code>sessionStorage</code> (key <code>videomocap.clip.v1</code>) rồi mở Studio — Studio hiện chưa đọc key này, xem DOCS.</p>
+  </section>
+
+  <section class="panel">
+    <h2>Giới hạn thật</h2>
+    <ul class="limits">
+      <li>Model pose + runtime tasks-vision tải từ CDN lần đầu (cần mạng); lỗi tải được phân loại rõ: <code>MODEL_LOAD</code> / <code>WASM_LOAD</code> / <code>WEBGL_UNAVAILABLE</code> / <code>VIDEO_DECODE</code> / <code>NO_POSE</code>.</li>
+      <li>Khung không thấy người được đếm vào "không thấy người", không bịa pose; khung tĩnh được tái dùng landmarks khung trước (ghi rõ số khung).</li>
+      <li>MediaPipe Pose không có ngón tay thật và không bắt được xoắn cẳng tay/cẳng chân quanh trục của nó; người phải quay mặt về camera.</li>
+      <li>Hủy giữa chừng giữ lại các khung đã trích được (clip nháp, tải được JSON landmarks khi ≥ 2 khung).</li>
+      <li>Chưa thử trên điện thoại thật — tốc độ trên máy thật nhanh hơn SwiftShader nhiều nhưng chưa đo.</li>
+    </ul>
+  </section>
+</div>
+<script type="module" src="../js/video-to-bvh.js"></script>
+</body>
+</html>

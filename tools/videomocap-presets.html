@@ -1,0 +1,153 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Video Mocap Presets — Demo-Game3D</title>
+<link rel="stylesheet" href="../css/main.css">
+<script type="importmap">
+{ "imports": {
+  "three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js",
+  "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/"
+} }
+</script>
+<style>
+.presets-grid { display: grid; grid-template-columns: 1fr; gap: 12px; }
+.presets-grid > * { min-width: 0; }
+/* Như trang AI Fixer: grid item min-width:auto bị bảng rộng đẩy tràn. */
+.layout.viewer-layout > * { min-width: 0; }
+.card { background: var(--panel); border: 1px solid var(--border); border-radius: 10px; padding: 12px; }
+.card h2 { font-size: 15px; margin: 0 0 8px; }
+.card h3 { font-size: 13px; margin: 12px 0 6px; color: var(--muted); }
+.preset-card { background: var(--panel2); border: 1px solid var(--border); border-radius: 10px; padding: 12px; margin-bottom: 12px; }
+.preset-card.active { border-color: var(--accent); }
+.preset-card h3 { font-size: 15px; margin: 0 0 6px; color: var(--text); }
+.badge-custom { font-size: 11px; background: var(--accent); color: #fff; border-radius: 10px; padding: 2px 8px; }
+.actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px; }
+.table-wrap { overflow-x: auto; }
+.table-wrap.scroll table.mapping { min-width: 560px; }
+@media (max-width: 900px) {
+  /* Như trang AI Fixer: .viewer-layout thắng media query của main.css. */
+  .layout.viewer-layout { grid-template-columns: 1fr; }
+}
+table.mapping { width: 100%; border-collapse: collapse; font-size: 13px; }
+table.mapping th, table.mapping td { text-align: left; padding: 6px 8px; border-bottom: 1px solid var(--border); vertical-align: top; overflow-wrap: anywhere; }
+table.mapping th { color: var(--muted); font-weight: 600; }
+.field-row { display: flex; flex-wrap: wrap; gap: 12px; align-items: end; }
+.field-row label { display: flex; flex-direction: column; gap: 4px; font-size: 13px; color: var(--muted); }
+.field-row select, .field-row input { min-height: 36px; padding: 6px 8px; border-radius: 8px; border: 1px solid var(--border); background: var(--panel2); color: var(--text); max-width: 100%; }
+.field-row input { width: 140px; }
+#ed-name { width: 200px; }
+.sum-row { display: flex; flex-wrap: wrap; gap: 8px; }
+.sum-chip { background: var(--panel2); border: 1px solid var(--border); border-radius: 8px; padding: 8px 12px; font-size: 13px; }
+.sum-chip b { font-size: 16px; display: block; }
+#run-progress { min-height: 8px; }
+.honest { border-left: 3px solid var(--warn); padding: 8px 12px; background: var(--panel2); border-radius: 0 8px 8px 0; font-size: 13px; }
+.warn-text { color: var(--warn); }
+@media (max-width: 480px) {
+  .field-row input { width: 110px; }
+  #ed-name { width: 100%; }
+}
+</style>
+</head>
+<body>
+<header class="top">
+  <div class="logo">Demo<span>-Game3D</span></div>
+  <h1>Video Mocap Presets</h1>
+  <button id="btn-what">Công cụ này làm gì</button>
+  <span id="char-status" class="status bad">Chưa chọn video</span>
+  <button id="btn-video" class="primary">Chọn video</button>
+  <input type="file" id="video-input" accept="video/*" hidden>
+  <div id="what-box">
+    <p>Trích mocap từ video theo preset từng loại video: Múa quyền, Đi bộ, Đánh nhau, Nhảy múa + 1 preset tùy chỉnh do bạn tự lưu. Mỗi preset là 1 bộ tham số đầy đủ (model, fps lấy mẫu, làm mượt, ngưỡng audit) — bấm “Chạy preset” là chạy toàn bộ pipeline trích mocap với đúng tham số đó.</p>
+    <p class="muted">Chạy hoàn toàn trong trình duyệt bằng MediaPipe PoseLandmarker — không phải AI cloud, không tải video lên máy chủ. Model .task cần mạng lần đầu, sau đó được cache.</p>
+  </div>
+</header>
+<div class="layout viewer-layout">
+  <div class="left-col">
+    <nav class="side">
+      <a href="animation.html">Hoạt ảnh</a>
+      <a href="fbx-to-bvh.html">FBX → BVH</a>
+      <a href="mocap-ai-fixer.html">Mocap AI Fixer</a>
+      <a href="videomocap-presets.html" class="active">Video Mocap Presets</a>
+      <a href="../index.html">← Tất cả công cụ</a>
+    </nav>
+    <aside class="packs">
+      <h2>VIDEO MOCAP PRESETS</h2>
+      <p>Preset pipeline theo loại video. Chọn video, chọn preset, bấm “Chạy preset” — trang trích pose bằng MediaPipe, dựng clip, audit góc khớp theo ngưỡng của preset, rồi xuất BVH/GLB + báo cáo report.json.</p>
+      <div class="honest"><b>Trung thực:</b> trích bằng MediaPipe PoseLandmarker chạy local trong trình duyệt; video không rời khỏi máy. Clip xuất ra là skeleton rút gọn 7 khớp (không phải CMU 31 khớp) — xem mục giới hạn cuối trang.</div>
+    </aside>
+  </div>
+  <main class="workspace">
+    <div class="presets-grid">
+      <section class="card">
+        <h2>1. Video nguồn</h2>
+        <p id="video-info" class="muted">Chưa chọn video.</p>
+        <p class="muted">Video nên quay 1 người, toàn thân trong khung hình, đủ sáng. Trích ở 24 fps trên máy yếu (SwiftShader) rất chậm — vài giây/frame; thanh tiến trình hiện tốc độ thật + ETA, bấm Hủy để dừng và giữ clip dở dang.</p>
+      </section>
+
+      <section class="card">
+        <h2>2. Preset có sẵn</h2>
+        <div id="preset-list"></div>
+      </section>
+
+      <section class="card" id="editor">
+        <h2>3. Preset tùy chỉnh (chỉ lưu trong phiên này)</h2>
+        <p id="editor-note" class="muted"></p>
+        <div class="field-row">
+          <label>Tên preset<input id="ed-name" value="Preset tùy chỉnh"></label>
+          <label>Model
+            <select id="ed-model">
+              <option value="lite">lite (5.5 MB — nhanh)</option>
+              <option value="full">full (9.0 MB — chính xác)</option>
+              <option value="heavy">heavy (29.2 MB — chậm nhất)</option>
+            </select>
+          </label>
+          <label>FPS lấy mẫu (5–24)<input id="ed-fps" type="number" min="5" max="24" value="24"></label>
+          <label>Làm mượt
+            <select id="ed-smooth">
+              <option value="one-euro">Mạnh (One Euro)</option>
+              <option value="moving-average">Vừa (trung bình trượt)</option>
+              <option value="none">Nhẹ/Không</option>
+            </select>
+          </label>
+          <label>Ngưỡng audit
+            <select id="ed-audit">
+              <option value="strict">Chặt (giới hạn gốc)</option>
+              <option value="medium">Vừa (nới 10%)</option>
+              <option value="loose">Lỏng (nới 25%)</option>
+            </select>
+          </label>
+          <label>Loại frame ngoại lai (0–1)<input id="ed-outlier" type="number" min="0" max="1" step="0.05" value="0.25"></label>
+          <label>Clip mẫu<input id="ed-sample" value="" placeholder="vd MonsterWalk"></label>
+        </div>
+        <div class="actions">
+          <button id="btn-save-custom" class="primary">Lưu preset tùy chỉnh (chỉ phiên này)</button>
+          <button id="btn-reset-editor">Khôi phục từ preset đang chọn</button>
+        </div>
+        <p id="editor-error" class="warn-text"></p>
+        <p class="muted">Preset tùy chỉnh lưu trong sessionStorage: tải lại trang trong cùng tab thì còn, đóng tab là mất. Không ghi file vào repo.</p>
+      </section>
+
+      <section class="card">
+        <h2>4. Chạy &amp; kết quả</h2>
+        <div id="run-progress"></div>
+        <div id="result-box"><p class="muted">Chưa chạy preset nào.</p></div>
+      </section>
+
+      <section class="card">
+        <h2>Trung thực &amp; giới hạn</h2>
+        <ul>
+          <li>Trích pose bằng MediaPipe PoseLandmarker (tasks-vision 1.2.3) chạy local trong trình duyệt — <b>không phải AI cloud, video không rời khỏi máy</b>. File model .task (~5.5–29 MB) cần mạng lần đầu, sau đó Cache Storage giữ lại.</li>
+          <li>Clip xuất ra là <b>skeleton rút gọn 7 khớp</b> (hips/spine/tay/chân/đầu — đúng 7 role mà landmarksToClip tạo ra), <b>không phải skeleton CMU 31 khớp</b> như pipeline Python. Muốn 31 khớp: dùng pipeline Python (solve_clip.py) thay vì trang này.</li>
+          <li>Trên máy yếu / SwiftShader, trích 24 fps rất chậm (đo 2026-11-29: ~1 frame/7 s ở 15 fps). Thanh tiến trình hiện tốc độ thật + ETA; Hủy giữ lại clip dở dang.</li>
+          <li>Ngưỡng audit của preset chỉ nới/loại giới hạn góc khi audit — không thay đổi cách trích pose.</li>
+          <li>Xuất FBX trực tiếp trong trình duyệt: không có (xem Mocap AI Fixer mục Xuất).</li>
+        </ul>
+      </section>
+    </div>
+  </main>
+</div>
+<script type="module" src="../js/videomocap-presets-page.js"></script>
+</body>
+</html>

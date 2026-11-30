@@ -1,0 +1,151 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>FBX Auto Gen AI — Demo-Game3D</title>
+<link rel="stylesheet" href="../css/main.css">
+<script type="importmap">
+{ "imports": {
+  "three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js",
+  "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/"
+} }
+</script>
+<style>
+@media (max-width: 900px) { .viewer-layout { grid-template-columns: 1fr; } }
+.stat-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; font-size: 14px; }
+.stat-grid div { background: var(--panel2); border-radius: 8px; padding: 8px 10px; }
+.stat-grid b { display: block; font-size: 18px; }
+.stat-grid span { color: var(--muted); font-size: 12px; }
+.honesty { background: var(--panel2); border: 1px solid var(--border); border-radius: 8px; padding: 8px 10px; font-size: 13px; }
+.honesty b { color: var(--ok); }
+#dropzone { border: 2px dashed var(--border); border-radius: 10px; padding: 14px; text-align: center; color: var(--muted); font-size: 13px; }
+#dropzone.drag, #viewport.drag { border-color: var(--accent); background: rgba(79,140,255,.08); }
+#steps-list { list-style: none; padding: 0; margin: 6px 0; font-size: 13px; }
+#steps-list li { padding: 6px 8px; border-radius: 6px; margin-bottom: 4px; background: var(--panel2); }
+#steps-list li[data-state="run"] { outline: 2px solid var(--accent); }
+#steps-list li[data-state="done"] { border-left: 4px solid var(--ok); }
+#steps-list li[data-state="warn"] { border-left: 4px solid var(--warn); }
+pre.report, #analysis, #plan, #autofix-report, #report { white-space: pre-wrap; word-break: break-word; font-size: 13px; background: var(--panel2); border-radius: 8px; padding: 10px; margin: 6px 0; }
+#step-now { font-size: 13px; color: var(--muted); }
+.actions { display: flex; flex-wrap: wrap; gap: 8px; margin: 8px 0; }
+.actions a { display: inline-block; padding: 6px 10px; border: 1px solid var(--border); border-radius: 8px; text-decoration: none; background: var(--panel2); }
+#blend-convert ol { font-size: 13px; padding-left: 18px; }
+button.primary { background: var(--accent); color: #fff; border-color: var(--accent); }
+</style>
+</head>
+<body>
+<header class="top">
+  <div class="logo">Demo<span>-Game3D</span></div>
+  <h1>FBX Auto Gen AI</h1>
+  <button id="btn-what">Công cụ này làm gì</button>
+  <span id="char-status" class="status bad">Chưa tải mô hình</span>
+  <button id="btn-import" class="primary">Import FBX / Blend / GLB</button>
+  <button id="btn-autogen" class="primary" disabled>▶ Auto Gen AI</button>
+  <input type="file" id="file-input" accept=".fbx,.blend,.glb" hidden>
+  <div id="what-box">
+    <p>Một nút <b>Auto Gen AI</b> chạy toàn bộ pipeline FBX tự động trong trình duyệt: nhập FBX → phân tích (rig / clip / texture / tỉ lệ / hướng / biến dạng) → tự sửa theo nguyên nhân đo được → tự rig nếu mesh-only → mapping → phát thử clip → xuất GLB.</p>
+    <p class="muted"><b>Luật đo được, chạy trong trình duyệt — không phải AI cloud.</b> Không gọi API ngoài, không tải file lên máy chủ. Trình duyệt không xuất FBX trực tiếp — xuất GLB rồi đổi sang FBX bằng Blender (Import GLB → Export FBX) nếu cần.</p>
+  </div>
+</header>
+<div class="layout viewer-layout">
+  <div class="left-col">
+    <nav class="side">
+      <a href="fbx-viewer.html">FBX Viewer</a>
+      <a href="fbx-converter.html">FBX Converter</a>
+      <a href="fbx-inspector.html">FBX Inspector</a>
+      <a href="fbx-to-bvh.html">FBX to BVH</a>
+      <a href="fbx-animation-player.html">FBX Animation Player</a>
+      <a href="fbx-auto-gen-ai.html" class="active">FBX Auto Gen AI <span class="tag">MỚI</span></a>
+      <a href="../index.html">← Tất cả công cụ</a>
+    </nav>
+    <aside class="packs">
+      <h2>FBX AUTO GEN AI</h2>
+      <p class="honesty"><b>Luật đo được, chạy trong trình duyệt — không phải AI cloud.</b><br><span class="muted">Tự sửa theo luật đo được, chạy ngay trong trình duyệt — không phải AI trên cloud, không gọi API ngoài.</span></p>
+      <div id="dropzone">Kéo-thả file .fbx / .blend / .glb vào đây<br>hoặc bấm <b>Import FBX / Blend / GLB</b> ở trên</div>
+      <section><h3 style="font-size:12px;color:var(--muted)">FILE ĐÃ CHỌN</h3>
+        <ul id="file-list" class="muted" style="font-size:13px;padding-left:18px"><li>Chưa chọn file nào.</li></ul>
+      </section>
+      <section><h3 style="font-size:12px;color:var(--muted)">CÁC BƯỚC PIPELINE</h3>
+        <ol id="steps-list" class="muted" style="font-size:13px;padding-left:18px">
+          <li data-step="blend" data-state="wait" hidden>0. Phân tích .blend</li>
+          <li>1. Nhập FBX</li>
+          <li>2. Phân tích</li>
+          <li>3. Tự sửa biến dạng</li>
+          <li>4. Tự rig (nếu mesh-only)</li>
+          <li>5. Mapping + gắn clip</li>
+          <li>6. Xuất GLB</li>
+        </ol>
+        <p id="step-now" class="muted">Chưa chạy.</p>
+      </section>
+      <div class="actions">
+        <button id="btn-reset-view">Đặt lại camera</button>
+        <button id="btn-download" disabled>Tải GLB đã xuất</button>
+      </div>
+      <p id="sizes" class="muted"></p>
+    </aside>
+  </div>
+  <main class="workspace">
+    <div id="viewport">
+      <div class="toolbar">
+        <button id="btn-fit">Vừa khít mô hình</button>
+        <span style="flex:1"></span>
+        <button id="btn-import2" class="primary">Import FBX / Blend / GLB</button>
+      </div>
+      <div id="empty-state">
+        <h2>Nhập một file .fbx / .glb để chạy Auto Gen AI</h2>
+        <p class="muted">.fbx · .glb · .blend (chỉ phân tích, cần chuyển đổi trong Blender trước) · Mọi xử lý chạy trong trình duyệt của bạn. Không có gì được tải lên.</p>
+      </div>
+    </div>
+    <div>
+      <h3 style="margin:4px 0">Tiến độ Auto Gen AI</h3>
+      <div id="autogen-bar-slot"></div>
+      <p class="muted">Nút Hủy trên thanh tiến độ dừng pipeline giữa các bước — các bước đã xong vẫn giữ nguyên.</p>
+    </div>
+    <div>
+      <h3 style="margin:4px 0">Kế hoạch sửa</h3>
+      <div id="plan" class="muted">Chưa có kế hoạch — nhập file rồi bấm Auto Gen AI.</div>
+    </div>
+    <div>
+      <h3 style="margin:4px 0">Báo cáo tự sửa biến dạng</h3>
+      <div id="autofix-report" class="muted">Chưa chạy.</div>
+    </div>
+    <div>
+      <h3 style="margin:4px 0">Báo cáo phân tích .blend</h3>
+      <div id="blend-report" class="muted">Chưa phân tích file .blend nào — kéo file .blend vào để xem phiên bản Blender, số block, tên object/mesh/armature/action. Trình duyệt không đọc hết file .blend — cần chuyển đổi trong Blender trước.</div>
+    </div>
+    <div id="blend-convert" hidden>
+      <h3 style="margin:4px 0">Chuyển đổi .blend trong Blender</h3>
+      <p class="muted">Trình duyệt chỉ đọc được header, danh sách block và tên trong file .blend — <b>không đọc được đỉnh mesh, skin weight, curve animation</b>, modifiers, materials/textures hay shape keys. Muốn có hình học, rig và animation thật, xuất GLB hoặc FBX từ Blender rồi kéo file đã xuất lại vào trang.</p>
+      <div class="actions">
+        <a href="../scripts/export_blend_to_glb.py" download="export_blend_to_glb.py">Tải script xuất GLB</a>
+        <a href="../scripts/export_blend_to_fbx.py" download="export_blend_to_fbx.py">Tải script xuất FBX</a>
+        <button id="btn-copy-blend-cli">Sao chép lệnh GLB</button>
+      </div>
+      <pre class="report" id="blend-cli">blender --background &lt;tên file&gt; --python export_blend_to_glb.py -- out.glb</pre>
+      <pre class="report" id="blend-cli-fbx">blender --background &lt;tên file&gt; --python export_blend_to_fbx.py -- out.fbx</pre>
+      <ol class="muted">
+        <li><b>Cách 1 — Dòng lệnh:</b> chạy 1 trong 2 lệnh trên trong thư mục chứa file .blend và script (đã tải về). File xuất ra là out.glb / out.fbx.</li>
+        <li><b>Cách 2 — Blender UI:</b> mở file .blend trong Blender → workspace Scripting → Open script đã tải → bấm Run Script. File xuất ra cùng thư mục với file .blend.</li>
+      </ol>
+      <p class="muted">Khuyên dùng GLB: xuất GLB rồi kéo lại vào trang (pipeline chạy như bình thường). Hoặc xuất FBX rồi kéo lại. Nếu đã phân tích .blend trước, trang sẽ ghi "Tiếp tục từ file .blend …" trong báo cáo.</p>
+    </div>
+    <div>
+      <h3 style="margin:4px 0">Báo cáo cuối</h3>
+      <div id="report" class="muted">Chưa chạy.</div>
+    </div>
+    <p class="muted">Kéo để xoay · Cuộn để thu phóng · Kéo chuột phải để di chuyển</p>
+  </main>
+  <aside class="state">
+    <h2>PHÂN TÍCH</h2>
+    <div id="analysis">
+      <p class="muted">Rig, clip, texture nhúng, tỉ lệ/chiều cao, hướng (up-axis) và biến dạng sẽ xuất hiện ở đây khi nhập file .fbx / .glb.</p>
+    </div>
+    <h2 style="margin-top:16px">LƯU Ý XUẤT FILE</h2>
+    <p class="muted">Trình duyệt không xuất FBX trực tiếp — trang xuất GLB rồi đổi sang FBX bằng Blender (File → Import GLB → Export FBX) nếu cần.</p>
+  </aside>
+</div>
+<div id="toast"></div>
+<script type="module" src="../js/fbx-auto-gen-ai-app.js"></script>
+</body>
+</html>
