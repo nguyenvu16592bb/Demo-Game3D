@@ -455,6 +455,7 @@ function measureInputForRig(joints, segments, skinJoints = null, skinWeights = n
   return {
     positions: geo.positions, indices: geo.indices,
     joints, segments, jointNames: joints.map((j) => j.name),
+    jointPositions: Object.fromEntries(joints.map((j) => [j.name, j.position])),
     skinJoints, skinWeights,
     height: S.height, feetMinY: 0, mapping: S.mapping || null,
   };
@@ -1069,7 +1070,7 @@ $('bai-ikfk-btn')?.addEventListener('click', () => {
   const fr = footRollAngles(Math.max(0, Math.min(100, rollPct)) / 100);
   lines.push(`<b>Foot-roll ${rollPct}%:</b> gót ${fr.heelDeg.toFixed(1)}° · bàn ${fr.ballDeg.toFixed(1)}° · ngón ${fr.toeDeg.toFixed(1)}°`);
   setResult('bai-step3-result', lines.join('<br>'));
-  log(`Control Rig: ${ctrl.controls.length} control, foot-roll ${roll}°.`);
+  log(`Control Rig: ${ctrl.controls.length} control, foot-roll ${rollPct}°.`);
 });
 $('bai-mirror-btn')?.addEventListener('click', () => {
   if (!S.rig) { setResult('bai-step3-result', 'Chưa có rig — chạy AI Rig ở Bước 2 trước.'); return; }
@@ -1694,12 +1695,12 @@ $('bai-export-baked-btn')?.addEventListener('click', async () => {
 });
 $('bai-export-bvh-btn')?.addEventListener('click', () => {
   if (!S.currentClip || !S.rig) { setResult('bai-step5-result', 'Cần rig + 1 clip đang chọn.'); return; }
-  const frames = procClipToBVHFrames(S.currentClip, S.mapping || {}, S.rig.joints);
-  const bvh = buildBVH(S.rig.joints, frames);
-  const blob = new Blob([bvh], { type: 'text/plain' });
+  const sampled = procClipToBVHFrames(S.currentClip, S.mapping || {}, S.rig.joints);
+  const bvh = buildBVH(S.rig.joints, sampled.frames, { dt: sampled.dt });
+  const blob = new Blob([bvh.text], { type: 'text/plain' });
   downloadBlob(blob, `basicai-${S.currentClip.id}.bvh`);
-  setResult('bai-step5-result', `Đã xuất BVH “${S.currentClip.name}” (${frames.length} frame, ${S.rig.jointCount} xương).`);
-  log(`Xuất BVH ${frames.length} frame.`);
+  setResult('bai-step5-result', `Đã xuất BVH “${S.currentClip.name}” (${bvh.frames} frame, ${S.rig.jointCount} xương).`);
+  log(`Xuất BVH ${bvh.frames} frame.`);
 });
 $('bai-export-blender-btn')?.addEventListener('click', () => {
   if (!S.rig) { setResult('bai-step5-result', 'Chưa có rig — chạy AI Rig ở Bước 2 trước.'); return; }

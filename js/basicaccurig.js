@@ -1261,12 +1261,29 @@ $('bac-export-glb-btn')?.addEventListener('click', async () => {
 });
 $('bac-export-bvh-btn')?.addEventListener('click', () => {
   if (!S.currentClip || !S.rig) { setResult('bac-step6-result', 'Cần rig + 1 clip đang chọn (phát clip ở Bước 5 trước).'); return; }
-  const renamed = renameJointsToExport(S.rig.joints, S.mapping || {}, S.exportPreset);
-  const frames = procClipToBVHFrames(S.currentClip, S.mapping || {}, renamed);
-  const bvh = buildBVH(renamed, frames);
-  downloadBlob(new Blob([bvh], { type: 'text/plain' }), `basicaccurig-${S.exportPreset}-${S.currentClip.id}.bvh`);
-  setResult('bac-step6-result', `Đã xuất BVH “${esc(S.currentClip.name)}” (${frames.length} frame, ${renamed.length} xương, tên xương theo preset ${esc(S.exportPreset)}).`);
-  log(`Xuất BVH ${frames.length} frame (preset ${S.exportPreset}).`);
+  try {
+    const renamed = renameJointsToExport(S.rig.joints, S.mapping || {}, S.exportPreset);
+    // Đổi tên xương thì role map cũng phải đổi theo tên mới: procClipToBVHFrames
+    // tra track theo tên trong map, mà map gốc giữ tên xương cũ nên không khớp
+    // khớp nào — BVH xuất ra sẽ đứng yên (toàn góc 0). Dịch map qua tên mới
+    // (mẫu đúng ở js/basicrig.js).
+    const renamedByOrig = new Map(S.rig.joints.map((j, i) => [j.name, renamed[i].name]));
+    const renamedMap = {};
+    for (const [role, bone] of Object.entries(S.mapping || {})) {
+      if (bone && renamedByOrig.has(bone)) renamedMap[role] = renamedByOrig.get(bone);
+    }
+    // procClipToBVHFrames trả {frames, dt} — phải destructure, không đưa cả
+    // object vào buildBVH (lỗi cũ "frames is not iterable"); buildBVH trả
+    // {text, ...} — Blob phải nhận bvh.text, không phải object.
+    const { frames, dt } = procClipToBVHFrames(S.currentClip, renamedMap, renamed);
+    const bvh = buildBVH(renamed, frames, { dt });
+    downloadBlob(new Blob([bvh.text], { type: 'text/plain' }), `basicaccurig-${S.exportPreset}-${S.currentClip.id}.bvh`);
+    setResult('bac-step6-result', `Đã xuất BVH “${esc(S.currentClip.name)}” (${bvh.frames} frame, ${renamed.length} xương, tên xương theo preset ${esc(S.exportPreset)}).`);
+    log(`Xuất BVH ${bvh.frames} frame (preset ${S.exportPreset}).`);
+  } catch (err) {
+    setResult('bac-step6-result', 'Xuất BVH lỗi: ' + esc(err.message));
+    log(`Xuất BVH lỗi: ${err.message}`);
+  }
 });
 $('bac-export-blender-btn')?.addEventListener('click', () => {
   if (!S.rig) { setResult('bac-step6-result', 'Chưa có rig — chạy Auto-Rig ở Bước 3 trước.'); return; }

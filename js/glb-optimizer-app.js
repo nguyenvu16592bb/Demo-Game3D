@@ -175,19 +175,48 @@ export function buildOptimizerPlan({ dedupe = true, quantizeBits = 0, dropColor 
 }
 
 // ---------- browser app (chỉ chạy khi có document) ----------
-if (typeof document !== 'undefined') {
+// CHỈ chạy trên trang GLB Optimizer (#opt-results chỉ có ở
+// tools/glb-optimizer.html). File này được import bởi
+// glb-compressor-app.js (chỉ để dùng quantizePositions) — không có guard,
+// app optimizer sẽ khởi động CẢ trên trang Compressor và chiếm cùng các id
+// DOM (btn-orig / btn-apply / btn-export / file-input / toast / viewport)
+// gây: PAGEERROR `onclick` null lúc tải, onImport `classList` null +
+// toast "Không đọc được GLB" giả, crash nút btn-orig, nút btn-apply chết
+// lặng (đo thật bằng trình duyệt 2026-11-30). Guard này sửa tất cả các
+// lỗi đó mà không đổi hành vi trên trang Optimizer.
+if (typeof document !== 'undefined' && document.getElementById('opt-results')) {
   startOptimizerApp();
 }
 
 async function startOptimizerApp() {
+  const $ = (id) => document.getElementById(id);
+  // Gắn listener nhập file NGAY, trước khi nạp three.js: dynamic import
+  // mất nhiều giây trên máy chậm (đo thật bằng trình duyệt trên trang
+  // Compressor: listener chỉ gắn sau ~12 s từ lúc mở trang) — file chọn
+  // trước lúc đó mất im lặng vì sự kiện change không fire lại, trang
+  // trông như từ chối file. File chọn sớm được xếp hàng + báo
+  // "Đang nhập…" ngay, xử lý khi app sẵn sàng.
+  let appReady = false;
+  let queuedFile = null;
+  const handlePicked = (file) => {
+    if (!file) return;
+    if (!appReady) {
+      queuedFile = file;
+      $('char-status').textContent = `Đang nhập ${file.name}…`;
+      $('char-status').className = 'status';
+      return;
+    }
+    onImport(file);
+  };
+  $('file-input').addEventListener('change', (e) => handlePicked(e.target.files[0]));
+
   const THREE = await import('three');
   const { GLTFExporter } = await import('three/addons/exporters/GLTFExporter.js');
   const { Viewer } = await import('./viewer.js');
   const { loadCharacterFile } = await import('./import.js');
   const { stripSkinToStatic } = await import('./static-export.js');
 
-  const $ = (id) => document.getElementById(id);
-  const toast = (msg) => { const t = $('toast'); t.textContent = msg; t.classList.add('show'); setTimeout(() => t.classList.remove('show'), 4000); };
+  const toast = (msg) => { const t = $('toast'); if (!t) return; t.textContent = msg; t.classList.add('show'); setTimeout(() => t.classList.remove('show'), 4000); };
   const fmtBytes = (n) => n === null || n === undefined ? '—' : formatBytes(n);
 
   const viewer = new Viewer($('viewport'));
@@ -302,6 +331,13 @@ async function startOptimizerApp() {
     if (!file) return;
     if (!/\.glb$/i.test(file.name)) { toast('GLB Optimizer chỉ nhận file .glb.'); return; }
     if (file.size > OPTIMIZER_LIMITS.maxFileBytes) { toast(`File vượt giới hạn 100 MB (${fmtBytes(file.size)}).`); return; }
+    // Phản hồi NGAY trước khi parse: loadCharacterFile chặn main thread
+    // nhiều giây với file lớn (đo thật: GLB rigged ~13 s, FBX rigged ~7 s
+    // trên VM kiểm) — không có dòng này trang trông như từ chối im lặng.
+    $('char-status').textContent = `Đang nhập ${file.name}…`;
+    $('char-status').className = 'status';
+    toast(`Đang nhập ${file.name}…`);
+    await new Promise((r) => setTimeout(r, 30)); // cho trình duyệt vẽ trạng thái rồi mới parse
     try {
       fileBuf = await file.arrayBuffer();
       fileName = file.name; fileBytes = file.size;
@@ -325,6 +361,8 @@ async function startOptimizerApp() {
       toast('Đã tải GLB — chọn các bước tối ưu rồi bấm “Áp dụng tối ưu”.');
     } catch (e) {
       console.error(e);
+      $('char-status').textContent = 'Không đọc được GLB: ' + e.message;
+      $('char-status').className = 'status bad';
       toast('Không đọc được GLB: ' + e.message);
     }
   }
@@ -444,7 +482,6 @@ async function startOptimizerApp() {
   $('btn-import').onclick = () => $('file-input').click();
   $('btn-import2').onclick = () => $('file-input').click();
   $('btn-upload').onclick = () => $('file-input').click();
-  $('file-input').addEventListener('change', (e) => onImport(e.target.files[0]));
   $('btn-apply').onclick = onApply;
   $('btn-export').onclick = onExport;
   $('btn-what').onclick = () => $('what-box').classList.toggle('open');
@@ -467,4 +504,7 @@ async function startOptimizerApp() {
   $('opt-wire').addEventListener('change', (e) => viewer.setDisplayMode(e.target.checked ? 'wireframe' : 'material'));
   $('btn-reset-view').onclick = () => { viewer.resetCamera(); };
   setStep(0);
+  // App đã sẵn sàng: xử lý file đã xếp hàng lúc chờ nạp three.js (nếu có).
+  appReady = true;
+  if (queuedFile) { const f = queuedFile; queuedFile = null; onImport(f); }
 }

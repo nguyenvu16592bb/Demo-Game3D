@@ -50,6 +50,7 @@ const $ = (id) => document.getElementById(id);
 const MAX_BYTES = 100 * 1024 * 1024;
 
 let GLTFExporter = null;
+let Viewer = null;
 let viewer = null;
 let originalObj = null;
 let fileName = '';

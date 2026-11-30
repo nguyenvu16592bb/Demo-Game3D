@@ -160,6 +160,13 @@ export function validatePreset(presetId) {
 // Rename a joint list to an export preset's names using the role map
 // (autoMap result: role -> current bone name). Joints with no role keep
 // their own name. Parents are renamed consistently. Returns a NEW list.
+//
+// Tên xuất PHẢI duy nhất: preset Unity/Unreal đổi cả spine và spine2 về
+// cùng 1 tên ('Spine'), cả chest và upperChest về 'Chest'. Trước đây 2
+// khớp trùng tên làm khớp con có parent trùng tên chính nó (self-parent)
+// → buildBVH đệ quy vô hạn ("Maximum call stack size exceeded") và file
+// BVH/script Blender có 2 xương cùng tên. Khớp trùng sau giữ tên gốc,
+// nếu vẫn trùng thì thêm hậu tố .002/.003 kiểu Blender.
 export function renameJointsToExport(joints, roleMap, presetId) {
   const p = EXPORT_PRESETS[presetId];
   if (!p) return joints.map((j) => ({ ...j, position: [...j.position] }));
@@ -167,14 +174,25 @@ export function renameJointsToExport(joints, roleMap, presetId) {
   for (const [role, bone] of Object.entries(roleMap || {})) {
     if (bone && !boneToRole.has(bone)) boneToRole.set(bone, role);
   }
-  const renamed = new Map();
+  const used = new Set();
+  const finalName = new Map(); // tên gốc -> tên xuất duy nhất (lần đầu gặp)
+  const finalNames = []; // tên xuất theo vị trí — luôn duy nhất kể cả khi tên gốc vào đã trùng
   for (const j of joints) {
     const role = boneToRole.get(j.name);
-    renamed.set(j.name, role && p.boneMap[role] ? p.boneMap[role] : j.name);
+    let target = role && p.boneMap[role] ? p.boneMap[role] : j.name;
+    if (used.has(target)) target = j.name;
+    if (used.has(target)) {
+      let k = 2;
+      while (used.has(`${j.name}.${String(k).padStart(3, '0')}`)) k++;
+      target = `${j.name}.${String(k).padStart(3, '0')}`;
+    }
+    used.add(target);
+    finalNames.push(target);
+    if (!finalName.has(j.name)) finalName.set(j.name, target);
   }
-  return joints.map((j) => ({
-    name: renamed.get(j.name),
-    parent: j.parent ? (renamed.get(j.parent) || j.parent) : null,
+  return joints.map((j, i) => ({
+    name: finalNames[i],
+    parent: j.parent ? (finalName.get(j.parent) || j.parent) : null,
     position: [...j.position],
   }));
 }

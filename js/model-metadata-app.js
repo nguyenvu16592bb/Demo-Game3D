@@ -147,6 +147,11 @@ function toast(msg) {
   t.textContent = msg; t.classList.add('show');
   setTimeout(() => t.classList.remove('show'), 4000);
 }
+function hideEmptyState() {
+  // css/main.css đặt #empty-state { display:flex } nên thuộc tính hidden
+  // (UA rule display:none) bị đè — phải ẩn bằng style.display mới mất thật.
+  const el = $('empty-state'); if (el) el.style.display = 'none';
+}
 function setStep(n) {
   document.querySelectorAll('#steps .step').forEach((el, i) => {
     el.classList.toggle('done', i < n);
@@ -205,20 +210,20 @@ async function handleFile(file) {
     if (/\.(glb|gltf|fbx)$/i.test(file.name)) {
       const { object } = await loadCharacterFile(file);
       viewer.setObject(object);
-      $('empty-state').hidden = true;
+      hideEmptyState();
     } else if (/\.obj$/i.test(file.name)) {
       const THREE = await import('three');
       const { OBJLoader } = await import('three/addons/loaders/OBJLoader.js');
       const obj = new OBJLoader().parse(new TextDecoder().decode(bytes));
       viewer.setObject(obj);
-      $('empty-state').hidden = true;
+      hideEmptyState();
     } else if (/\.stl$/i.test(file.name)) {
       const THREE = await import('three');
       const { STLLoader } = await import('three/addons/loaders/STLLoader.js');
       const geo = new STLLoader().parse(buf);
       const mesh = new THREE.Mesh(geo, new THREE.MeshStandardMaterial({ color: 0x8fb8ff }));
       viewer.setObject(mesh);
-      $('empty-state').hidden = true;
+      hideEmptyState();
     }
   } catch (e) {
     toast('Không xem trước được trong viewport: ' + e.message + ' — metadata bên phải vẫn đầy đủ.');
@@ -275,8 +280,14 @@ function init() {
   $('btn-export').addEventListener('click', downloadReport);
   const rb = $('btn-reset-view');
   if (rb) rb.addEventListener('click', () => { if (viewer) viewer.resetCamera(); });
-  ['dragenter', 'dragover'].forEach((ev) => vp.addEventListener(ev, (e) => { e.preventDefault(); }));
-  vp.addEventListener('drop', (e) => { e.preventDefault(); handleFile(e.dataTransfer.files[0]); });
+  // vp từng không được khai báo -> init throw 'vp is not defined' sau
+  // khi đã gắn nút, setStep(0) không chạy; guard null để kéo-thả chỉ
+  // gắn khi viewport tồn tại.
+  const vp = $('viewport');
+  if (vp) {
+    ['dragenter', 'dragover'].forEach((ev) => vp.addEventListener(ev, (e) => { e.preventDefault(); }));
+    vp.addEventListener('drop', (e) => { e.preventDefault(); handleFile(e.dataTransfer.files[0]); });
+  }
   setStep(0);
 }
 if (typeof document !== 'undefined') init();

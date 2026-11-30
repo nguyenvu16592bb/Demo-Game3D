@@ -1665,12 +1665,20 @@ $('mp-export-bvh-btn')?.addEventListener('click', () => {
   if (S.rigType === 'smartrig') { setResult('mp-step5-result', '<span class="mp-bad">Smart Rig (Beta) chỉ xuất GLB</span> — không có BVH (không có animation library). Export sang DCC rồi animate ở đó.'); return; }
   const clip = S.currentClip || S.mergeClips[0]?.proc;
   if (!clip) { setResult('mp-step5-result', 'Chưa có clip — phát hoặc thêm 1 clip ở Bước 4 trước.'); return; }
-  const frames = procClipToBVHFrames(clip, S.mapping || {}, S.rig.joints);
-  const bvh = buildBVH(S.rig.joints, frames, { fps: parseInt($('mp-fps').value, 10) });
-  const blob = new Blob([bvh], { type: 'text/plain' });
-  downloadBlob(blob, `meshy-pipeline-${clip.name.replace(/\s+/g, '-')}.bvh`);
-  setResult('mp-step5-result', `Đã xuất BVH: "${clip.name}" — ${frames.length} frame, ${S.rig.joints.length} xương.`);
-  log(`Bước 5: xuất BVH "${clip.name}" (${frames.length} frame).`);
+  try {
+    // procClipToBVHFrames trả {frames, dt} — phải destructure, không đưa cả
+    // object vào buildBVH (lỗi cũ "frames is not iterable"); buildBVH trả
+    // {text, ...} — Blob phải nhận bvh.text, không phải object.
+    const { frames, dt } = procClipToBVHFrames(clip, S.mapping || {}, S.rig.joints);
+    const bvh = buildBVH(S.rig.joints, frames, { dt });
+    const blob = new Blob([bvh.text], { type: 'text/plain' });
+    downloadBlob(blob, `meshy-pipeline-${clip.name.replace(/\s+/g, '-')}.bvh`);
+    setResult('mp-step5-result', `Đã xuất BVH: "${clip.name}" — ${bvh.frames} frame, ${bvh.joints} xương.`);
+    log(`Bước 5: xuất BVH "${clip.name}" (${bvh.frames} frame).`);
+  } catch (err) {
+    setResult('mp-step5-result', 'Xuất BVH lỗi: ' + err.message);
+    log(`Bước 5: xuất BVH lỗi: ${err.message}`);
+  }
 });
 $('mp-export-blender-btn')?.addEventListener('click', () => {
   if (!S.rig) { setResult('mp-step5-result', 'Chưa có rig — chạy Auto-Rig ở Bước 3 trước.'); return; }
@@ -2040,7 +2048,7 @@ function collectDiagnosisFacts() {
   const bbox = sampledBBox();
   const cls = S.sampled?.length ? classifyCreature(S.sampled, bbox, S.height) : null;
   const limbs = S.sampled?.length ? checkLimbsSeparated(S.sampled, bbox, S.height, cls?.type || 'unknown') : { separated: true };
-  const ground = S.sampled?.length ? checkGroundAndOrigin(S.sampled, bbox) : null;
+  const ground = S.sampled?.length ? checkGroundAndOrigin(bbox) : null;
   const widthAt = (lo, hi) => {
     const pts = (S.sampled || []).filter((p) => p[1] >= lo * S.height && p[1] <= hi * S.height);
     if (!pts.length) return 0;

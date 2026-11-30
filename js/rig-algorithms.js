@@ -244,7 +244,12 @@ function sampledData(cap = 4000) {
   for (let vi = 0; vi < n; vi += stride) {
     idx.push(vi);
     pos.push(S.positions[vi * 3], S.positions[vi * 3 + 1], S.positions[vi * 3 + 2]);
-    wts.push(S.weights[vi] || []);
+    // S.weights là null cho tới khi rig xong — đọc S.weights[vi] lúc đó
+    // ném `Cannot read properties of null (reading '0')` (lỗi gốc của nút
+    // UniRig/HumanRig khi bấm sau nhập, trước rig). Guard ở handler chặn
+    // rồi, nhưng sampledData vẫn phải null-safe để không crash nếu có
+    // caller khác gọi trước rig.
+    wts.push(S.weights ? (S.weights[vi] || []) : []);
   }
   const keep = new Map(idx.map((v, i) => [v, i]));
   const sIdx = [];
@@ -511,6 +516,11 @@ renderer.domElement.addEventListener('pointerup', async () => {
 // ---------- Group 3: ML-style ----------
 $('ral-unirig-btn').addEventListener('click', async () => {
   if (!S.positions) { setStatus('Chưa nhập nhân vật — làm Bước 0 trước.'); return; }
+  // FIX null[0] (fixall wave): trước đây chỉ guard !S.positions — bấm sau
+  // khi nhập nhưng chưa rig thì sampledData() đọc S.weights[vi] với
+  // S.weights === null, ném `Cannot read properties of null (reading
+  // '0')`. Guard giống các nút skin/pinocchio/export.
+  if (!S.rig || !S.weights) { setStatus('Chưa có rig — làm Bước 0 trước (tạo rig Standard 64 + Bind Bone Heat).'); return; }
   Prog.show('Template-free (UniRig-style) — phân tích hình dạng + BFS');
   try {
     const data = sampledData(4000);
@@ -536,6 +546,9 @@ $('ral-unirig-btn').addEventListener('click', async () => {
 
 $('ral-humanrig-btn').addEventListener('click', async () => {
   if (!S.positions) { setStatus('Chưa nhập nhân vật — làm Bước 0 trước.'); return; }
+  // FIX null[0] — cùng nguyên nhân với nút UniRig (xem trên): cần rig
+  // trước vì sampledData() đọc S.weights.
+  if (!S.rig || !S.weights) { setStatus('Chưa có rig — làm Bước 0 trước (tạo rig Standard 64 + Bind Bone Heat).'); return; }
   Prog.show('HumanRig prior — silhouette 2D → nâng lên 3D → tinh chỉnh');
   try {
     const data = sampledData(4000);

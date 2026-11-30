@@ -16,6 +16,14 @@ export function procClipToBVHFrames(procClip, roleBoneMap, joints) {
   // roleBoneMap: {role: boneName} (state.mapping.map). Track bone keys are
   // generic (hips/spine/armL/armR/legL/legR/head); keyToRole mirrors
   // js/export.js so the same clip maps the same way in both exporters.
+  // Lỗi đầu vào báo rõ bằng Error có message (không để caller nhận
+  // frames undefined rồi crash khó hiểu ở buildBVH).
+  if (!procClip || !Array.isArray(procClip.tracks)) {
+    throw new Error('procClipToBVHFrames: clip thiếu tracks (cần clip procedural/mocap đã phát/chọn)');
+  }
+  if (!Array.isArray(joints) || !joints.length) {
+    throw new Error('procClipToBVHFrames: cần ít nhất 1 khớp để xuất BVH');
+  }
   const keyToRole = { hips: 'hips', spine: 'spine', armL: 'upperArmL', armR: 'upperArmR',
     legL: 'thighL', legR: 'thighR', head: 'head' };
   const byBone = new Map(); // boneName -> {axis: {times, values}}
@@ -27,7 +35,7 @@ export function procClipToBVHFrames(procClip, roleBoneMap, joints) {
     byBone.get(boneName)[tr.axis] = tr;
   }
   const sample = (tr, t) => {
-    if (!tr) return 0;
+    if (!tr || !Array.isArray(tr.times) || !tr.times.length || !Array.isArray(tr.values) || !tr.values.length) return 0;
     const { times, values } = tr;
     if (t <= times[0]) return values[0];
     if (t >= times[times.length - 1]) return values[values.length - 1];
@@ -38,7 +46,9 @@ export function procClipToBVHFrames(procClip, roleBoneMap, joints) {
   };
   const frames = [];
   const n = Math.max(2, procClip.frames || 24);
-  const dt = procClip.duration / n;
+  // duration thiếu/không hợp lệ thì mặc định 24 fps thay vì dt = NaN.
+  const dur = (typeof procClip.duration === 'number' && procClip.duration > 0) ? procClip.duration : n / 24;
+  const dt = dur / n;
   const rootJoint = joints.find((j) => !j.parent) || joints[0];
   const hipsBob = procClip.tracks.find((tr) => tr.bone === 'hips' && tr.unit === 'm');
   for (let f = 0; f < n; f++) {
@@ -57,36 +67,92 @@ export function procClipToBVHFrames(procClip, roleBoneMap, joints) {
 
 // joints: [{name, parent|null, position:[x,y,z]}] (already in export names —
 // the caller renames via a skeleton preset first). frames: from
-// procClipToBVHFrames. Returns {text, frames, joints, channels}.
+// procClipToBVHFrames — either the frame ARRAY, or the whole {frames, dt,
+// rootJoint} object it returns (callers used to pass the object by mistake
+// and crashed with "frames is not iterable"). Returns
+// {text, frames, joints, channels}.
 export function buildBVH(joints, frames, opts = {}) {
-  const dt = opts.dt || (frames.length > 1 ? (frames[1].time - frames[0].time) : 1 / 24);
-  const byName = new Map(joints.map((j) => [j.name, j]));
+  if (!Array.isArray(joints) || !joints.length) {
+    throw new Error('buildBVH: cần ít nhất 1 khớp (joints rỗng hoặc thiếu)');
+  }
+  // Chấp nhận cả 2 dạng frames: mảng frame, hoặc object {frames, dt} mà
+  // procClipToBVHFrames trả về.
+  let frameList = frames;
+  let sampledDt = null;
+  if (!Array.isArray(frameList) && frameList && Array.isArray(frameList.frames)) {
+    sampledDt = frameList.dt;
+    frameList = frameList.frames;
+  }
+  if (!Array.isArray(frameList) || !frameList.length) {
+    throw new Error('buildBVH: frames rỗng hoặc thiếu — chưa có clip/frame nào để xuất (phát 1 clip trước)');
+  }
+  const finitePos = (v) => (typeof v === 'number' && isFinite(v) && v > 0) ? v : null;
+  const dt = finitePos(opts.dt) ?? finitePos(opts.frameTime) ?? finitePos(sampledDt)
+    ?? (finitePos(opts.fps) ? 1 / opts.fps : null)
+    ?? finitePos(frameList.length > 1 ? (frameList[1].time - frameList[0].time) : null)
+    ?? 1 / 24;
+  // Tên khớp trong BVH phải là 1 token (không khoảng trắng): preset Unity
+  // dùng tên có khoảng trắng ('Left Upper Arm') — hợp lệ cho Unity Avatar
+  // và script Blender, nhưng parser BVH chuẩn đọc tên là token sau JOINT
+  // nên sẽ đọc sai. In ra dạng gạch dưới ('Left_Upper_Arm'); tra rotations
+  // vẫn dùng tên gốc nên motion không đổi. Tên in ra cũng phải duy nhất.
+  const cleanName = (n) => String(n).replace(/\s+/g, '_') || 'Joint';
+  const displayName = new Map(); // joint object -> tên in ra duy nhất
+  const usedDisplay = new Set();
+  for (const j of joints) {
+    if (!j || !j.name) continue;
+    let d = cleanName(j.name);
+    if (usedDisplay.has(d)) {
+      let k = 2;
+      while (usedDisplay.has(`${d}.${String(k).padStart(3, '0')}`)) k++;
+      d = `${d}.${String(k).padStart(3, '0')}`;
+    }
+    usedDisplay.add(d);
+    if (!displayName.has(j)) displayName.set(j, d);
+  }
+  const posOf = (j) => {
+    const p = Array.isArray(j.position) ? j.position : null;
+    return (p && p.length >= 3 && p.slice(0, 3).every((v) => typeof v === 'number' && isFinite(v)))
+      ? [p[0], p[1], p[2]] : [0, 0, 0];
+  };
+  // byName giữ khớp ĐẦU TIÊN khi trùng tên (trước đây Map ghi đè bằng khớp
+  // cuối — không xác định).
+  const byName = new Map();
+  for (const j of joints) if (j && j.name && !byName.has(j.name)) byName.set(j.name, j);
   const children = new Map();
   for (const j of joints) {
-    if (j.parent && byName.has(j.parent)) {
+    if (!j || !j.name) continue;
+    if (j.parent && byName.has(j.parent) && j.parent !== j.name) {
       if (!children.has(j.parent)) children.set(j.parent, []);
       children.get(j.parent).push(j);
     }
   }
-  const roots = joints.filter((j) => !j.parent || !byName.has(j.parent));
+  const roots = joints.filter((j) => j && (!j.parent || !byName.has(j.parent) || j.parent === j.name));
   const root = roots[0];
   if (!root) throw new Error('buildBVH: no root joint');
   const fmt = (v) => (Math.round(v * 10000) / 10000).toFixed(4);
   const lines = ['HIERARCHY'];
+  // Chống đệ quy vô hạn: tên trùng/self-parent (vd preset Unity đổi cả
+  // spine và spine2 thành 'Spine') từng làm emitJoint lặp mãi tới
+  // "Maximum call stack size exceeded". seen theo object + chặn depth.
+  const seen = new Set();
+  const maxDepth = joints.length + 2;
   const emitJoint = (joint, depth, isRoot) => {
+    if (!joint || seen.has(joint) || depth > maxDepth) return;
+    seen.add(joint);
     const pad = '  '.repeat(depth);
-    const off = joint.parent && byName.has(joint.parent)
-      ? [joint.position[0] - byName.get(joint.parent).position[0],
-         joint.position[1] - byName.get(joint.parent).position[1],
-         joint.position[2] - byName.get(joint.parent).position[2]]
-      : joint.position;
-    lines.push(`${pad}${isRoot ? 'ROOT' : 'JOINT'} ${joint.name}`);
+    const jp = posOf(joint);
+    const parent = joint.parent && byName.has(joint.parent) ? byName.get(joint.parent) : null;
+    const off = parent
+      ? [jp[0] - posOf(parent)[0], jp[1] - posOf(parent)[1], jp[2] - posOf(parent)[2]]
+      : jp;
+    lines.push(`${pad}${isRoot ? 'ROOT' : 'JOINT'} ${displayName.get(joint) || cleanName(joint.name)}`);
     lines.push(`${pad}{`);
     lines.push(`${pad}  OFFSET ${fmt(off[0])} ${fmt(off[1])} ${fmt(off[2])}`);
     lines.push(isRoot
       ? `${pad}  CHANNELS 6 Xposition Yposition Zposition Zrotation Xrotation Yrotation`
       : `${pad}  CHANNELS 3 Zrotation Xrotation Yrotation`);
-    const kids = children.get(joint.name) || [];
+    const kids = (children.get(joint.name) || []).filter((k) => k !== joint && !seen.has(k));
     for (const k of kids) emitJoint(k, depth + 1, false);
     if (!kids.length) {
       // End Site: a short forward offset so viewers draw the limb tip.
@@ -99,22 +165,29 @@ export function buildBVH(joints, frames, opts = {}) {
   };
   emitJoint(root, 0, true);
   lines.push('MOTION');
-  lines.push(`Frames: ${frames.length}`);
+  lines.push(`Frames: ${frameList.length}`);
   lines.push(`Frame Time: ${dt.toFixed(6)}`);
   // Channel order: root position + root rotation, then each joint's rotation
   // in hierarchy order (pre-order traversal).
   const order = [];
-  const walk = (j) => { order.push(j); for (const k of children.get(j.name) || []) walk(k); };
+  const seenWalk = new Set();
+  const walk = (j) => {
+    if (!j || seenWalk.has(j)) return;
+    seenWalk.add(j);
+    order.push(j);
+    for (const k of children.get(j.name) || []) walk(k);
+  };
   walk(root);
-  for (const fr of frames) {
+  for (const fr of frameList) {
     const vals = [];
-    vals.push(fmt(fr.rootPos[0]), fmt(fr.rootPos[1]), fmt(fr.rootPos[2]));
+    const rp = (fr && Array.isArray(fr.rootPos) && fr.rootPos.length >= 3) ? fr.rootPos : [0, 0, 0];
+    vals.push(fmt(rp[0]), fmt(rp[1]), fmt(rp[2]));
     for (const j of order) {
-      const r = fr.rotations[j.name] || [0, 0, 0];
+      const r = (fr && fr.rotations && fr.rotations[j.name]) || [0, 0, 0];
       vals.push(fmt(r[2]), fmt(r[0]), fmt(r[1])); // Z X Y
     }
     lines.push(vals.join(' '));
   }
   const channels = 6 + (order.length - 1) * 3;
-  return { text: lines.join('\n') + '\n', frames: frames.length, joints: order.length, channels, root: root.name };
+  return { text: lines.join('\n') + '\n', frames: frameList.length, joints: order.length, channels, root: root.name };
 }

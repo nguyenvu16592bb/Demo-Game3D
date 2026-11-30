@@ -15,9 +15,11 @@ import * as SkeletonUtils from 'three/addons/utils/SkeletonUtils.js';
 import { Viewer } from '../js/viewer.js';
 import { loadCharacterFile } from '../js/import.js';
 import { generateRig, checkNeckHeadGeometry } from '../js/rig.js';
+import * as RigNS from '../js/rig.js'; // guard: detectBodyForm (builder người) có thể chưa có
+import { buildQuadrupedRig as buildQuadrupedRigFromMesh, detectQuadruped } from '../js/quadruped-rig.js';
 import { computeNeckAutofix } from '../js/neck-autofix.js';
 import { normalizeMeshTransforms, characterWorldBBox, collectCharacterMeshes, computeSkinForCharacter, bindRealBones, rebindAutoRig, measureBoneRotation } from '../js/auto-rig.js';
-import { autoMap } from '../js/mapping.js';
+import { autoMap, autoMapQuadruped } from '../js/mapping.js';
 import { generateProceduralClip, PACKS, getClip } from '../js/packs.js';
 import { ArpProgress, sleep } from '../js/arp-progress.js';
 import { poseAtTime, proceduralToAnimationData, buildFootLockCorrection, measureFootSlide, remapClipKeys, solveTwoBoneIK3D, detectArmAxes, adaptClipToRig } from '../js/ba-real.js';
@@ -840,7 +842,7 @@ function exportGLBWithClip() {
 }
 
 function enableAfterImport() {
-  for (const id of ['btn-ba-smart', 'btn-ba-smart-place', 'btn-ba-smart-guess', 'btn-ba-smart-build', 'btn-ba-marker-move', 'btn-ba-modular', 'btn-ba-quad', 'btn-ba-expr', 'btn-ba-look', 'btn-ba-skin', 'btn-ba-hand', 'btn-ba-footroll', 'btn-ba-ikfk', 'btn-ba-ik3', 'btn-ba-spline', 'btn-ba-sec', 'btn-ba-apose', 'btn-ba-squash', 'btn-ba-custom', 'btn-ba-shape', 'btn-ba-childof', 'btn-ba-multi', 'btn-ba-theme', 'btn-ba-remap', 'btn-ba-remap-offset', 'btn-ba-quickrig', 'btn-ba-export2', 'btn-ba-export-py', 'btn-ba-export-manifest', 'btn-ba-rigify', 'btn-ba-rigify-cmp', 'btn-ba-pipe-1', 'btn-ba-pipe-2', 'btn-ba-pipe-3', 'btn-ba-pipe-4', 'btn-ba-puppet-rig', 'btn-ba-puppet-limb', 'btn-ba-puppet-sil', 'btn-ba-puppet-skin', 'btn-ba-puppet-addlimb', 'btn-ba-puppet-gen', 'btn-ba-puppet-play', 'btn-ba-puppet-path', 'btn-ba-puppet-pin', 'btn-ba-puppet-onion', 'btn-ba-puppet-monitor', 'btn-ba-puppet-scale-btn', 'btn-ba-puppet-check', 'btn-ba-puppet-convert', 'btn-ba-puppet-merge', 'btn-ba-puppet-stick-btn', 'btn-ba-rm-apply', 'btn-ba-rm-dummy-arp64', 'btn-ba-rm-dummy-rigify', 'btn-ba-rm-dummy-mixamo21', 'btn-ba-rm-tweak', 'btn-ba-rm-blend', 'btn-ba-rm-reverse', 'btn-ba-rm-smooth', 'btn-ba-rm-footlock', 'btn-ba-rm-strip', 'btn-ba-rm-retarget', 'btn-ba-rm-cascadeur']) {
+  for (const id of ['btn-ba-smart', 'btn-ba-smart-place', 'btn-ba-smart-guess', 'btn-ba-smart-build', 'btn-ba-marker-move', 'btn-ba-modular', 'btn-ba-quad', 'btn-ba-quad-rig', 'btn-ba-expr', 'btn-ba-look', 'btn-ba-skin', 'btn-ba-hand', 'btn-ba-footroll', 'btn-ba-ikfk', 'btn-ba-ik3', 'btn-ba-spline', 'btn-ba-sec', 'btn-ba-apose', 'btn-ba-squash', 'btn-ba-custom', 'btn-ba-shape', 'btn-ba-childof', 'btn-ba-multi', 'btn-ba-theme', 'btn-ba-remap', 'btn-ba-remap-offset', 'btn-ba-quickrig', 'btn-ba-export2', 'btn-ba-export-py', 'btn-ba-export-manifest', 'btn-ba-rigify', 'btn-ba-rigify-cmp', 'btn-ba-pipe-1', 'btn-ba-pipe-2', 'btn-ba-pipe-3', 'btn-ba-pipe-4', 'btn-ba-puppet-rig', 'btn-ba-puppet-limb', 'btn-ba-puppet-sil', 'btn-ba-puppet-skin', 'btn-ba-puppet-addlimb', 'btn-ba-puppet-gen', 'btn-ba-puppet-play', 'btn-ba-puppet-path', 'btn-ba-puppet-pin', 'btn-ba-puppet-onion', 'btn-ba-puppet-monitor', 'btn-ba-puppet-scale-btn', 'btn-ba-puppet-check', 'btn-ba-puppet-convert', 'btn-ba-puppet-merge', 'btn-ba-puppet-stick-btn', 'btn-ba-rm-apply', 'btn-ba-rm-dummy-arp64', 'btn-ba-rm-dummy-rigify', 'btn-ba-rm-dummy-mixamo21', 'btn-ba-rm-tweak', 'btn-ba-rm-blend', 'btn-ba-rm-reverse', 'btn-ba-rm-smooth', 'btn-ba-rm-footlock', 'btn-ba-rm-strip', 'btn-ba-rm-retarget', 'btn-ba-rm-cascadeur']) {
     const el = $(id);
     if (el) el.disabled = false;
   }
@@ -1060,6 +1062,88 @@ $('btn-ba-quad').addEventListener('click', () => {
   setResult('ba-modular-result', `Quadruped 26 khớp (kiểu soidown — sói 4 chân): định nghĩa <b>${q.jointCount} khớp</b> (root + spine 3 + neck + head + tail 2 + 4 chân × 4 + 2 tai), 3-bone IK: ${q.ik3 ? 'có' : 'không'}. <b>KHÔNG bind được lên mesh hiện tại</b> (mesh này là người đứng thẳng, không phải quadruped) — <b>Smart KHÔNG dùng được cho quadruped</b>, phải đặt xương tay, đúng tài liệu ARP. Nhập mesh sói 4 chân rồi bấm lại.`);
   return q;
 });
+
+// ---------- 1.2b Rig thú 4 chân THẬT (js/quadruped-rig.js) ----------
+// Nút riêng, khác btn-ba-quad (chỉ in định nghĩa 26 khớp, không bind):
+// nút này rig THẬT từ mesh — đo bbox/cụm chân/đuôi, sinh khớp theo tỉ lệ
+// bbox, Bone Heat + bind qua rebuildRig (jointsOverride), có loading % +
+// Hủy thật (Prog). File đã rig sẵn -> CHỈ ĐO (không phá rig có sẵn).
+// Dạng người: hàm phát hiện dạng của builder người (js/rig.js) CHƯA CÓ lúc
+// viết (2026-11-30) -> guard typeof + fallback rig chuẩn theo chiều cao.
+function detectHumanBodyForm() {
+  const fn = RigNS.detectBodyForm;
+  if (typeof fn === 'function') {
+    try {
+      // detectBodyForm(positions, opts?) — opts: { bbox } (builder người,
+      // js/rig.js ~l898, đã có từ lúc builder người đẩy vào cây làm việc).
+      // KHÔNG truyền bbox world: S.rigPos đã căn giữa/chân về 0, hàm tự
+      // tính bbox từ positions cho nhất quán (đã kiểm nv2 -> monster-biped).
+      const r = fn(S.rigPos || []);
+      return { source: 'rig.js:detectBodyForm', ...(r || { form: 'standard' }) };
+    } catch (e) {
+      return { source: 'rig.js:detectBodyForm', form: 'standard', error: e.message };
+    }
+  }
+  return { source: 'fallback', form: 'standard', reason: 'detectBodyForm chưa có trong js/rig.js — dùng rig chuẩn theo chiều cao' };
+}
+async function runQuadrupedRig() {
+  if (!S.object) {
+    setResult('ba-modular-result', 'Chưa nhập nhân vật — nhập file thú 4 chân (vd. soidown mesh-only) rồi bấm lại.');
+    return null;
+  }
+  Prog.start('Rig thú 4 chân…', { cancellable: true });
+  const cancelled = () => Prog.cancelled;
+  try {
+    Prog.step('Đo bbox + cụm chân + đuôi…', 0.05);
+    normalizeMeshTransforms(S.object);
+    const bbox = characterWorldBBox(S.object);
+    const meshes = collectCharacterMeshes(S.object);
+    const positions = [];
+    for (const m of meshes) {
+      const step = Math.max(1, Math.floor(m.vertCount / 4000));
+      for (let i = 0; i < m.vertCount; i += step) positions.push([m.world[i * 3], m.world[i * 3 + 1], m.world[i * 3 + 2]]);
+    }
+    const det = detectQuadruped({ bbox, positions });
+    if (!det.isQuadruped) {
+      const form = detectHumanBodyForm();
+      Prog.finish('Không phải thú 4 chân.');
+      setResult('ba-modular-result', `KHÔNG phải thú 4 chân — ${det.reason}. Dạng người: <b>${form.form || 'standard'}</b> (nguồn: ${form.source}${form.reason ? ' — ' + form.reason : ''}${form.error ? ' — lỗi: ' + form.error : ''}). Dùng nút Rig người (Smart / Modular) thay vì nút này.`);
+      return { ok: false, reason: det.reason, form };
+    }
+    // --- File ĐÃ CÓ xương: chỉ đo, không phá rig sẵn có ---
+    if (S.rigMode === 'existing') {
+      const { joints } = collectBonesFromObject(S.object);
+      const qm = autoMapQuadruped(joints.map((j) => j.name));
+      const byN = new Map(joints.map((j) => [j.name, j.position]));
+      const m = S.mapping ? S.mapping.map : {};
+      const hips = byN.get(m.hips), chest = byN.get(m.chest), head = byN.get(m.head);
+      const footL = byN.get(m.footL), footR = byN.get(m.footR);
+      const spineTilt = (hips && chest)
+        ? Math.abs(chest[1] - hips[1]) / Math.max(Math.hypot(chest[0] - hips[0], chest[1] - hips[1], chest[2] - hips[2]), 1e-6) : null;
+      const pawGap = [footL, footR].filter(Boolean).map((p) => +(p[1] - bbox.min[1]).toFixed(3));
+      const headAhead = (head && chest) ? +((head[2] - chest[2])).toFixed(3) : null;
+      Prog.finish('Đã đo rig thú sẵn có (không phá rig).');
+      setResult('ba-modular-result', `Rig sẵn có — <b>CHỈ ĐO, không tạo rig mới</b> (giữ nguyên xương trong file). Mapping thú: <b>${qm.mapped}/25</b> (${qm.summary}). Cột sống: ${spineTilt === null ? 'không đo được' : `nghiêng ${(spineTilt * 100).toFixed(0)}% theo dọc (≈1 = cột sống ĐỨNG kiểu người, ≈0 = cột sống NGANG kiểu thú)`}. Bàn chân cách đất: ${pawGap.length ? pawGap.join(' / ') + ' m' : 'không đo được'}. Đầu trước ngực: ${headAhead === null ? 'không đo được' : headAhead + ' m theo z'}.`);
+      return { ok: true, mode: 'measure-only', quadMapping: qm, spineTilt, pawGap, headAhead };
+    }
+    // --- Mesh-only: sinh rig thú + bind thật ---
+    const q = buildQuadrupedRigFromMesh({ bbox, positions });
+    Prog.step(`Sinh ${q.jointCount} khớp thú (đuôi: ${q.hasTail ? 'có' : 'không'})…`, 0.15);
+    await sleep(0);
+    if (cancelled()) { Prog.finish('Đã hủy.'); return null; }
+    const ok = await rebuildRig('arp', { progressBase: 0.2, cancelled, jointsOverride: q.joints });
+    if (!ok) return null;
+    const qm = autoMapQuadruped(q.joints.map((j) => j.name));
+    Prog.finish(`Rig thú 4 chân xong — ${q.jointCount} khớp · mapping thú ${qm.mapped}/25 · ${S.unweighted} đỉnh chưa gán`);
+    setResult('ba-modular-result', `<b>ĐÃ TẠO RIG THÚ 4 CHÂN + BIND</b>: <b>${q.jointCount} khớp</b> (cột sống ngang, tỉ lệ dài/cao ${q.detection.ratio}, đầu ở đầu ${q.detection.headSign > 0 ? '+' : '-'}${q.detection.forwardAxis}, đuôi: ${q.hasTail ? 'có (' + q.tail.tailLen + ' m nhô sau chậu)' : 'không đo được'}), mapping thú <b>${qm.mapped}/25</b>, <b>${S.unweighted} đỉnh chưa gán</b>.`);
+    return { ok: true, mode: 'rigged', ...q, quadMapping: qm };
+  } catch (e) {
+    Prog.finish('Lỗi rig thú: ' + e.message);
+    setStatus('Lỗi rig thú: ' + e.message);
+    return null;
+  }
+}
+$('btn-ba-quad-rig').addEventListener('click', runQuadrupedRig);
 
 // ---------- 1.3 Facial ----------
 // Xoay xương đầu/cổ THẬT theo biểu cảm. GIỚI HẠN TRUNG THỰC: rig sinh ra
@@ -1814,14 +1898,28 @@ $('btn-ba-puppet-onion').addEventListener('click', () => {
 $('ba-puppet-err').addEventListener('input', (e) => { $('ba-puppet-err-label').textContent = (+e.target.value).toFixed(1) + '×'; });
 $('btn-ba-puppet-monitor').addEventListener('click', () => {
   const err = +$('ba-puppet-err').value;
-  const spine2 = S.boneByName['Spine02'] || S.boneByName['spine02'] || S.boneByName['mixamorigSpine1'] || S.playBoneMap.spine;
+  // Đoạn cột sống thứ 2 thật: ARP 'Spine02', Mixamo 'mixamorigSpine2'
+  // (trước đây chỉ thử 'Spine02'/'mixamorigSpine1' nên toàn rơi về
+  // Spine1/Spine rồi vẫn ghi nhãn 'spine2' — sai tên xương đo).
+  const spine2 = S.boneByName['Spine2'] || S.boneByName['mixamorigSpine2'] || S.boneByName['Spine02'] || S.boneByName['spine02'] || S.boneByName['mixamorigSpine1'] || S.playBoneMap.spine;
   if (!spine2 || !S.object) { setResult('ba-puppet-monitor-result', 'Chưa có rig / không tìm được xương cột sống để monitor.'); return null; }
-  const r = monitorDeformation(S.puppetRig || { joints: S.rigJoints }, { bone: 'spine2', scale: err });
+  const r = monitorDeformation(S.puppetRig || { joints: S.rigJoints }, { bone: spine2.name, scale: err });
   // Đo THẬT: giãn xương spine2 ×err, đo chiều cao bbox đổi bao nhiêu, rồi
   // tự sửa (trả scale về 1) và đo lại; xoay thử 30° để đo da dịch chuyển.
   const box0 = new THREE.Box3().setFromObject(S.object);
   const h0 = box0.max.y - box0.min.y;
-  const rot = measureBoneRotation(S.object, spine2, 'x', 30);
+  // FIX crash "measureBoneRotation: bone [object Object] not found":
+  // measureBoneRotation (js/auto-rig.js) nhận TÊN xương (string) và tìm
+  // bằng skel.bones.find(b => b.name === boneName). Truyền thẳng object
+  // xương thì boneName thành "[object Object]" nên không khớp tên nào.
+  // Chỉ sửa phía caller (không sửa hàm đó): truyền spine2.name.
+  let rot;
+  try {
+    rot = measureBoneRotation(S.object, spine2.name, 'x', 30);
+  } catch (e) {
+    // Không có skeleton / không đo được: báo rõ lý do, không crash trang.
+    rot = { maxDisp: 0, meanDisp: 0, affected: 0, sampled: 0, bone: spine2.name, restoreErr: -1, error: e.message };
+  }
   spine2.scale.y *= err;
   S.object.updateMatrixWorld(true);
   const box1 = new THREE.Box3().setFromObject(S.object);
@@ -1830,8 +1928,14 @@ $('btn-ba-puppet-monitor').addEventListener('click', () => {
   S.object.updateMatrixWorld(true);
   const box2 = new THREE.Box3().setFromObject(S.object);
   const fixed = (box2.max.y - box2.min.y) / Math.max(h0, 1e-6);
-  setResult('ba-puppet-monitor-result', `Monitor realtime — ${r.issue}. Độ giãn đo thật trên mesh: trước <b>${fmt(stretch)}×</b> (giãn spine2 ×${err}) → sau tự sửa <b>${fmt(fixed)}×</b> (trả scale về 1, ngưỡng ${r.threshold}×). Xoay thử spine2 30°: da dịch tối đa <b>${rot.maxDispMm} mm</b>, lỗi trả về <b>${rot.restoreErrMm} mm</b>. ${r.note}`);
-  return { ...r, stretch, fixed, rot };
+  // FIX số đo "undefined mm": measureBoneRotation trả về maxDisp /
+  // restoreErr theo ĐƠN VỊ MÉT (không có trường maxDispMm/restoreErrMm),
+  // nên phải đổi sang mm bằng ×1000 (như js/auto-rig.js đã làm).
+  const rotText = rot.error
+    ? `không đo được xoay (lỗi: ${esc(rot.error)})`
+    : `da dịch tối đa <b>${(rot.maxDisp * 1000).toFixed(1)} mm</b> (${rot.affected}/${rot.sampled} đỉnh), lỗi trả về <b>${(rot.restoreErr * 1000).toFixed(3)} mm</b>`;
+  setResult('ba-puppet-monitor-result', `Monitor realtime — ${r.issue}. Độ giãn đo thật trên mesh: trước <b>${fmt(stretch)}×</b> (giãn ${esc(spine2.name)} ×${err}) → sau tự sửa <b>${fmt(fixed)}×</b> (trả scale về 1, ngưỡng ${r.threshold}×). Xoay thử ${esc(spine2.name)} 30°: ${rotText}. ${r.note}`);
+  return { ...r, bone: spine2.name, stretch, fixed, rot };
 });
 $('btn-ba-puppet-scale-btn').addEventListener('click', () => {
   const r = scaleVisualization(+$('ba-puppet-scale').value, 1);
@@ -2535,6 +2639,8 @@ window.__blenderaddons = {
     if (!S.mapping) return null;
     return { map: { ...S.mapping.map }, mapped: S.mapping.mapped, warnings: S.mapping.warnings };
   },
+  // Dạng người đo được (guard: detectBodyForm chưa có thì fallback).
+  bodyFormInfo() { return { hasModel: !!S.object, ...detectHumanBodyForm() }; },
   measureFootSlideReal(packId, clipId, leg) {
     const clip = generateProceduralClip(getClip(packId, clipId));
     const side = leg === 'legL' ? 'L' : 'R';
@@ -2611,6 +2717,7 @@ window.__blenderaddons = {
   },
   async runSmart() { return runSmart(); },
   async runModular() { return runModular(); },
+  async runQuadrupedRig() { return runQuadrupedRig(); },
   async runFacial() { return runFacial(); },
   async runRemap() { return runRemap(); },
   async runExport() { return runExport(); },

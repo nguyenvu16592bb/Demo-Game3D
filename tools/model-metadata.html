@@ -19,6 +19,13 @@ ul.tree { list-style: none; padding-left: 16px; margin: 4px 0; font-size: 13px; 
 ul.tree li { padding: 2px 0; }
 .tree-type { font-size: 11px; color: var(--muted); border: 1px solid var(--border); border-radius: 8px; padding: 1px 6px; margin-right: 4px; }
 .nav-group { font-size: 12px; color: var(--muted); padding: 10px 12px 2px; letter-spacing: .06em; }
+
+/* FIX deadpages: .viewer-layout (290px 1fr 320px) trong main.css được khai
+   báo SAU media query max-width:900px nên đè lại layout 1 cột -> tràn
+   ngang 634px ở màn hình hẹp. Override theo trang để xếp 1 cột <=900px. */
+@media (max-width: 900px) {
+  .layout.viewer-layout { grid-template-columns: 1fr; }
+}
 </style>
 </head>
 <body>

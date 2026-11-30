@@ -90,7 +90,7 @@ export function parseSTLAscii(text) {
 const $ = (id) => document.getElementById(id);
 const MAX_BYTES = 100 * 1024 * 1024;
 
-let THREE = null, GLTFExporter = null;
+let THREE = null, GLTFExporter = null, Viewer = null;
 let viewer = null;
 let originalObj = null;
 let parsed = null;

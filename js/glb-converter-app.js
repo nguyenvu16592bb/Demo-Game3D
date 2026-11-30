@@ -354,7 +354,7 @@ async function onImport(file, binFile) {
     if (viewer) viewer.setObject(originalObj);
     const empty = $('empty-state'); if (empty) empty.style.display = 'none';
     setStatus(`Đã tải: ${file.name}`, true);
-    $('btn-convert').disabled = false;
+    setDisabled('btn-convert', false);
     renderResults();
     setStep(1);
     toast('Đã tải file — chọn định dạng đích rồi bấm “Chuyển đổi”.');
@@ -372,11 +372,11 @@ async function onConvert() {
   const out = $('conv-out');
   const base = fileName.replace(/\.(glb|gltf)$/i, '');
   try {
-    $('btn-convert').disabled = true;
-    $('btn-download').disabled = true;
+    setDisabled('btn-convert', true);
+    setDisabled('btn-download', true);
     toast('Đang chuyển đổi trong trình duyệt…');
     if (chosenTarget === 'gltf') {
-      if (sourceKind !== 'glb') { toast('File nguồn đã là glTF tách — không cần chuyển.'); $('btn-convert').disabled = false; return; }
+      if (sourceKind !== 'glb') { toast('File nguồn đã là glTF tách — không cần chuyển.'); setDisabled('btn-convert', false); return; }
       const split = splitGLBToGltf(originalBuf, fileName);
       window.__glbConvOut = [
         { blob: new Blob([split.gltfText], { type: 'model/gltf+json' }), name: replaceExt(fileName, 'gltf') },
@@ -410,14 +410,14 @@ async function onConvert() {
         if (out) out.innerHTML = `<p>Đã chuyển sang STL ASCII: <b>${base}.stl</b> (${formatBytes(text.length)}, ${countTriangles(meshes).toLocaleString('vi-VN')} tam giác).</p>`;
       }
     }
-    $('btn-download').disabled = false;
+    setDisabled('btn-download', false);
     setStep(2);
     toast('Đã chuyển đổi xong — bấm “Tải xuống”.');
   } catch (e) {
     console.error(e);
     toast('Chuyển đổi thất bại: ' + e.message);
   } finally {
-    $('btn-convert').disabled = false;
+    setDisabled('btn-convert', false);
   }
 }
 
@@ -436,17 +436,22 @@ async function init() {
   ({ GLTFLoader } = await import('three/addons/loaders/GLTFLoader.js'));
   ({ Viewer } = await import('./viewer.js'));
   ({ downloadBlob } = await import('./export.js'));
-  window.__glbConvViewer = new Viewer($('viewport'));
-  $('btn-what').onclick = () => $('what-box').classList.toggle('open');
-  $('btn-flow').onclick = () => { const d = $('flow-dialog'); if (d) d.showModal(); };
+  const vpEl = $('viewport');
+  if (vpEl) window.__glbConvViewer = new Viewer(vpEl);
+  onClick('btn-what', () => $('what-box').classList.toggle('open'));
+  onClick('btn-flow', () => { const d = $('flow-dialog'); if (d) d.showModal(); });
   const closeFlow = $('btn-close-flow'); if (closeFlow) closeFlow.onclick = () => $('flow-dialog').close();
-  $('btn-import').onclick = () => $('file-input').click();
-  $('btn-import2').onclick = () => $('file-input').click();
-  $('btn-upload').onclick = () => $('file-input').click();
-  $('file-input').addEventListener('change', (e) => {
+  onClick('btn-import', () => $('file-input').click());
+  onClick('btn-import2', () => $('file-input').click());
+  onClick('btn-upload', () => $('file-input').click());
+  on('file-input', 'change', (e) => {
     const files = [...e.target.files];
     const main = files.find((f) => /\.(glb|gltf)$/i.test(f.name));
     const bin = files.find((f) => /\.bin$/i.test(f.name));
+    // Chọn file khác (.fbx/.obj/...) thì trước đây bị lặng im: main =
+    // undefined -> onImport return sớm, không toast, không đổi UI —
+    // người dùng tưởng trang treo. Báo rõ ngay tại đây.
+    if (!main && files.length) toast('GLB Converter chỉ nhận file .glb hoặc .gltf.');
     onImport(main, bin);
     e.target.value = '';
   });
@@ -458,12 +463,33 @@ async function init() {
       if (originalObj) renderResults();
     });
   });
-  $('btn-convert').onclick = onConvert;
-  $('btn-download').onclick = onDownload;
-  $('btn-reset-view').onclick = () => { if (window.__glbConvViewer) window.__glbConvViewer.resetCamera(); };
+  onClick('btn-convert', onConvert);
+  onClick('btn-download', onDownload);
+  onClick('btn-reset-view', () => { if (window.__glbConvViewer) window.__glbConvViewer.resetCamera(); });
   setStep(0);
 }
 
-if (typeof document !== 'undefined') {
+// Gắn handler chỉ khi phần tử tồn tại — trang dùng chung module này
+// (model-optimizer, obj/stl-converter, texture-*) không có đủ nút của
+// trang converter nên gắn trực tiếp sẽ throw 'Cannot set properties
+// of null (setting onclick)' và chặn init.
+function on(id, ev, fn) { const el = $(id); if (el) el.addEventListener(ev, fn); }
+function onClick(id, fn) { const el = $(id); if (el) el.onclick = fn; }
+function setDisabled(id, v) { const el = $(id); if (el) el.disabled = v; }
+
+// Module này vừa là app của trang glb-converter.html, vừa là thư viện
+// hàm thuần cho các trang khác (model-optimizer, obj/stl-converter,
+// texture-atlas, texture-converter import formatBytes/buildSTL/...).
+// Chỉ auto-init khi trang nạp file này làm script chính — nếu init
+// chạy trên trang khác, nó sẽ import 'three' (texture-* không có
+// importmap -> 'Failed to resolve module specifier three') và gắn
+// nhầm nút/file-input của trang đó (model-optimizer không có
+// btn-convert -> throw ở init). Kiểm tra bằng thẻ <script> của trang:
+// trang khác chỉ import module này, không có thẻ script nào trỏ tới nó.
+function isOwnPage() {
+  return !!document.querySelector('script[src$="glb-converter-app.js"]');
+}
+
+if (typeof document !== 'undefined' && isOwnPage()) {
   init().catch((e) => { console.error(e); const t = $('toast'); if (t) { t.textContent = 'Không tải được three.js (cần mạng để lấy CDN).'; t.classList.add('show'); } });
 }

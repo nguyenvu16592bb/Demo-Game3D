@@ -120,8 +120,30 @@ if (typeof document !== 'undefined') {
 }
 
 async function initApp() {
-  const { Viewer } = await import('./viewer.js');
   const $ = (id) => document.getElementById(id);
+  // Gắn listener nhập file NGAY, trước khi nạp Viewer/three: dynamic
+  // import mất nhiều giây trên máy chậm (đo thật bằng trình duyệt trên
+  // trang Compressor: listener chỉ gắn sau ~12 s từ lúc mở trang) — file
+  // chọn trước lúc đó mất im lặng vì sự kiện change không fire lại, trang
+  // trông như từ chối file. File chọn sớm được xếp hàng + báo
+  // "Đang nhập…" ngay, xử lý khi app sẵn sàng.
+  let appReady = false;
+  let queuedChangeEvent = null;
+  const handlePicked = (e) => {
+    const files = [...e.target.files];
+    if (!files.length) return;
+    if (!appReady) {
+      queuedChangeEvent = e;
+      const st0 = $('char-status');
+      st0.textContent = 'Đang nhập ' + files.map((f) => f.name).join(', ') + '…';
+      st0.classList.remove('bad', 'ok');
+      return;
+    }
+    onFileInputChange(e);
+  };
+  $('file-input').addEventListener('change', handlePicked);
+
+  const { Viewer } = await import('./viewer.js');
   const toast = (msg) => { const t = $('toast'); t.textContent = msg; t.classList.add('show'); setTimeout(() => t.classList.remove('show'), 4000); };
   const viewer = new Viewer($('viewport'));
   let textures = []; // [{ name, mime, width, height, channels, roles: [], fileBytes, blob, url }]
@@ -288,17 +310,35 @@ async function initApp() {
     }
     $('empty-state').style.display = 'none';
     viewer.setObject(gltf.scene);
-    return out;
+    let bones = 0, skinnedMeshes = 0;
+    gltf.scene.traverse((o) => {
+      if (o.isBone) bones++;
+      if (o.isSkinnedMesh) skinnedMeshes++;
+    });
+    return { textures: out, bones, skinnedMeshes };
   }
 
-  $('file-input').addEventListener('change', async (e) => {
+  async function onFileInputChange(e) {
     const files = [...e.target.files];
     if (!files.length) return;
+    // Phản hồi NGAY trước khi parse: GLTFLoader.parseAsync + giải mã
+    // thumbnail chặn nhiều giây với file lớn (đo thật: GLB rigged ~13 s
+    // trên VM kiểm) — không có dòng này trang trông như từ chối im lặng.
+    const st0 = $('char-status');
+    st0.textContent = 'Đang nhập ' + files.map((f) => f.name).join(', ') + '…';
+    st0.classList.remove('bad', 'ok');
+    toast('Đang nhập ' + files.map((f) => f.name).join(', ') + '…');
+    await new Promise((r) => setTimeout(r, 30)); // cho trình duyệt vẽ trạng thái rồi mới parse
     try {
       textures = [];
+      let bones = 0, skinnedMeshes = 0;
       for (const file of files) {
         if (/\.(png|jpe?g|webp)$/i.test(file.name)) textures.push(await addImageFile(file));
-        else if (/\.(glb|gltf)$/i.test(file.name)) textures.push(...await addModelFile(file));
+        else if (/\.(glb|gltf)$/i.test(file.name)) {
+          const r = await addModelFile(file);
+          textures.push(...r.textures);
+          bones += r.bones; skinnedMeshes += r.skinnedMeshes;
+        }
         else toast('Bỏ qua ' + file.name + ' — chỉ nhận .glb / .gltf / .png / .jpg / .webp.');
       }
       renderList();
@@ -307,12 +347,23 @@ async function initApp() {
       st.textContent = `Đã tải: ${files.map((f) => f.name).join(', ')}`;
       st.classList.remove('bad'); st.classList.add('ok');
       setStep(1);
-      toast(`Tìm thấy ${textures.length} texture`);
+      // File rigged được xử lý như file thường: liệt kê texture trên
+      // material, skin/binding không bị thay đổi — ghi rõ để user không
+      // tưởng file bị từ chối.
+      const rigNote = skinnedMeshes > 0 ? ` · file đã rig (${bones} khớp) — chỉ liệt kê texture, skin không đổi` : '';
+      toast(`Tìm thấy ${textures.length} texture${rigNote}`);
     } catch (err) {
       console.error(err);
+      const st = $('char-status');
+      st.textContent = 'Không tải được: ' + err.message;
+      st.classList.remove('ok'); st.classList.add('bad');
       toast('Không tải được: ' + err.message);
     } finally {
       e.target.value = '';
     }
-  });
+  }
+
+  // App đã sẵn sàng: xử lý file đã xếp hàng lúc chờ nạp Viewer (nếu có).
+  appReady = true;
+  if (queuedChangeEvent) { const ev = queuedChangeEvent; queuedChangeEvent = null; onFileInputChange(ev); }
 }

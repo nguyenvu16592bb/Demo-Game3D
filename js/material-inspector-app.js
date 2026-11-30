@@ -88,8 +88,30 @@ if (typeof document !== 'undefined') {
 }
 
 async function initApp() {
-  const { Viewer } = await import('./viewer.js');
   const $ = (id) => document.getElementById(id);
+  // Gắn listener nhập file NGAY, trước khi nạp Viewer/three: dynamic
+  // import mất nhiều giây trên máy chậm (đo thật bằng trình duyệt trên
+  // trang Compressor: listener chỉ gắn sau ~12 s từ lúc mở trang) — file
+  // chọn trước lúc đó mất im lặng vì sự kiện change không fire lại, trang
+  // trông như từ chối file. File chọn sớm được xếp hàng + báo
+  // "Đang nhập…" ngay, xử lý khi app sẵn sàng.
+  let appReady = false;
+  let queuedChangeEvent = null;
+  const handlePicked = (e) => {
+    const file = e.target.files[0];
+    if (!file) return;
+    if (!appReady) {
+      queuedChangeEvent = e;
+      const st0 = $('char-status');
+      st0.textContent = 'Đang nhập ' + file.name + '…';
+      st0.classList.remove('bad', 'ok');
+      return;
+    }
+    onFileInputChange(e);
+  };
+  $('file-input').addEventListener('change', handlePicked);
+
+  const { Viewer } = await import('./viewer.js');
   const toast = (msg) => { const t = $('toast'); t.textContent = msg; t.classList.add('show'); setTimeout(() => t.classList.remove('show'), 4000); };
   const viewer = new Viewer($('viewport'));
   let materials = []; // [{ mat, meshes: [mesh], desc }]
@@ -207,15 +229,26 @@ async function initApp() {
     throw new Error('Định dạng chưa hỗ trợ: chỉ .glb / .gltf / .fbx / .obj.');
   }
 
-  $('file-input').addEventListener('change', async (e) => {
+  async function onFileInputChange(e) {
     const file = e.target.files[0];
     if (!file) return;
+    // Phản hồi NGAY trước khi parse: FBXLoader.parse chặn main thread
+    // nhiều giây với file lớn (đo thật: FBX rigged 7,3 MB ~7 s trên VM
+    // kiểm) — không có dòng này trang trông như từ chối im lặng.
+    const st0 = $('char-status');
+    st0.textContent = 'Đang nhập ' + file.name + '…';
+    st0.classList.remove('bad', 'ok');
+    toast('Đang nhập ' + file.name + '…');
+    await new Promise((r) => setTimeout(r, 30)); // cho trình duyệt vẽ trạng thái rồi mới parse
     try {
       const object = await loadModel(file);
       clearHighlight();
       materials = [];
       const byUuid = new Map();
+      let skinnedMeshes = 0, bones = 0;
       object.traverse((o) => {
+        if (o.isBone) bones++;
+        if (o.isSkinnedMesh) skinnedMeshes++;
         if (!o.isMesh && !o.isSkinnedMesh) return;
         const mats = Array.isArray(o.material) ? o.material : [o.material];
         for (const m of mats) {
@@ -240,12 +273,23 @@ async function initApp() {
       st.textContent = 'Đã tải: ' + file.name;
       st.classList.remove('bad'); st.classList.add('ok');
       setStep(1);
-      toast(`Đã tải ${file.name} — ${materials.length} vật liệu`);
+      // File rigged được xử lý như file thường: liệt kê vật liệu trên mesh
+      // (kể cả SkinnedMesh), skin/binding không bị thay đổi — ghi rõ để
+      // user không tưởng file bị từ chối hay bị sửa.
+      const rigNote = skinnedMeshes > 0 ? ` · file đã rig (${bones} khớp) — chỉ liệt kê vật liệu, skin không đổi` : '';
+      toast(`Đã tải ${file.name} — ${materials.length} vật liệu${rigNote}`);
     } catch (err) {
       console.error(err);
+      const st = $('char-status');
+      st.textContent = 'Không tải được: ' + err.message;
+      st.classList.remove('ok'); st.classList.add('bad');
       toast('Không tải được: ' + err.message);
     } finally {
       e.target.value = '';
     }
-  });
+  }
+
+  // App đã sẵn sàng: xử lý file đã xếp hàng lúc chờ nạp Viewer (nếu có).
+  appReady = true;
+  if (queuedChangeEvent) { const ev = queuedChangeEvent; queuedChangeEvent = null; onFileInputChange(ev); }
 }

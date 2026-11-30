@@ -155,6 +155,11 @@ function toast(msg) {
   t.textContent = msg; t.classList.add('show');
   setTimeout(() => t.classList.remove('show'), 4000);
 }
+function hideEmptyState() {
+  // css/main.css đặt #empty-state { display:flex } nên thuộc tính hidden
+  // (UA rule display:none) bị đè — phải ẩn bằng style.display mới mất thật.
+  const el = $('empty-state'); if (el) el.style.display = 'none';
+}
 function setStep(n) {
   document.querySelectorAll('#steps .step').forEach((el, i) => {
     el.classList.toggle('done', i < n);
@@ -198,13 +203,13 @@ async function handleFile(file) {
       lastObject = res.object; lastAnimations = res.animations || [];
       if (/\.glb$/i.test(file.name)) lastGLBJson = parseGLBHeader(bytes).json;
       viewer.setObject(lastObject);
-      $('empty-state').hidden = true;
+      hideEmptyState();
     } else if (/\.obj$/i.test(file.name)) {
       const THREE = await import('three');
       const { OBJLoader } = await import('three/addons/loaders/OBJLoader.js');
       lastObject = new OBJLoader().parse(new TextDecoder().decode(bytes));
       viewer.setObject(lastObject);
-      $('empty-state').hidden = true;
+      hideEmptyState();
     } else if (/\.stl$/i.test(file.name)) {
       const THREE = await import('three');
       const { STLLoader } = await import('three/addons/loaders/STLLoader.js');
@@ -212,7 +217,7 @@ async function handleFile(file) {
       const mesh = new THREE.Mesh(geo, new THREE.MeshStandardMaterial({ color: 0x8fb8ff }));
       lastObject = mesh;
       viewer.setObject(mesh);
-      $('empty-state').hidden = true;
+      hideEmptyState();
     }
     $('btn-run').disabled = false;
     $('char-status').textContent = file.name + ' — đã tải, sẵn sàng kiểm tra';
@@ -323,8 +328,10 @@ function init() {
   const rb = $('btn-reset-view');
   if (rb) rb.addEventListener('click', () => { if (viewer) viewer.resetCamera(); });
   const vp = $('viewport');
-  ['dragenter', 'dragover'].forEach((ev) => vp.addEventListener(ev, (e) => { e.preventDefault(); }));
-  vp.addEventListener('drop', (e) => { e.preventDefault(); handleFile(e.dataTransfer.files[0]); });
+  if (vp) {
+    ['dragenter', 'dragover'].forEach((ev) => vp.addEventListener(ev, (e) => { e.preventDefault(); }));
+    vp.addEventListener('drop', (e) => { e.preventDefault(); handleFile(e.dataTransfer.files[0]); });
+  }
   setStep(0);
 }
 if (typeof document !== 'undefined') init();

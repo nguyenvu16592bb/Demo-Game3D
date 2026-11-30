@@ -5,6 +5,14 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Texture Converter — Demo-Game3D</title>
 <link rel="stylesheet" href="../css/main.css">
+<style>
+/* FIX deadpages: .viewer-layout (290px 1fr 320px) trong main.css được khai
+   báo SAU media query max-width:900px nên đè lại layout 1 cột -> tràn
+   ngang 634px ở màn hình hẹp. Override theo trang để xếp 1 cột <=900px. */
+@media (max-width: 900px) {
+  .layout.viewer-layout { grid-template-columns: 1fr; }
+}
+</style>
 </head>
 <body>
 <header class="top">

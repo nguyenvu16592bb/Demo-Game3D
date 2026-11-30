@@ -413,10 +413,27 @@ function init() {
   $('file-input').addEventListener('change', (e) => handleFile(e.target.files[0]));
   $('btn-export').addEventListener('click', downloadReport);
   const dz = $('drop-zone');
-  ['dragenter', 'dragover'].forEach((ev) => dz.addEventListener(ev, (e) => { e.preventDefault(); dz.classList.add('drag'); }));
-  ['dragleave', 'drop'].forEach((ev) => dz.addEventListener(ev, (e) => { e.preventDefault(); dz.classList.remove('drag'); }));
-  dz.addEventListener('drop', (e) => handleFile(e.dataTransfer.files[0]));
-  dz.addEventListener('click', () => $('file-input').click());
+  if (dz) {
+    ['dragenter', 'dragover'].forEach((ev) => dz.addEventListener(ev, (e) => { e.preventDefault(); dz.classList.add('drag'); }));
+    ['dragleave', 'drop'].forEach((ev) => dz.addEventListener(ev, (e) => { e.preventDefault(); dz.classList.remove('drag'); }));
+    dz.addEventListener('drop', (e) => handleFile(e.dataTransfer.files[0]));
+    dz.addEventListener('click', () => $('file-input').click());
+  }
   setStep(0);
 }
-if (typeof document !== 'undefined') init();
+// Module này vừa là app của trang file-validator.html, vừa là thư viện
+// hàm thuần cho model-metadata / model-validator (import formatBytes,
+// detectFormat, parseGLBHeader, validateFileBytes...). Chỉ auto-init
+// khi trang nạp file này làm script chính: nếu init chạy trên trang
+// khác, nó gắn nhầm nút/file-input của trang đó (gây double-binding:
+// nút What bật/tắt 2 lần, nút Export tải 2 file JSON, handleFile của
+// file-validator chạy song song với handleFile của trang) rồi crash ở
+// drop-zone/fv-results vì 2 phần tử đó không tồn tại trên trang khác
+// ('Cannot read properties of null (reading addEventListener)' lúc tải
+// + 'Cannot set properties of null (setting innerHTML)' lúc nhập).
+// Kiểm tra bằng thẻ <script> của trang: trang khác chỉ import module
+// này, không có thẻ script nào trỏ tới nó.
+function isOwnPage() {
+  return !!document.querySelector('script[src$="file-validator-app.js"]');
+}
+if (typeof document !== 'undefined' && isOwnPage()) init();
