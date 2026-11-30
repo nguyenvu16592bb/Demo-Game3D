@@ -1,0 +1,52 @@
+/* rig-algorithms.css — 10 thuật toán rigging nâng cao (tools/rig-algorithms.html) */
+.ral-page { margin: 0; font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; background: #0f1115; color: #e8eaf0; }
+.ral-header { display: flex; gap: 16px; align-items: flex-start; padding: 12px 16px; border-bottom: 1px solid #2a2e3a; flex-wrap: wrap; }
+.ral-home { color: #8ab4ff; text-decoration: none; padding-top: 4px; white-space: nowrap; }
+.ral-title h1 { margin: 0; font-size: 20px; }
+.ral-sub { margin: 2px 0 0; color: #9aa3b2; font-size: 13px; max-width: 720px; }
+.ral-status { margin-left: auto; background: #1a1e28; border: 1px solid #2a2e3a; border-radius: 8px; padding: 8px 12px; font-size: 13px; max-width: 420px; }
+.ral-main { display: grid; grid-template-columns: minmax(0, 1fr) 480px; gap: 12px; padding: 12px 16px; align-items: start; }
+.ral-stage { position: sticky; top: 0; }
+.ral-viewport { width: 100%; height: 520px; background: #171a21; border: 1px solid #2a2e3a; border-radius: 10px; overflow: hidden; }
+.ral-viewport canvas { display: block; width: 100% !important; height: 100% !important; }
+.ral-playback { display: flex; gap: 8px; align-items: center; margin-top: 8px; flex-wrap: wrap; }
+.ral-muted { color: #9aa3b2; font-size: 12px; }
+.ral-progress { margin-top: 8px; background: #1a1e28; border: 1px solid #2a2e3a; border-radius: 8px; padding: 8px 10px; }
+.ral-progress-top { display: flex; justify-content: space-between; font-size: 13px; }
+.ral-progress-bar { height: 8px; background: #2a2e3a; border-radius: 4px; margin: 6px 0; overflow: hidden; }
+.ral-progress-bar div { height: 100%; width: 0%; background: #4caf7d; }
+.ral-progress-bottom { display: flex; justify-content: space-between; align-items: center; font-size: 12px; color: #9aa3b2; }
+.ral-log-box { margin-top: 8px; background: #1a1e28; border: 1px solid #2a2e3a; border-radius: 8px; padding: 8px 10px; }
+.ral-log-box pre { margin: 6px 0 0; max-height: 180px; overflow: auto; font-size: 12px; white-space: pre-wrap; word-break: break-word; }
+.ral-steps { display: flex; flex-direction: column; gap: 12px; }
+.ral-step { background: #171a21; border: 1px solid #2a2e3a; border-radius: 10px; padding: 12px; }
+.ral-step h2 { margin: 0 0 6px; font-size: 16px; }
+.ral-step h3 { margin: 10px 0 4px; font-size: 14px; color: #c8d0de; }
+.ral-note { color: #9aa3b2; font-size: 12px; margin: 4px 0 8px; line-height: 1.5; }
+.ral-row { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; margin: 6px 0; }
+.ral-row label { font-size: 13px; display: flex; gap: 6px; align-items: center; }
+.ral-row select, .ral-row input[type="number"] { background: #0f1115; color: #e8eaf0; border: 1px solid #3a4052; border-radius: 6px; padding: 5px 6px; min-width: 0; }
+.ral-row input[type="range"] { width: 130px; }
+.ral-btn { background: #2a2e3a; color: #e8eaf0; border: 1px solid #3a4052; border-radius: 8px; padding: 8px 12px; cursor: pointer; font-size: 13px; }
+.ral-btn:hover { background: #343a49; }
+.ral-btn-primary { background: #1f6f4a; border-color: #2a8a5e; }
+.ral-btn-primary:hover { background: #27855c; }
+.ral-btn-danger { background: #7a2e2e; border-color: #a04040; }
+.ral-btn:disabled { opacity: 0.45; cursor: default; }
+.ral-btn.active { background: #1f6f4a; border-color: #2a8a5e; }
+.ral-result { background: #0f1115; border: 1px solid #2a2e3a; border-radius: 8px; padding: 8px 10px; font-size: 13px; margin-top: 6px; line-height: 1.55; word-break: break-word; }
+.ral-result table { width: 100%; border-collapse: collapse; font-size: 12px; margin-top: 4px; }
+.ral-result th, .ral-result td { border: 1px solid #2a2e3a; padding: 4px 6px; text-align: right; }
+.ral-result th:first-child, .ral-result td:first-child { text-align: left; }
+.ral-result th { background: #1a1e28; }
+.ral-warn { background: #2a2113; border: 1px solid #6b5518; border-radius: 8px; padding: 8px 10px; font-size: 12px; margin-top: 6px; line-height: 1.5; }
+.ral-knowledge { font-size: 13px; line-height: 1.55; }
+.ral-knowledge table { width: 100%; border-collapse: collapse; font-size: 12px; margin: 6px 0; }
+.ral-knowledge th, .ral-knowledge td { border: 1px solid #2a2e3a; padding: 4px 6px; text-align: left; }
+.ral-knowledge th { background: #1a1e28; }
+@media (max-width: 900px) {
+  .ral-main { grid-template-columns: 1fr; }
+  .ral-stage { position: static; }
+  .ral-viewport { height: 380px; }
+  .ral-status { margin-left: 0; max-width: none; }
+}

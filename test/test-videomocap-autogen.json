@@ -215,7 +215,7 @@
     {
       "name": "progress bar: elapsed time never goes backwards",
       "pass": true,
-      "detail": "last=27ms"
+      "detail": "last=87ms"
     },
     {
       "name": "progress bar: extract step reports measured frac + ETA",
@@ -263,5 +263,5 @@
       "detail": "before=119.98 after=0.00"
     }
   ],
-  "at": "2026-11-29T18:03:23.059Z"
+  "at": "2026-11-30T02:13:37.952Z"
 }

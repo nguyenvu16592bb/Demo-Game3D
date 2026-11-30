@@ -1,0 +1,149 @@
+{
+  "neckfixProportions": {
+    "height": 1,
+    "headUnits": 6.249999999999999,
+    "headHeight": 0.16000000000000003,
+    "headTopY": 1,
+    "armSpan": 0.6177368760108948,
+    "armSpanRatio": 0.6177368760108948,
+    "shoulderWidth": 0.5310974717140198,
+    "hipWidth": 0.5073242783546448,
+    "shoulderHip": 1.0468599559959486,
+    "legRatio": 0.4744086079763019,
+    "torsoRatio": 0.26,
+    "counts": {
+      "head": 2138,
+      "arm": 8214,
+      "shoulder": 2833,
+      "hip": 4179,
+      "ankle": 2938
+    }
+  },
+  "neckfixCoverage": {
+    "coverage": 0.18966644865925442,
+    "coverage10": 0.5624591236102028,
+    "coverage15": 0.8090255068672335,
+    "medianDist": 0.0923,
+    "covered": 290,
+    "total": 1529,
+    "threshold": 0.05
+  },
+  "neckfixRegions": {
+    "hair": {
+      "found": true,
+      "vertCount": 885,
+      "anchor": "Head",
+      "direction": [
+        0,
+        -0.9,
+        -0.35
+      ]
+    },
+    "skirt": {
+      "found": true,
+      "vertCount": 11160,
+      "anchor": "Pelvis",
+      "direction": [
+        0,
+        -1,
+        0
+      ]
+    },
+    "cape": {
+      "found": true,
+      "vertCount": 2554,
+      "anchor": "UpperChest",
+      "direction": [
+        0,
+        -0.95,
+        -0.3
+      ]
+    }
+  },
+  "walk12": {
+    "slideMax": 4.218847493575595e-15,
+    "slideP95": 3.1086244689504383e-15,
+    "verticalMax": 0,
+    "stanceFrames": 28,
+    "clearanceMin": 0,
+    "passed": true
+  },
+  "run30": {
+    "slideMax": 1.7763568394002505e-15,
+    "slideP95": 1.7763568394002505e-15,
+    "verticalMax": 0,
+    "stanceFrames": 4,
+    "clearanceMin": -0.04582279861789601,
+    "passed": true
+  },
+  "retargetStdToBasic": {
+    "mapped": 20,
+    "total": 23,
+    "twistLoss": [
+      "upperArmL",
+      "upperArmR",
+      "thighL",
+      "thighR"
+    ]
+  },
+  "retargetDeviation": {
+    "samples": [
+      {
+        "name": "tay phải giơ ngang",
+        "deviationDeg": 0
+      },
+      {
+        "name": "chân phải bước",
+        "deviationDeg": 0
+      },
+      {
+        "name": "cúi người",
+        "deviationDeg": 0
+      }
+    ],
+    "maxDeviationDeg": 0
+  },
+  "retargetDeviationReverse": {
+    "samples": [
+      {
+        "name": "tay phải giơ ngang",
+        "deviationDeg": 0
+      },
+      {
+        "name": "chân phải bước",
+        "deviationDeg": 0
+      },
+      {
+        "name": "cúi người",
+        "deviationDeg": 0
+      }
+    ],
+    "maxDeviationDeg": 0
+  },
+  "weightVariance": {
+    "before": 0.3214,
+    "after": 0.2537
+  },
+  "nv2Proportions": {
+    "height": 1,
+    "headUnits": 6.249999999999999,
+    "headHeight": 0.16000000000000003,
+    "headTopY": 1,
+    "armSpan": 0.6177368760108948,
+    "armSpanRatio": 0.6177368760108948,
+    "shoulderWidth": 0.5310974717140198,
+    "hipWidth": 0.5073242783546448,
+    "shoulderHip": 1.0468599559959486,
+    "legRatio": 0.47441945047404527,
+    "torsoRatio": 0.26,
+    "counts": {
+      "head": 2137,
+      "arm": 8208,
+      "shoulder": 1919,
+      "hip": 4170,
+      "ankle": 2936
+    }
+  },
+  "pass": 141,
+  "fail": 0
+}

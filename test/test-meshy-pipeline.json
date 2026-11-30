@@ -1,0 +1,52 @@
+{
+  "pass": 453,
+  "fail": 0,
+  "failed": [],
+  "measured": {
+    "nv2_1": {
+      "tris": 50000,
+      "height": 1
+    },
+    "nv2_1_neck": {
+      "usable": false,
+      "neckMax": 0
+    },
+    "neckfix": {
+      "tris": 52016
+    },
+    "soidown": {
+      "tris": 54240,
+      "height": 0.8125
+    },
+    "soidown_facing": {
+      "axis": "-z",
+      "rotateYDeg": 180
+    },
+    "neckfix_rigging_check": {
+      "riggable": false,
+      "errorCode": "limbs_not_separated",
+      "failed": [
+        "limbs"
+      ]
+    },
+    "soidown_rigging_check": {
+      "riggable": false,
+      "errorCode": "facing_wrong",
+      "failed": [
+        "facing"
+      ]
+    },
+    "remeshReal": {
+      "before": 50000,
+      "after": 20148,
+      "retention": 98.8
+    },
+    "overlapReal": {
+      "pct": 0,
+      "union": 0.509,
+      "summed": 0.509,
+      "votedPct": 50,
+      "ms": 701
+    }
+  }
+}

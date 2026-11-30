@@ -1,0 +1,75 @@
+{
+  "pass": 73,
+  "fail": 0,
+  "failed": [],
+  "measured": {
+    "extreme": {
+      "suite": [
+        {
+          "id": "raise-arms-high",
+          "label": "Giơ tay cao (150°)",
+          "passed": true,
+          "p95": 1.59112500833161,
+          "max": 5.686960033080774,
+          "edgeP95": 1,
+          "edgeMax": 18.14056398160147,
+          "reason": null
+        },
+        {
+          "id": "elbow-bend-90",
+          "label": "Gập khuỷu 90°",
+          "passed": true,
+          "p95": 1.5323229695024878,
+          "max": 4.292397126295256,
+          "edgeP95": 1,
+          "edgeMax": 25.244795775874614,
+          "reason": null
+        },
+        {
+          "id": "sit",
+          "label": "Ngồi (hông 90° + gối 90°)",
+          "passed": false,
+          "p95": 2.9824319800840504,
+          "max": 7.208929581123669,
+          "edgeP95": 1,
+          "edgeMax": 60.73314814904081,
+          "reason": null
+        },
+        {
+          "id": "hip-twist",
+          "label": "Xoay hông (45°)",
+          "passed": true,
+          "p95": 1.2162104140494197,
+          "max": 2.430851529657592,
+          "edgeP95": 1,
+          "edgeMax": 10.624729307272522,
+          "reason": null
+        },
+        {
+          "id": "knee-bend-90",
+          "label": "Gập gối 90°",
+          "passed": false,
+          "p95": 2.8787346464946775,
+          "max": 8.285990557414161,
+          "edgeP95": 1,
+          "edgeMax": 60.258551201459696,
+          "reason": null
+        }
+      ],
+      "collapseBefore": 0.0817247090389393,
+      "collapseAfter": 0.0699174378629907
+    },
+    "nv2_1_detect": {
+      "overall": 55,
+      "neck": 0
+    },
+    "neckfix_detect": {
+      "overall": 68,
+      "prepPass": 11
+    },
+    "soidown_detect": {
+      "kind": "quadruped",
+      "reason": "Không phải humanoid: thân dài gấp 1.23 lần chiều cao (body length 1.23x height, 4/4 leg quadrants) — AccuRIG chỉ rig nhân vật 2 chân."
+    }
+  }
+}

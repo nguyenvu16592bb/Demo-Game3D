@@ -43,3 +43,14 @@
   #br-viewport { height: 340px; }
   .br-main { padding: 12px; }
 }
+
+/* Humanoid Nâng cao (mục 1-16): sub-sections inside #br-human. Normal flow
+   only — no absolute positioning, so buttons can never overlap each other
+   or the wizard panels at 390px or 1919px. */
+.br-sub { border-top: 1px solid var(--border); padding-top: 12px; margin-top: 12px; }
+.br-sub:first-of-type { border-top: none; padding-top: 0; margin-top: 0; }
+.br-sub h3 { font-size: 14px; margin: 0 0 8px; }
+.br-sub .row { margin-bottom: 6px; }
+.br-sub .result { margin-top: 6px; }
+.br-sub table { border-collapse: collapse; font-size: 13px; margin-top: 6px; }
+.br-sub table td, .br-sub table th { border: 1px solid var(--border); padding: 3px 8px; text-align: left; }

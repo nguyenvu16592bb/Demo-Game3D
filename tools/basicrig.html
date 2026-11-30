@@ -189,6 +189,233 @@
         <div id="br-graph-list" class="key-list"></div>
       </section>
 
+      <section class="panel" id="br-human">
+        <h2>Humanoid Nâng cao — mở rộng cho nhân vật NGƯỜI</h2>
+        <p class="muted">Mọi số đo đều tính từ mesh/rig thật (không bịa). Xương mặt là <b>ước lượng từ hình học</b>, không phải blendshape thật — biểu cảm production vẫn phải làm trong DCC. Cơ bắp / corrective dùng mô hình trụ gập (LBS), không phải mô phỏng cơ Blender. Clip locomotion là procedural, không phải mocap. FBX không xuất được trong trình duyệt.</p>
+
+        <div class="br-sub">
+          <h3>1 · Tỷ lệ cơ thể người</h3>
+          <div class="row">
+            <label>Preset
+              <select id="br-human-preset">
+                <option value="male">Nam</option>
+                <option value="female">Nữ</option>
+                <option value="child">Trẻ em</option>
+                <option value="elderly">Người già</option>
+                <option value="chibi" selected>Chibi đầu to</option>
+                <option value="muscular">Cơ bắp</option>
+              </select>
+            </label>
+            <button id="btn-br-human-measure">Đo tỷ lệ + gợi ý preset</button>
+            <button id="btn-br-human-apply-preset">Áp preset (chuẩn hóa tỷ lệ)</button>
+          </div>
+          <div class="result" id="br-human-preset-result">Chưa đo. Nhập mô hình trước.</div>
+        </div>
+
+        <div class="br-sub">
+          <h3>2 · Skeleton humanoid đầy đủ</h3>
+          <div class="row">
+            <button id="btn-br-human-adv133" class="primary">Tạo Advanced 133 + đo phủ mesh</button>
+            <label>Ngón tay
+              <select id="br-human-fingers">
+                <option value="5" selected>5 ngón</option>
+                <option value="3">3 ngón (ngón cái/trỏ/giữa)</option>
+                <option value="0">0 ngón</option>
+              </select>
+            </label>
+            <button id="btn-br-human-fingers-apply">Áp số ngón tay</button>
+          </div>
+          <div class="result" id="br-human-skeleton-result">Chưa tạo. Advanced 133 = Standard 64 + đốt sống thêm, twist 02, ngón 03 + đầu ngón, xương mặt, Heel/Ankle/ToeTip.</div>
+        </div>
+
+        <div class="br-sub">
+          <h3>3 · Facial rig ước lượng + 5 biểu cảm</h3>
+          <div class="row">
+            <button id="btn-br-human-face">Đo + thêm xương mặt (ước lượng)</button>
+            <button class="br-human-expr" data-expr="vui">😊 Vui</button>
+            <button class="br-human-expr" data-expr="gian">😠 Giận</button>
+            <button class="br-human-expr" data-expr="buon">😢 Buồn</button>
+            <button class="br-human-expr" data-expr="ngacnhien">😲 Ngạc nhiên</button>
+            <button class="br-human-expr" data-expr="dau">😖 Đau</button>
+          </div>
+          <div class="result" id="br-human-face-result">Xương mặt ước lượng từ hình học đầu (hàm, mắt, lông mày, má, môi). Bind lại ở Bước 3 để xương mặt gắn da, rồi bấm biểu cảm.</div>
+        </div>
+
+        <div class="br-sub">
+          <h3>4 · Cơ bắp (muscle bulge)</h3>
+          <div class="row">
+            <label>Góc gập <input type="range" id="br-human-bend" min="0" max="120" value="90"> <span id="br-human-bend-label">90°</span></label>
+            <button id="btn-br-human-bulge">Đo giữ thể tích khi gập</button>
+            <button id="btn-br-human-bend-show">Gập khuỷu 90° xem thử</button>
+            <button id="btn-br-human-bend-reset">Trả về tư thế gốc</button>
+          </div>
+          <div class="result" id="br-human-bulge-result">Chưa đo. Mô hình trụ gập: mặt cắt tại khớp xẹp theo cos(θ/2), bulge bù lại để giữ 100% thể tích.</div>
+        </div>
+
+        <div class="br-sub">
+          <h3>5 · Xương phụ tóc / váy / áo choàng (spring)</h3>
+          <div class="row">
+            <label>Loại
+              <select id="br-human-acc">
+                <option value="hair">Tóc</option>
+                <option value="skirt" selected>Váy / áo choàng dưới</option>
+                <option value="cape">Áo choàng sau lưng</option>
+              </select>
+            </label>
+            <button id="btn-br-human-acc-add">Thêm bone chain + spring</button>
+            <button id="btn-br-human-acc-swing">Đo độ đung đưa</button>
+          </div>
+          <div class="result" id="br-human-acc-result">Chưa thêm. Vùng tóc/váy/áo được phát hiện từ đỉnh mesh (≥ 20 đỉnh mới tính là có).</div>
+        </div>
+
+        <div class="br-sub">
+          <h3>6 · IK toàn thân</h3>
+          <div class="row">
+            <span class="muted">IK cột sống (FABRIK):</span>
+            <button class="br-human-spine" data-spine="fwd">Nghiêng trước</button>
+            <button class="br-human-spine" data-spine="back">Nghiêng sau</button>
+            <button class="br-human-spine" data-spine="left">Nghiêng trái</button>
+            <button class="br-human-spine" data-spine="right">Nghiêng phải</button>
+            <button id="btn-br-human-spine-reset">Về thẳng</button>
+          </div>
+          <div class="row">
+            <span class="muted">Foot-roll:</span>
+            <label>Gót <input type="range" id="br-human-heel" min="0" max="60" value="0"> <span id="br-human-heel-label">0°</span></label>
+            <label>Bàn <input type="range" id="br-human-ball" min="0" max="60" value="0"> <span id="br-human-ball-label">0°</span></label>
+            <label>Ngón <input type="range" id="br-human-toe" min="0" max="60" value="0"> <span id="br-human-toe-label">0°</span></label>
+            <button id="btn-br-human-footroll">Áp foot-roll</button>
+          </div>
+          <div class="row">
+            <span class="muted">Đầu nhìn theo mục tiêu:</span>
+            <button class="br-human-look" data-look="left">Trái</button>
+            <button class="br-human-look" data-look="right">Phải</button>
+            <button class="br-human-look" data-look="up">Lên</button>
+            <button class="br-human-look" data-look="down">Xuống</button>
+            <button id="btn-br-human-look-reset">Nhìn thẳng</button>
+            <button id="btn-br-human-ik-report">Báo cáo IK 4 chi</button>
+          </div>
+          <div class="result" id="br-human-ik-result">Chưa chạy. IK tay/chân (two-bone) có sẵn ở Bước 2 (Control Rig) — đây là IK cột sống + foot-roll + look-at + báo cáo sai số.</div>
+        </div>
+
+        <div class="br-sub">
+          <h3>7 · Pose Library người (21 tư thế)</h3>
+          <div class="row">
+            <label>Tư thế <select id="br-human-pose"></select></label>
+            <button id="btn-br-human-pose-apply" class="primary">Áp tư thế</button>
+            <button id="btn-br-human-pose-save">Lưu pose hiện tại (.json)</button>
+            <button id="btn-br-human-pose-load">Tải pose (.json)</button>
+            <input type="file" id="br-human-pose-file" accept=".json" hidden>
+          </div>
+          <div class="result" id="br-human-pose-result">Chưa áp tư thế nào. Áp tư thế sẽ ghi vào keyframe (Bước 5) để xem lại / xuất.</div>
+        </div>
+
+        <div class="br-sub">
+          <h3>8 · Locomotion người</h3>
+          <div class="row">
+            <label>Kiểu
+              <select id="br-human-loco-kind">
+                <option value="walk" selected>Đi</option>
+                <option value="run">Chạy</option>
+                <option value="jump">Nhảy</option>
+              </select>
+            </label>
+            <label>Tốc độ <input type="range" id="br-human-loco-speed" min="0.5" max="4" step="0.1" value="1.2"> <span id="br-human-loco-speed-label">1.2 m/s</span></label>
+            <button id="btn-br-human-loco" class="primary">Tạo clip + đo trượt chân</button>
+          </div>
+          <div class="result" id="br-human-loco-result">Chưa tạo. Chân bám đất: bàn chân đứng yên trong stance (trượt ≤ 0,02 m mới đạt).</div>
+        </div>
+
+        <div class="br-sub">
+          <h3>9 · Retarget clip Mixamo lên rig người</h3>
+          <div class="row">
+            <button id="btn-br-human-retarget" class="primary">Retarget wave_hello + báo cáo</button>
+          </div>
+          <div class="result" id="br-human-retarget-result">Chưa chạy. Map 23 vai trò Mixamo → rig hiện tại, đo lệch góc khớp sau retarget, rồi phát clip wave_hello.</div>
+        </div>
+
+        <div class="br-sub">
+          <h3>10 · Weight Paint nâng cao</h3>
+          <div class="row">
+            <label>Falloff cọ (Bước 4)
+              <select id="br-human-falloff">
+                <option value="smooth" selected>Smooth (mềm)</option>
+                <option value="linear">Linear (nón)</option>
+                <option value="none">None (đều)</option>
+              </select>
+            </label>
+            <button id="btn-br-human-blur">Blur toàn bộ trọng số</button>
+            <button id="btn-br-human-mirror">Mirror trọng số trái ↔ phải</button>
+          </div>
+          <div class="result" id="br-human-paint-result">Chưa chạy. Cần Bind trước (Bước 3). Blur/mirror áp lên toàn bộ mesh đã Bind.</div>
+        </div>
+
+        <div class="br-sub">
+          <h3>11 · Corrective Shape Keys (gập 90°)</h3>
+          <div class="row">
+            <button id="btn-br-human-corrective">Đo corrective khuỷu / gối / vai / hông</button>
+          </div>
+          <div class="result" id="br-human-corrective-result">Chưa đo. Đo độ xẹp thể tích trước/sau khi bù bulge ở 90° (mô hình trụ gập — xem mục 4).</div>
+        </div>
+
+        <div class="br-sub">
+          <h3>12 · Lớp thở / idle (cộng vào clip đang phát)</h3>
+          <div class="row">
+            <label class="check"><input type="checkbox" id="br-human-breath-on"> Bật lớp thở</label>
+            <label>Nhịp thở <input type="range" id="br-human-breath-rate" min="6" max="20" value="12"> <span id="br-human-breath-rate-label">12 /phút</span></label>
+            <button id="btn-br-human-breath-apply">Áp lớp thở</button>
+          </div>
+          <div class="result" id="br-human-breath-result">Chưa bật. Ngực phồng theo nhịp thở + đu đưa nhẹ, cộng (additive) lên clip đang phát — không thay keyframe gốc.</div>
+        </div>
+
+        <div class="br-sub">
+          <h3>13 · Tay chi tiết</h3>
+          <div class="row">
+            <button class="br-human-hand" data-hand="fist">Nắm đấm</button>
+            <button class="br-human-hand" data-hand="point">Chỉ tay</button>
+            <button class="br-human-hand" data-hand="peace">Peace</button>
+            <button class="br-human-hand" data-hand="grip">Cầm nắm</button>
+            <button id="btn-br-human-hand-reset">Mở tay (trả về)</button>
+          </div>
+          <div class="row">
+            <span class="muted">Finger IK — kéo đầu ngón trỏ phải:</span>
+            <label>X <input type="range" id="br-human-finger-x" min="-0.1" max="0.1" step="0.01" value="0"> <span id="br-human-finger-x-label">0.00 m</span></label>
+            <label>Y <input type="range" id="br-human-finger-y" min="-0.1" max="0.1" step="0.01" value="0"> <span id="br-human-finger-y-label">0.00 m</span></label>
+            <button id="btn-br-human-finger-ik">Kéo đầu ngón (Finger IK)</button>
+          </div>
+          <div class="result" id="br-human-hand-result">Chưa áp. Cần rig có xương ngón tay (Standard 64 / Advanced 133) + đã Bind.</div>
+        </div>
+
+        <div class="br-sub">
+          <h3>14 · Cột sống nhiều đốt</h3>
+          <div class="row">
+            <label>Gập <input type="range" id="br-human-spine-bend" min="-30" max="30" value="0"> <span id="br-human-spine-bend-label">0°</span></label>
+            <label>Xoắn <input type="range" id="br-human-spine-twist" min="-30" max="30" value="0"> <span id="br-human-spine-twist-label">0°</span></label>
+            <button id="btn-br-human-spine-apply">Áp gập / xoắn</button>
+            <button id="btn-br-human-spine-reset2">Về thẳng</button>
+          </div>
+          <div class="result" id="br-human-spine-result">Chưa áp. Gập/xoắn chia đều cho 4 đốt sống (Standard 64) hoặc 3 đốt (Basic 35).</div>
+        </div>
+
+        <div class="br-sub">
+          <h3>15 · Báo cáo tỷ lệ người</h3>
+          <div class="row">
+            <button id="btn-br-human-report">Báo cáo tỷ lệ người</button>
+          </div>
+          <div class="result" id="br-human-report-result">Chưa chạy. So tỷ lệ đo được với người trung bình (đơn vị đầu, sải tay ≈ chiều cao, vai/hông, chân, thân).</div>
+        </div>
+
+        <div class="br-sub">
+          <h3>16 · Xuất (tên xương theo preset)</h3>
+          <div class="row">
+            <button id="btn-br-human-export-mixamo">Xuất GLB (Mixamo)</button>
+            <button id="btn-br-human-export-unity">Xuất GLB (Unity)</button>
+            <button id="btn-br-human-export-bvh">Xuất BVH (clip hiện tại)</button>
+            <button id="btn-br-human-export-blender">Xuất script Blender (.py)</button>
+          </div>
+          <div class="result" id="br-human-export-result">Chưa xuất. GLB theo preset đổi tên xương nên <b>không kèm animation</b> (tên track không khớp sau khi đổi tên) — BVH kèm clip + script Blender có đủ tên đã đổi. FBX không xuất được trong trình duyệt.</div>
+        </div>
+      </section>
+
       <section class="panel" id="br-log-panel">
         <h2>Nhật ký Auto Gen</h2>
         <div id="br-log" class="log">Chưa chạy Auto Gen.</div>

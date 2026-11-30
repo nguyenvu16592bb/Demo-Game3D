@@ -1,0 +1,207 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Animation nâng cao — Demo-Game3D</title>
+<link rel="stylesheet" href="../css/main.css">
+<link rel="stylesheet" href="../css/advanced-animation.css">
+<script type="importmap">
+{ "imports": {
+  "three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js",
+  "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/"
+} }
+</script>
+</head>
+<body>
+<header class="top">
+  <div class="logo">Demo<span>-Game3D</span></div>
+  <h1>Animation nâng cao</h1>
+  <span id="aa-status" class="status">Chưa tải mô hình</span>
+  <button id="btn-aa-import" class="primary">Nhập mô hình</button>
+  <input type="file" id="aa-file" accept=".glb,.fbx" hidden>
+  <button id="btn-aa-rig" class="primary" disabled>Auto Rig (Standard 64)</button>
+</header>
+<main class="aa-main">
+  <div class="navlinks">
+    <a href="../index.html">← Tất cả công cụ</a>
+    <a href="animation.html">Hoạt ảnh (7 phase)</a>
+    <a href="basicAI.html">Basic AI Studio</a>
+  </div>
+  <div class="note">Animation nâng cao, 4 trụ cột, chạy local trong trình duyệt — file không tải lên máy chủ. Xuất GLB được (xương + skin + animation).
+    <b>Xuất FBX trong trình duyệt KHÔNG làm được</b> — FBX chỉ xuất được trong Blender/Unity.
+    <b>Trung thực:</b> Text-to-Motion thật (VQ-VAE + Transformer) và real-time diffusion control KHÔNG chạy được trong trình duyệt (cần model huấn luyện + GPU/WebGPU, bản chất là cloud trả phí) — trang này tổng hợp theo luật từ mô tả. CurveCodec 2 (model học máy nén animation) cũng không chạy được trong trình duyệt.</div>
+
+  <div id="aa-progress-host"></div>
+
+  <div class="aa-layout">
+    <section class="aa-view">
+      <div id="aa-viewport"></div>
+      <div class="playback">
+        <button id="btn-aa-play">▶ Phát</button>
+        <button id="btn-aa-stop">■ Dừng</button>
+        <input type="range" id="aa-timeline" min="0" max="100" value="0" step="0.1" aria-label="Timeline">
+        <span id="aa-time-label" class="muted">0.00 / 0.00 s</span>
+        <select id="aa-clip" aria-label="Clip có sẵn"></select>
+        <button id="btn-aa-play-clip">Phát clip</button>
+        <button id="btn-aa-export">Xuất GLB clip đang phát</button>
+      </div>
+      <div class="muted" id="aa-view-hint">Kéo chuột: xoay camera · Lăn: zoom · Joystick dưới đây lái nhân vật bằng Motion Matching (chạy tại chỗ, treadmill).</div>
+
+      <div class="aa-joystick-wrap panel">
+        <h2>Joystick — lái bằng Motion Matching</h2>
+        <p class="muted">Kéo chấm tròn: hướng đi + tốc độ. Nhân vật chạy tại chỗ (treadmill) — chân đo theo cùng công thức với test (chân dán đất ≤ 0,02 m).</p>
+        <div class="aa-joystick-row">
+          <div id="aa-joystick" class="aa-joystick" role="application" aria-label="Joystick lái nhân vật">
+            <div id="aa-joystick-knob" class="aa-joystick-knob"></div>
+          </div>
+          <div class="aa-joystick-info">
+            <div>Tốc độ: <b id="aa-joy-speed">0.00 m/s</b></div>
+            <div>Hướng: <b id="aa-joy-heading">0°</b></div>
+            <div>Clip MM: <b id="aa-joy-clip">—</b></div>
+            <div>Thời gian tìm/frame: <b id="aa-joy-query">—</b></div>
+            <div>Foot slide (đang chạy): <b id="aa-joy-slide">—</b></div>
+            <div class="row">
+              <button id="btn-aa-mm-live" class="primary" disabled>Bật Motion Matching</button>
+              <button id="btn-aa-mm-live-stop" disabled>Dừng</button>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section class="aa-pillars">
+      <section class="aa-pillar panel" id="aa-p1">
+        <h2>Trụ cột 1 — Data-Driven &amp; Motion Synthesis</h2>
+
+        <h3>1.1 Motion Matching</h3>
+        <p class="muted">Cơ sở dữ liệu frame từ 81 clip procedural + 2 clip locomotion đã dán chân (walk/run). Mỗi frame mã hoá thành feature vector 48 chiều (tư thế + vận tốc khớp + quỹ đạo tương lai 0,5 s). Tìm frame khớp nhất bằng KD-tree (đo thời gian tìm/frame, phải &lt; 5 ms).</p>
+        <div class="row">
+          <button id="btn-aa-mm-compare" class="primary" disabled>Chạy so sánh MM vs State Machine</button>
+        </div>
+        <div class="result" id="aa-mm-result">Chưa chạy. Cần rig trước (nút “Auto Rig” ở trên).</div>
+
+        <h3>1.2 Text-to-Motion (tổng hợp theo luật — KHÔNG phải model AI thật)</h3>
+        <p class="muted"><b>Trung thực:</b> Text-to-Motion thật (VQ-VAE + Transformer, ví dụ Uthana) và real-time diffusion control KHÔNG chạy được trong trình duyệt — cần model đã huấn luyện + GPU/WebGPU, bản chất là cloud trả phí. Tính năng dưới đây phân tích câu lệnh tiếng Việt/Anh thành tham số (loại chuyển động, tốc độ, hướng, clip phụ) rồi tổng hợp clip bằng Motion Matching + blending + warping. 10 câu mẫu chạy được ngay.</p>
+        <div class="row">
+          <input type="text" id="aa-t2m-input" placeholder="VD: chạy nhanh về phía trước" aria-label="Câu lệnh chuyển động" style="flex:1;min-width:180px">
+          <button id="btn-aa-t2m-run" class="primary" disabled>Tổng hợp + Phát</button>
+        </div>
+        <div class="row" id="aa-t2m-samples"></div>
+        <div class="result" id="aa-t2m-result">Chưa tổng hợp.</div>
+      </section>
+
+      <section class="aa-pillar panel" id="aa-p2">
+        <h2>Trụ cột 2 — Retargeting, Warping &amp; Blending</h2>
+
+        <h3>2.1 Auto-Retargeting nâng cao (theo topology + chuỗi động học)</h3>
+        <p class="muted">Ánh xạ khớp học được từ topology + orientation của xương (không cần template/rest pose khớp) + retarget theo chuỗi động học (chuỗi tay/chân thay vì từng xương). Đo thời gian retarget 1 clip 10 s + độ lệch góc khớp sau retarget.</p>
+        <div class="row">
+          <select id="aa-retarget-clip" aria-label="Clip nguồn để retarget"></select>
+          <button id="btn-aa-retarget" class="primary" disabled>Chạy retarget</button>
+          <button id="btn-aa-retarget-play" disabled>Phát clip đã retarget</button>
+        </div>
+        <div class="result" id="aa-retarget-result">Chưa chạy. Cần rig trước.</div>
+
+        <h3>2.2 Motion Warping</h3>
+        <p class="muted">Đặt ràng buộc (tay chạm điểm, chân lên bậc) → biến dạng trơn trên đường cong chuyển động gốc để thỏa ràng buộc mà vẫn giữ cấu trúc vi mô. Đo: sai số chạm điểm sau warp ≤ 2 cm, độ biến dạng đường cong gốc (%).</p>
+        <div class="row">
+          <select id="aa-warp-clip" aria-label="Clip gốc để warp"></select>
+          <button id="btn-aa-warp-jump" class="primary" disabled>Nhảy lên bệ cao</button>
+          <button id="btn-aa-warp-shelf" disabled>Với tay lấy đồ trên kệ</button>
+          <button id="btn-aa-warp-stairs" disabled>Bước lên cầu thang</button>
+        </div>
+        <div class="row">
+          <button id="btn-aa-warp-play-orig" disabled>Phát gốc</button>
+          <button id="btn-aa-warp-play-warped" disabled>Phát đã warp</button>
+        </div>
+        <div class="result" id="aa-warp-result">Chưa warp.</div>
+
+        <h3>2.3 Inertialization + Dead Blending</h3>
+        <p class="muted">Chuyển clip bằng inertial blending (ghi offset giữa pose cũ/mới, giảm dần theo hàm đa thức) + Dead Blending (ngoại suy theo vận tốc, hàm mũ suy giảm). So sánh với cross-fade tuyến tính: đo độ mất đà (vận tốc trước/sau chuyển, jerk) trên 3 cặp chuyển.</p>
+        <div class="row">
+          <select id="aa-inertial-pair" aria-label="Cặp chuyển">
+            <option value="0">Idle → Run</option>
+            <option value="1">Run → đổi hướng 180°</option>
+            <option value="2">Walk → Jump</option>
+          </select>
+          <select id="aa-inertial-method" aria-label="Cách chuyển">
+            <option value="inertial" selected>Inertialization</option>
+            <option value="dead">Dead Blending</option>
+            <option value="crossfade">Cross-fade tuyến tính</option>
+          </select>
+          <button id="btn-aa-inertial-compare" class="primary" disabled>So sánh 3 cách</button>
+          <button id="btn-aa-inertial-play" disabled>Phát chuyển đã chọn</button>
+        </div>
+        <div class="result" id="aa-inertial-result">Chưa so sánh.</div>
+      </section>
+
+      <section class="aa-pillar panel" id="aa-p3">
+        <h2>Trụ cột 3 — Vật lý &amp; Thủ tục</h2>
+
+        <h3>3.1 Active Ragdoll (PID “cơ bắp”)</h3>
+        <p class="muted"><b>Trung thực:</b> mô phỏng đơn giản (con lắc ngược quanh mắt cá + PID từng khớp), KHÔNG phải engine vật lý đầy đủ như Unity/Unreal. Khớp ragdoll điều khiển bằng PID “cơ bắp” (target angle từ animation, slider độ căng cơ); nút “Đẩy” áp xung lực vào thân → nhân vật nghiêng/ngã theo vật lý rồi tự đứng dậy bằng chuỗi get-up thủ tục.</p>
+        <div class="row">
+          <label>Độ căng cơ <input type="range" id="aa-rag-tension" min="0" max="1" step="0.05" value="0.8"> <span id="aa-rag-tension-val">0.80</span></label>
+          <label>Lực đẩy <input type="range" id="aa-rag-impulse" min="0.5" max="4" step="0.1" value="2"> <span id="aa-rag-impulse-val">2.0 rad/s</span></label>
+        </div>
+        <div class="row">
+          <button id="btn-aa-rag-push" class="primary" disabled>Đẩy</button>
+          <button id="btn-aa-rag-compare" disabled>So sánh thụ động vs chủ động</button>
+        </div>
+        <div class="result" id="aa-rag-result">Chưa chạy. Cần rig trước.</div>
+
+        <h3>3.2 Procedural Locomotion &amp; IK</h3>
+        <p class="muted">Dự đoán vị trí đặt chân từ vận tốc, tự kéo dài sải chân, dán bàn chân xuống đất chống trượt. Thích ứng địa hình: mặt đất có 3 bậc thang cao khác nhau → IK điều chỉnh chân từ animation đi bộ phẳng sang bậc thang (chân đặt đúng bậc ± 2 cm, foot slide ≤ 0,02 m).</p>
+        <div class="row">
+          <label>Tốc độ <input type="range" id="aa-loco-speed" min="0.6" max="3" step="0.1" value="1.2"> <span id="aa-loco-speed-val">1.2 m/s</span></label>
+          <label>Cao bậc <input type="range" id="aa-loco-step" min="0.06" max="0.24" step="0.02" value="0.12"> <span id="aa-loco-step-val">0.12 m</span></label>
+        </div>
+        <div class="row">
+          <button id="btn-aa-loco-run" class="primary" disabled>Chạy lên bậc</button>
+          <label><input type="checkbox" id="aa-loco-stairs-show" checked> Hiện bậc thang 3D</label>
+        </div>
+        <div class="result" id="aa-loco-result">Chưa chạy. Cần rig trước.</div>
+      </section>
+
+      <section class="aa-pillar panel" id="aa-p4">
+        <h2>Trụ cột 4 — Tối ưu &amp; Quy mô lớn</h2>
+
+        <h3>4.1 Animation Compression</h3>
+        <p class="muted">Keyframe reduction (Ramer–Douglas–Peucker) + lượng tử hoá (quantization) + mã hoá delta/RLE. Đo trên 5 clip mẫu: % giảm kích thước, sai số góc khớp tối đa (độ). <b>Trung thực:</b> CurveCodec 2 (model học máy) không chạy được trong trình duyệt.</p>
+        <div class="row">
+          <select id="aa-comp-clip" aria-label="Clip để nén"></select>
+          <select id="aa-comp-level" aria-label="Mức nén">
+            <option value="light">Nhẹ (0.5° / 12-bit)</option>
+            <option value="medium" selected>Vừa (0.7° / 10-bit)</option>
+            <option value="heavy">Mạnh (2.0° / 8-bit)</option>
+          </select>
+          <button id="btn-aa-comp-run" class="primary" disabled>Nén + đo 5 clip mẫu</button>
+        </div>
+        <div class="row">
+          <button id="btn-aa-comp-play-orig" disabled>Phát gốc</button>
+          <button id="btn-aa-comp-play-comp" disabled>Phát đã nén</button>
+        </div>
+        <div class="result" id="aa-comp-result">Chưa nén.</div>
+
+        <h3>4.2 Crowd Simulation (mass-spring multi-agent)</h3>
+        <p class="muted">Đám đông mass-spring multi-agent (tránh va chạm + tụ tập nhóm) với bộ giải local-global. Foveated Animations: agent ngoài vùng nhìn trung tâm tự giảm chi tiết (cập nhật rig thưa hơn) — đo fps trước/sau, ghi rõ tiết kiệm bao nhiêu %.</p>
+        <div class="row">
+          <select id="aa-crowd-n" aria-label="Số agent">
+            <option value="50" selected>50 agent</option>
+            <option value="100">100 agent</option>
+            <option value="200">200 agent</option>
+          </select>
+          <label><input type="checkbox" id="aa-crowd-foveated"> Bật Foveated (cập nhật thưa ngoài vùng nhìn)</label>
+          <button id="btn-aa-crowd-run" class="primary">Chạy đám đông</button>
+          <button id="btn-aa-crowd-stop" disabled>Dừng</button>
+        </div>
+        <canvas id="aa-crowd-canvas" width="640" height="360" aria-label="Sân đám đông nhìn từ trên"></canvas>
+        <div class="result" id="aa-crowd-result">Chưa chạy. (Đám đông chạy độc lập, không cần rig.)</div>
+      </section>
+    </section>
+  </div>
+</main>
+<script type="module" src="../js/advanced-animation.js"></script>
+</body>
+</html>

@@ -1,0 +1,586 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Basic AccuRIG — Rig nhân vật 2 chân trong trình duyệt</title>
+<link rel="stylesheet" href="../css/main.css">
+<link rel="stylesheet" href="../css/basicaccurig.css">
+<script type="importmap">
+{
+  "imports": {
+    "three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js",
+    "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/"
+  }
+}
+</script>
+</head>
+<body class="bac-page">
+<header class="bac-header">
+  <a class="bac-home" href="../index.html">← Trang chủ</a>
+  <div class="bac-title">
+    <h1>Basic AccuRIG</h1>
+    <p class="bac-sub">Quy trình AccuRIG trong trình duyệt — Chuẩn bị mesh · Auto-detect · Auto-Rig · Skin Weight · Test Animation · Export. Mọi xử lý chạy trong trình duyệt, file không rời máy. Đây là bản tái hiện AccuRIG, KHÔNG phải phần mềm AccuRIG thật của Reallusion.</p>
+  </div>
+  <div class="bac-status" id="bac-status">Basic AccuRIG — nhập nhân vật ở Bước 1 để bắt đầu.</div>
+</header>
+
+<main class="bac-main">
+  <!-- Viewport + playback + progress + log -->
+  <section class="bac-stage">
+    <div class="bac-viewport" id="bac-viewport"></div>
+    <div class="bac-playback">
+      <button type="button" id="bac-play-btn" class="bac-btn bac-btn-primary">▶ Phát</button>
+      <span class="bac-muted">Kéo chuột để xoay · lăn chuột để zoom · kéo các chấm cam để chỉnh khớp (Bước 3) · click vào nhân vật khi Weight Paint bật để tô trọng số (Bước 4).</span>
+    </div>
+    <div class="bac-progress" id="bac-progress" style="display:none">
+      <div class="bac-progress-top">
+        <span id="bac-progress-label">Đang chạy…</span>
+        <span id="bac-progress-pct">0%</span>
+      </div>
+      <div class="bac-progress-bar"><div id="bac-progress-fill"></div></div>
+      <div class="bac-progress-bottom">
+        <span id="bac-progress-time">đã chạy 0s · chưa đo được ETA</span>
+        <button type="button" id="bac-progress-cancel" class="bac-btn bac-btn-danger">Hủy</button>
+      </div>
+    </div>
+    <details class="bac-log-box" open>
+      <summary>Nhật ký chạy (log)</summary>
+      <pre id="bac-log"></pre>
+    </details>
+  </section>
+
+  <!-- 6 wizard steps -->
+  <section class="bac-steps">
+
+    <section class="bac-step" id="bac-step1">
+      <h2>Bước 1 — Chuẩn bị mesh</h2>
+      <div class="bac-row">
+        <button type="button" id="bac-import-btn" class="bac-btn bac-btn-primary">📁 Nhập nhân vật (GLB / FBX)</button>
+        <input type="file" id="bac-import-file" accept=".glb,.gltf,.fbx" hidden>
+      </div>
+      <p class="bac-note">File chỉ xử lý trong trình duyệt, không tải lên máy chủ. AccuRIG thật yêu cầu mesh sạch TRƯỚC khi rig: T/A-pose, tay chân tách khỏi thân, scale thực tế. Trang tự kiểm tra 15 điểm dưới đây.</p>
+      <div class="bac-row">
+        <button type="button" id="bac-prep-btn" class="bac-btn bac-btn-primary">🔍 Tự kiểm tra 15 điểm</button>
+        <button type="button" id="bac-autofix-btn" class="bac-btn">🛠 Tự sửa được gì thì sửa</button>
+        <button type="button" id="bac-neckfix-btn" class="bac-btn">🦴 Tự sửa cổ (nếu lỗi cổ)</button>
+      </div>
+      <div class="bac-result" id="bac-step1-result">Chưa nhập file nào.</div>
+    </section>
+
+    <section class="bac-step" id="bac-step2">
+      <h2>Bước 2 — Import + Auto-detect humanoid</h2>
+      <div class="bac-row">
+        <button type="button" id="bac-detect-btn" class="bac-btn bac-btn-primary">🤖 Auto-detect humanoid</button>
+      </div>
+      <p class="bac-note">Tự nhận diện đầu/cổ/thân/hông/tay/khuỷu/cổ tay/chân/gối/cổ chân/bàn tay/ngón tay + hướng trước–sau/trái–phải, báo độ tin cậy từng bộ phận (như confidence của trang thật). Nhân vật KHÔNG phải humanoid (4 chân, đuôi…) sẽ bị TỪ CHỐI thẳng thắn — không rig sai.</p>
+      <div class="bac-result" id="bac-step2-result">Chưa chạy auto-detect.</div>
+    </section>
+
+    <section class="bac-step" id="bac-step3">
+      <h2>Bước 3 — Auto-Rig + Skeleton</h2>
+      <div class="bac-row">
+        <label>Profile
+          <select id="bac-profile-select">
+            <option value="basic35">Basic 35</option>
+            <option value="standard64" selected>Standard 64 (khuyên dùng)</option>
+            <option value="advanced133">Advanced 133</option>
+          </select>
+        </label>
+        <label>Số ngón tay
+          <select id="bac-finger-select">
+            <option value="0">0 ngón (găng tay)</option>
+            <option value="3">3 ngón</option>
+            <option value="4">4 ngón</option>
+            <option value="5" selected>5 ngón</option>
+            <option value="6">6 ngón</option>
+          </select>
+        </label>
+      </div>
+      <div class="bac-row">
+        <button type="button" id="bac-autorig-btn" class="bac-btn bac-btn-primary">🦴 Auto-Rig — 1 bấm</button>
+        <button type="button" id="bac-undo-btn" class="bac-btn">↩ Undo chỉnh khớp</button>
+        <button type="button" id="bac-reset-btn" class="bac-btn">⟲ Reset khớp về gốc</button>
+        <button type="button" id="bac-mirror-btn" class="bac-btn">⇄ Mirror trái ↔ phải</button>
+      </div>
+      <p class="bac-note">Kéo các chấm cam trên viewport để chỉnh vai/khuỷu/hông/gối (có Undo + Reset + mirror). Skeleton chuẩn AccuRIG: Hips/Root, Spine, Chest, Neck, Head, Shoulder, UpperArm, ForeArm, Hand, Fingers, UpperLeg, LowerLeg, Foot, Toe.</p>
+      <div class="bac-row">
+        <button type="button" id="bac-calibrate-btn" class="bac-btn">🎯 Calibrate — chạy 14 tư thế kiểm tra</button>
+      </div>
+      <div class="bac-result" id="bac-step3-result">Chưa có rig.</div>
+    </section>
+
+    <section class="bac-step" id="bac-step4">
+      <h2>Bước 4 — Skin Weight + tinh chỉnh</h2>
+      <div class="bac-row">
+        <label>Chế độ Bind
+          <select id="bac-bind-mode">
+            <option value="boneheat" selected>Bone Heat (mượt, khuyên dùng)</option>
+            <option value="nearest">Nearest-bone (nhanh, thô hơn)</option>
+          </select>
+        </label>
+        <button type="button" id="bac-bind-btn" class="bac-btn bac-btn-primary">🎨 Bind — 1 bấm</button>
+      </div>
+      <div class="bac-subhead">Weight Paint (cơ bản)</div>
+      <div class="bac-row">
+        <label>Xương
+          <select id="bac-paint-bone"><option value="">— chọn xương —</option></select>
+        </label>
+        <label>Chế độ
+          <select id="bac-paint-mode">
+            <option value="add">Add (đỏ = nặng)</option>
+            <option value="subtract">Subtract (xanh = nhẹ)</option>
+            <option value="smooth">Smooth</option>
+          </select>
+        </label>
+        <label>Bán kính <input type="number" id="bac-paint-radius" value="0.05" min="0.01" max="0.3" step="0.01" style="width:70px"> m</label>
+        <button type="button" id="bac-paint-toggle" class="bac-btn">🖌 Bật Weight Paint</button>
+      </div>
+      <div class="bac-row">
+        <button type="button" id="bac-health-btn" class="bac-btn">🩺 Kiểm tra sức khoẻ rig</button>
+        <button type="button" id="bac-health-fix-btn" class="bac-btn">🔧 Tự sửa từng lỗi rig</button>
+        <button type="button" id="bac-corrective-btn" class="bac-btn">🩹 Corrective Shape Keys (khuỷu/gối 90°)</button>
+      </div>
+      <div class="bac-result" id="bac-step4-result">Chưa Bind.</div>
+    </section>
+
+    <section class="bac-step" id="bac-step5">
+      <h2>Bước 5 — Test Animation</h2>
+      <div class="bac-row">
+        <button type="button" id="bac-extreme-btn" class="bac-btn bac-btn-primary">🧪 Test hết 1 lượt — 5 tư thế cực đoan</button>
+        <button type="button" id="bac-testrig-btn" class="bac-btn">📏 Test Rig (14 tư thế chuẩn)</button>
+      </div>
+      <p class="bac-note">Bộ tư thế cực đoan: giơ tay cao, gập khuỷu 90°, ngồi, xoay hông, gập gối — đo độ bẹp/xoắn vai, nách kéo, khuỷu bẹp, hông/gối lỗi weight, ngón tay có đi theo không, quần áo xuyên không. Mỗi lỗi có gợi ý sửa (về Bước 3 chỉnh khớp / Bước 4 sửa weight).</p>
+      <div class="bac-subhead">Clip mẫu (81 clip procedural — không phải mocap)</div>
+      <div class="bac-clip-list" id="bac-clip-list"></div>
+      <div class="bac-result" id="bac-step5-result">Chưa test.</div>
+    </section>
+
+    <section class="bac-step" id="bac-step6">
+      <h2>Bước 6 — Export + Pipeline</h2>
+      <div class="bac-row">
+        <label>Preset xuất
+          <select id="bac-export-preset">
+            <option value="unity" selected>Unity — Humanoid</option>
+            <option value="unreal">Unreal Engine — Mannequin</option>
+            <option value="blender">Blender — Rigify</option>
+            <option value="iclone">iClone / ActorCore</option>
+          </select>
+        </label>
+        <button type="button" id="bac-preset-table-btn" class="bac-btn">📋 Xem bảng tên xương + checklist</button>
+      </div>
+      <div class="bac-row">
+        <button type="button" id="bac-export-glb-btn" class="bac-btn bac-btn-primary">⬇ Xuất GLB (clip đã Apply)</button>
+        <button type="button" id="bac-export-bvh-btn" class="bac-btn">⬇ Xuất BVH</button>
+        <button type="button" id="bac-export-blender-btn" class="bac-btn">⬇ Script Blender .py</button>
+        <button type="button" id="bac-export-receipt-btn" class="bac-btn">🧾 Biên nhận đầy đủ (.json)</button>
+      </div>
+      <div class="bac-limits"><b>Trung thực về FBX:</b> trình duyệt KHÔNG xuất được FBX — chỉ xuất GLB + BVH + script Blender. Muốn FBX: mở GLB/script trong Blender (File → Export → FBX) hoặc import GLB vào Unity/Unreal rồi xuất FBX từ đó.</div>
+      <div class="bac-result" id="bac-step6-result">Chưa xuất.</div>
+    </section>
+
+    <!-- AccuRIG Nâng cao (Character Creator) — panel mở rộng, chỉ sửa file trang này -->
+    <section class="bac-step" id="bac-adv">
+      <h2>AccuRIG Nâng cao (Character Creator)</h2>
+      <p class="bac-note">Bổ sung theo phân tích AccuRIG Nâng cao tích hợp trong Character Creator. <b>Trang này tái hiện các tính năng trong trình duyệt — KHÔNG phải app Character Creator / AccuRIG thật.</b> Chỗ nào là xấp xỉ (decimation thay InstaLOD, spring verlet thay mô phỏng vải/tóc thật, semantic search rule-based thay embedding AI) đều ghi rõ.</p>
+
+      <div class="bac-subhead">So sánh 2 phiên bản AccuRIG</div>
+      <table class="bac-table">
+        <tr><th>Tính năng</th><th>Miễn phí — Standalone (ActorCore)</th><th>Nâng cao — trong Character Creator</th><th>Trang này (tái hiện)</th></tr>
+        <tr><td>Auto-rig cơ bản</td><td>Có</td><td>Có</td><td>Có — Bước 3</td></tr>
+        <tr><td>Xuất FBX</td><td>Có</td><td>Có</td><td>Không — chỉ GLB/BVH/script Blender (trình duyệt không xuất FBX)</td></tr>
+        <tr><td>Selective Rigging</td><td>Không</td><td>Có</td><td>Có — mục 1 dưới đây</td></tr>
+        <tr><td>Optimize / Decimate</td><td>Không</td><td>Có — InstaLOD</td><td>Có — edge-collapse xấp xỉ, <b>không phải InstaLOD thật</b></td></tr>
+        <tr><td>Physics &amp; Spring Bones</td><td>Không</td><td>Có</td><td>Có — verlet đơn giản, không va chạm (mục 3)</td></tr>
+        <tr><td>Force Symmetry</td><td>Không</td><td>Có</td><td>Có — mục 4</td></tr>
+        <tr><td>Hand Rig chuyên sâu (3/4/5/6 ngón)</td><td>Không</td><td>Có</td><td>Có — mục 5 + chọn ở Bước 3</td></tr>
+        <tr><td>Pose Offset + phóng đại cartoon</td><td>Không</td><td>Có</td><td>Có — mục 6</td></tr>
+        <tr><td>Twist Bones + Preserve Volume</td><td>Không</td><td>Có</td><td>Có — mục 7</td></tr>
+        <tr><td>Joint Masking</td><td>Không</td><td>Có</td><td>Có — mục 8</td></tr>
+        <tr><td>Semantic Search thư viện clip</td><td>Không</td><td>Có — embedding AI + ActorCore</td><td>Có — <b>rule-based theo từ khóa + từ đồng nghĩa, không phải AI thật</b> (mục 9)</td></tr>
+      </table>
+
+      <div class="bac-adv-sec">
+        <div class="bac-subhead">1. Selective Rigging — chỉ rig vùng chọn</div>
+        <p class="bac-note">Chọn riêng vùng hard-surface (giáp — demo: tay + chân, nơi giáp thường gắn) vs soft-mesh (da + vải — toàn thân). Mesh này là 1 mesh duy nhất nên phân vùng theo giải phẫu; file có nhiều mesh riêng thì mỗi mesh chọn 1 vùng. Vùng không chọn sẽ không nhận xương mới.</p>
+        <div class="bac-row">
+          <label>Vùng rig
+            <select id="bac-adv-region">
+              <option value="soft">Soft-mesh (da + vải)</option>
+              <option value="hard">Hard-surface (giáp / phụ kiện cứng)</option>
+              <option value="all">Cả hai vùng</option>
+            </select>
+          </label>
+          <button type="button" id="bac-adv-selective-btn" class="bac-btn bac-btn-primary">🎯 Rig chỉ vùng chọn</button>
+        </div>
+        <div class="bac-result" id="bac-adv-selective-result">Chưa chạy — cần rig ở Bước 3 trước.</div>
+      </div>
+
+      <div class="bac-adv-sec">
+        <div class="bac-subhead">2. Optimize / Decimate — giảm polygon giữ chất lượng biến dạng</div>
+        <p class="bac-note">Edge-collapse xấp xỉ trong trình duyệt — <b>KHÔNG phải InstaLOD thật</b> (InstaLOD là phần mềm thương mại trong Character Creator). Đo tris trước/sau + độ lệch biến dạng khi gập khuỷu 90° (ngưỡng +0.5).</p>
+        <div class="bac-row">
+          <label>Giữ lại
+            <select id="bac-adv-decimate-target">
+              <option value="0.75">75% tris</option>
+              <option value="0.5" selected>50% tris</option>
+              <option value="0.25">25% tris</option>
+            </select>
+          </label>
+          <button type="button" id="bac-adv-decimate-btn" class="bac-btn bac-btn-primary">📉 Decimate — giữ biến dạng</button>
+        </div>
+        <div class="bac-result" id="bac-adv-decimate-result">Chưa chạy.</div>
+      </div>
+
+      <div class="bac-adv-sec">
+        <div class="bac-subhead">3. Physics &amp; Spring Bones — lò xo cho tóc / dây áo / phụ kiện</div>
+        <p class="bac-note">Reuse mô phỏng lò xo verlet của repo — đo độ đung đưa tối đa khi dao động thử (biên độ 0,1 m, 2 Hz, 2 s). Không có va chạm / tự giao nhau như mô phỏng thật.</p>
+        <div class="bac-row">
+          <label>Neo tại
+            <select id="bac-adv-spring-anchor">
+              <option value="Head">Đầu (tóc)</option>
+              <option value="Hips">Hông (váy / dây áo)</option>
+              <option value="Chest">Ngực (cape)</option>
+            </select>
+          </label>
+          <label>Số đốt <input type="number" id="bac-adv-spring-count" value="3" min="1" max="6" step="1" style="width:56px"></label>
+          <label>Độ cứng <input type="number" id="bac-adv-spring-stiff" value="0.5" min="0.1" max="1" step="0.1" style="width:56px"></label>
+          <button type="button" id="bac-adv-spring-btn" class="bac-btn bac-btn-primary">🌀 Gắn spring bones</button>
+        </div>
+        <div class="bac-result" id="bac-adv-spring-result">Chưa chạy.</div>
+      </div>
+
+      <div class="bac-adv-sec">
+        <div class="bac-subhead">4. Force Symmetry — ép bộ xương đối xứng hoàn hảo</div>
+        <p class="bac-note">Áp đặt đối xứng trái–phải lên model không hoàn toàn đối xứng (bên phải được ép theo bên trái qua mặt phẳng x = 0). Đo độ lệch trước/sau.</p>
+        <div class="bac-row">
+          <button type="button" id="bac-adv-symmetry-btn" class="bac-btn bac-btn-primary">⚖ Ép đối xứng trái–phải</button>
+        </div>
+        <div class="bac-result" id="bac-adv-symmetry-result">Chưa chạy.</div>
+      </div>
+
+      <div class="bac-adv-sec">
+        <div class="bac-subhead">5. Hand Rig chuyên sâu — ngón 3/4/5/6, ngón cái, Midpoint Placement</div>
+        <p class="bac-note">Số ngón chọn ở Bước 3 (0/3/4/5/6). Ngón cái xoay tránh rách màng da; Midpoint Placement giữ khớp luôn bên trong khối lưới khi kéo marker; đổi trục xoay khớp khi cần.</p>
+        <div class="bac-row">
+          <button type="button" id="bac-adv-handview-btn" class="bac-btn">🔍 Xem riêng bàn tay trái</button>
+          <button type="button" id="bac-adv-thumb-btn" class="bac-btn">👍 Xoay ngón cái −15° (tránh rách màng da)</button>
+          <button type="button" id="bac-adv-axis-btn" class="bac-btn">↻ Đổi trục xoay UpperArm_L sang Z</button>
+          <button type="button" id="bac-adv-midpoint-btn" class="bac-btn bac-btn-primary">🎯 Midpoint Placement — kéo khớp vào trong mesh</button>
+        </div>
+        <div class="bac-result" id="bac-adv-hand-result">Chưa chạy — cần rig ở Bước 3 trước.</div>
+      </div>
+
+      <div class="bac-adv-sec">
+        <div class="bac-subhead">6. Pose Offset — sửa lỗi biến dạng ngay bằng độ lệch tư thế</div>
+        <p class="bac-note">Tay xuyên thân, chân không chạm đất, vai biến dạng khi dùng motion khác cỡ người — sửa bằng offset thay vì rig lại. Thanh trượt phóng đại kiểu cartoon (×1.0–×1.5).</p>
+        <div class="bac-row">
+          <button type="button" id="bac-adv-footgap-btn" class="bac-btn bac-btn-primary">🦶 Sửa chân không chạm đất (Pose Offset)</button>
+          <label>Phóng đại cartoon <input type="range" id="bac-adv-exaggerate" min="1" max="1.5" step="0.05" value="1.2" style="width:120px"> <span id="bac-adv-exaggerate-val">×1.20</span></label>
+          <button type="button" id="bac-adv-exaggerate-btn" class="bac-btn">🎭 Áp phóng đại cartoon</button>
+        </div>
+        <div class="bac-result" id="bac-adv-poseoffset-result">Chưa chạy.</div>
+      </div>
+
+      <div class="bac-adv-sec">
+        <div class="bac-subhead">7. Twist Bones + Preserve Volume</div>
+        <p class="bac-note">Thêm xương xoắn cẳng tay/cẳng chân (Standard 64 đã có sẵn 8 twist — chỉ thêm chỗ thiếu; Basic 35 không có). Đo độ xẹp khi xoay cổ tay 90° và % mất thể tích khi gập khuỷu 90°.</p>
+        <div class="bac-row">
+          <button type="button" id="bac-adv-twist-btn" class="bac-btn bac-btn-primary">🌀 Thêm Twist Bones</button>
+          <button type="button" id="bac-adv-wrist-btn" class="bac-btn">📏 Đo xẹp cổ tay 90° (trước/sau twist)</button>
+          <button type="button" id="bac-adv-volume-btn" class="bac-btn">🎈 Đo mất thể tích khuỷu 90° (Preserve Volume)</button>
+        </div>
+        <div class="bac-result" id="bac-adv-twist-result">Chưa chạy.</div>
+      </div>
+
+      <div class="bac-adv-sec">
+        <div class="bac-subhead">8. Joint Masking — tắt xương của chi bị thiếu</div>
+        <p class="bac-note">Nhân vật cụt tay/chân, tượng sống, người cây — xương bị mask không ảnh hưởng skinning; đo biến dạng vùng đó = 0 sau khi mask. Demo: mask 1 tay trên NeckFix rồi xoay vai 120°.</p>
+        <div class="bac-row">
+          <label>Chi cần mask
+            <select id="bac-adv-mask-limb">
+              <option value="armL">Tay trái</option>
+              <option value="armR">Tay phải</option>
+              <option value="legL">Chân trái</option>
+              <option value="legR">Chân phải</option>
+            </select>
+          </label>
+          <button type="button" id="bac-adv-mask-btn" class="bac-btn bac-btn-primary">🚫 Mask chi + đo biến dạng</button>
+        </div>
+        <div class="bac-result" id="bac-adv-mask-result">Chưa chạy.</div>
+      </div>
+
+      <div class="bac-adv-sec">
+        <div class="bac-subhead">9. Semantic Search — tìm clip bằng mô tả tình huống / cảm xúc</div>
+        <p class="bac-note"><b>Rule-based theo từ khóa + từ đồng nghĩa trên 81 clip procedural — KHÔNG phải semantic search AI thật</b> (bản CC dùng embedding + thư viện ActorCore). Ý định không có clip chuyên biệt (đau, lén lút) trả về nhóm GẦN NHẤT và ghi rõ.</p>
+        <div class="bac-row">
+          <input type="text" id="bac-adv-search-input" placeholder="VD: ouch · đau · crouch walk and peek around · lén lút" style="flex:1;min-width:180px">
+          <button type="button" id="bac-adv-search-btn" class="bac-btn bac-btn-primary">🔎 Tìm clip</button>
+        </div>
+        <div class="bac-row" id="bac-adv-search-samples"></div>
+        <div class="bac-result" id="bac-adv-search-result">Chưa tìm — thử 1 trong 6 câu mẫu bên dưới nút Tìm.</div>
+      </div>
+    </section>
+
+    <!-- Mở rộng tối đa — 15 mục -->
+    <section class="bac-step" id="bac-max">
+      <h2>Mở rộng tối đa</h2>
+      <p class="bac-note">15 mục mở rộng cho trang AccuRIG: Batch Rig, Preset, Hand poses, Foot IK, xương phụ váy/cape/tóc, Weight Paint nâng cao, Pose Library, Animation Layers, Root Motion, preset tỉ lệ cơ thể, Facial ước lượng, Retarget song song, Report Card, Kiểm tra toàn diện, Semantic Search mở rộng. Mọi số đo tính thật từ file đang mở.</p>
+
+      <div class="bac-adv-sec">
+        <div class="bac-subhead">1. Batch Rig — hàng đợi nhiều nhân vật</div>
+        <p class="bac-note">Chọn nhiều file GLB/FBX — rig lần lượt từng file với cùng cấu hình (profile + số ngón ở Bước 3). Có thanh loading + nút Hủy giữa các file; file chưa tới lượt khi hủy sẽ ghi "skipped".</p>
+        <div class="bac-row">
+          <input type="file" id="bac-max-batch-files" accept=".glb,.gltf,.fbx" multiple>
+          <button type="button" id="bac-max-batch-btn" class="bac-btn bac-btn-primary">📦 Rig hàng loạt</button>
+        </div>
+        <div class="bac-result" id="bac-max-batch-result">Chưa chạy.</div>
+      </div>
+
+      <div class="bac-adv-sec">
+        <div class="bac-subhead">2. Rig Presets — lưu / tải cấu hình rig (JSON)</div>
+        <p class="bac-note">Preset gồm profile + số ngón + preset xuất + twist/spring. 3 preset có sẵn: Standard, Chibi (đầu to, 0 ngón, phóng đại ×1.25), Game-Low (Basic 35, 3 ngón, không twist/spring).</p>
+        <div class="bac-row">
+          <label>Preset
+            <select id="bac-max-preset-select">
+              <option value="standard">Standard</option>
+              <option value="chibi">Chibi</option>
+              <option value="game-low">Game-Low</option>
+            </select>
+          </label>
+          <button type="button" id="bac-max-preset-apply-btn" class="bac-btn bac-btn-primary">✅ Áp preset</button>
+          <button type="button" id="bac-max-preset-save-btn" class="bac-btn">💾 Lưu cấu hình hiện tại (.json)</button>
+          <input type="file" id="bac-max-preset-file" accept=".json" hidden>
+          <button type="button" id="bac-max-preset-load-btn" class="bac-btn">📂 Import preset từ file</button>
+        </div>
+        <div class="bac-result" id="bac-max-preset-result">Chưa áp preset nào.</div>
+      </div>
+
+      <div class="bac-adv-sec">
+        <div class="bac-subhead">3. Hand poses + Finger IK</div>
+        <p class="bac-note">6 tư thế tay sẵn — áp lên cả 2 tay, xem được ngay trên viewport (marker ngón di chuyển). Finger IK: kéo đầu ngón trỏ trái về phía lòng bàn tay 1,5 cm (nằm trong tầm với).</p>
+        <div class="bac-row" id="bac-max-handpose-row"></div>
+        <div class="bac-row">
+          <button type="button" id="bac-max-fingerik-btn" class="bac-btn">☝️ Finger IK — kéo đầu ngón trỏ trái về lòng bàn tay 1,5 cm</button>
+        </div>
+        <div class="bac-result" id="bac-max-handpose-result">Chưa áp tư thế tay nào.</div>
+      </div>
+
+      <div class="bac-adv-sec">
+        <div class="bac-subhead">4. Foot IK + foot-roll</div>
+        <p class="bac-note">Gót / bàn / ngón cho rig AccuRIG. Đo góc gót khi đi bộ bằng cách áp foot-roll (gót 30° → bàn 45° → ngón 30°) và Foot IK kéo bàn chân +5 cm.</p>
+        <div class="bac-row">
+          <button type="button" id="bac-max-footroll-btn" class="bac-btn bac-btn-primary">🦶 Áp foot-roll + đo góc gót</button>
+          <button type="button" id="bac-max-footik-btn" class="bac-btn">🦵 Foot IK — kéo bàn chân trái +5 cm</button>
+        </div>
+        <div class="bac-result" id="bac-max-foot-result">Chưa chạy.</div>
+      </div>
+
+      <div class="bac-adv-sec">
+        <div class="bac-subhead">5. Xương phụ váy / cape / tóc</div>
+        <p class="bac-note">Tự phát hiện vùng vải dài từ mesh (váy/áo choàng: dải đỉnh thấp-giữa thân; tóc dài: đỉnh sau đầu) rồi thêm bone chain 3 đốt + spring physics; đo độ đung đưa tối đa.</p>
+        <div class="bac-row">
+          <button type="button" id="bac-max-cloth-btn" class="bac-btn bac-btn-primary">👗 Phát hiện vùng vải + gắn chain</button>
+        </div>
+        <div class="bac-result" id="bac-max-cloth-result">Chưa chạy.</div>
+      </div>
+
+      <div class="bac-adv-sec">
+        <div class="bac-subhead">6. Weight Paint nâng cao</div>
+        <p class="bac-note">Cọ Smooth/Add/Subtract với bán kính + lực; Blur toàn vùng; Gradient theo trục. Đo độ lệch trọng số giữa các đỉnh kề trước/sau (blur làm mượt đường biên weight).</p>
+        <div class="bac-row">
+          <label>Xương
+            <select id="bac-max-wp-bone"><option value="">— chọn xương —</option></select>
+          </label>
+          <label>Chế độ
+            <select id="bac-max-wp-mode">
+              <option value="smooth">Smooth</option>
+              <option value="add">Add</option>
+              <option value="subtract">Subtract</option>
+            </select>
+          </label>
+          <label>Bán kính <input type="number" id="bac-max-wp-radius" value="0.05" min="0.01" max="0.3" step="0.01" style="width:70px"> m</label>
+          <label>Lực <input type="number" id="bac-max-wp-strength" value="0.5" min="0.1" max="1" step="0.1" style="width:56px"></label>
+        </div>
+        <div class="bac-row">
+          <button type="button" id="bac-max-wp-blur-btn" class="bac-btn bac-btn-primary">🌫 Blur toàn vùng (2 lượt)</button>
+          <button type="button" id="bac-max-wp-gradient-btn" class="bac-btn">📐 Gradient theo trục Y</button>
+          <button type="button" id="bac-max-wp-stroke-btn" class="bac-btn">🖌 Tô 1 nét quanh khuỷu trái</button>
+        </div>
+        <div class="bac-result" id="bac-max-wp-result">Chưa chạy — cần rig ở Bước 3 trước (weight tính từ rig hiện tại).</div>
+      </div>
+
+      <div class="bac-adv-sec">
+        <div class="bac-subhead">7. Pose Library — lưu / tải pose tùy chỉnh</div>
+        <p class="bac-note">Pose lưu trong trình duyệt (localStorage) + tải file JSON. Preset T/A/Rest + mirror trái↔phải. Pose là vị trí các khớp (áp lên viewport ngay).</p>
+        <div class="bac-row">
+          <input type="text" id="bac-max-pose-name" placeholder="Tên pose (VD: chao-tay)" style="width:180px">
+          <button type="button" id="bac-max-pose-save-btn" class="bac-btn bac-btn-primary">💾 Lưu pose hiện tại</button>
+          <input type="file" id="bac-max-pose-file" accept=".json" hidden>
+          <button type="button" id="bac-max-pose-load-btn" class="bac-btn">📂 Tải pose (.json)</button>
+        </div>
+        <div class="bac-row">
+          <button type="button" id="bac-max-pose-t-btn" class="bac-btn">🧍 T-pose</button>
+          <button type="button" id="bac-max-pose-a-btn" class="bac-btn">🧍 A-pose (45°)</button>
+          <button type="button" id="bac-max-pose-rest-btn" class="bac-btn">🧍 Rest (về gốc)</button>
+          <button type="button" id="bac-max-pose-mirror-btn" class="bac-btn">⇄ Mirror pose trái ↔ phải</button>
+        </div>
+        <div class="bac-result" id="bac-max-pose-result">Chưa lưu pose nào.</div>
+      </div>
+
+      <div class="bac-adv-sec">
+        <div class="bac-subhead">8. Animation Layers — lớp additive</div>
+        <p class="bac-note">Ví dụ: vẫy tay (wave) trên nền đi bộ (walk). Đo độ lệch góc khớp so với clip gốc + kiểm tra đường nối vòng lặp vẫn khít (seam = 0).</p>
+        <div class="bac-row">
+          <label>Clip nền
+            <select id="bac-max-layer-base"></select>
+          </label>
+          <label>Clip lớp
+            <select id="bac-max-layer-top"></select>
+          </label>
+          <label>Trọng số <input type="number" id="bac-max-layer-weight" value="1" min="0" max="1" step="0.1" style="width:56px"></label>
+          <button type="button" id="bac-max-layer-btn" class="bac-btn bac-btn-primary">🎬 Áp layer additive</button>
+        </div>
+        <div class="bac-result" id="bac-max-layer-result">Chưa chạy.</div>
+      </div>
+
+      <div class="bac-adv-sec">
+        <div class="bac-subhead">9. Root Motion — trích xuất quãng đường / tốc độ / hướng</div>
+        <p class="bac-note">Clip procedural của trang là in-place (đi tại chỗ) nên quãng đường đo được = 0 — ghi thật, không bịa. Toggle "bake root motion khi xuất" được lưu vào biên nhận xuất.</p>
+        <div class="bac-row">
+          <button type="button" id="bac-max-rootmotion-btn" class="bac-btn bac-btn-primary">📍 Trích xuất Root Motion (walk)</button>
+          <label><input type="checkbox" id="bac-max-rootmotion-bake"> Bake root motion khi xuất GLB</label>
+        </div>
+        <div class="bac-result" id="bac-max-rootmotion-result">Chưa chạy.</div>
+      </div>
+
+      <div class="bac-adv-sec">
+        <div class="bac-subhead">10. Preset tỉ lệ cơ thể — chibi đầu to / cao gầy / trẻ em</div>
+        <p class="bac-note">Tự nhận diện tỉ lệ đầu/thân từ mesh (phương pháp head-ball) và gợi ý preset; áp preset sẽ co/giãn các khớp đầu theo tỉ lệ đó.</p>
+        <div class="bac-row">
+          <button type="button" id="bac-max-bodyratio-btn" class="bac-btn bac-btn-primary">📏 Nhận diện tỉ lệ + gợi ý preset</button>
+        </div>
+        <div class="bac-result" id="bac-max-bodyratio-result">Chưa chạy.</div>
+      </div>
+
+      <div class="bac-adv-sec">
+        <div class="bac-subhead">11. Facial ước lượng</div>
+        <p class="bac-note"><b>AccuRIG thật KHÔNG có facial rig / blendshape.</b> Đây chỉ là 3 xương ước lượng từ hình học (mắt trái/phải + hàm) để gắn thử biểu cảm — biểu cảm thật phải làm trong DCC (Blender/Maya).</p>
+        <div class="bac-row">
+          <button type="button" id="bac-max-facial-btn" class="bac-btn bac-btn-primary">😊 Thêm xương mặt ước lượng</button>
+        </div>
+        <div class="bac-result" id="bac-max-facial-result">Chưa chạy.</div>
+      </div>
+
+      <div class="bac-adv-sec">
+        <div class="bac-subhead">12. Retarget so sánh song song — AccuRIG 64 vs Mixamo 21</div>
+        <p class="bac-note">Áp cùng 1 bộ góc khớp (giơ tay 90° 2 bên + đùi trái −45°) lên rig AccuRIG 64 xương và rig Mixamo 21 xương (lấy từ Basic 35), hiển thị độ lệch góc từng bên.</p>
+        <div class="bac-row">
+          <button type="button" id="bac-max-retarget-btn" class="bac-btn bac-btn-primary">🔀 So sánh retarget song song</button>
+        </div>
+        <div class="bac-result" id="bac-max-retarget-result">Chưa chạy.</div>
+      </div>
+
+      <div class="bac-adv-sec">
+        <div class="bac-subhead">13. Rig Report Card — báo cáo tổng hợp 1 trang</div>
+        <p class="bac-note">Số xương, số đỉnh, weight, Test Rig, extreme, mapping, kích thước xuất, thời gian từng bước — tải được file JSON.</p>
+        <div class="bac-row">
+          <button type="button" id="bac-max-reportcard-btn" class="bac-btn bac-btn-primary">🧾 Tạo Report Card</button>
+          <button type="button" id="bac-max-reportcard-dl-btn" class="bac-btn">⬇ Tải Report Card (.json)</button>
+        </div>
+        <div class="bac-result" id="bac-max-reportcard-result">Chưa tạo.</div>
+      </div>
+
+      <div class="bac-adv-sec">
+        <div class="bac-subhead">14. Kiểm tra toàn diện — 1 lần bấm</div>
+        <p class="bac-note">Sau Auto-Rig tự chạy Test Rig + extreme + mapping + health trong 1 lần bấm, 1 bảng kết quả duy nhất. Chạy lâu — có thanh loading riêng của trang.</p>
+        <div class="bac-row">
+          <button type="button" id="bac-max-comprehensive-btn" class="bac-btn bac-btn-primary">✅ Kiểm tra toàn diện</button>
+        </div>
+        <div class="bac-result" id="bac-max-comprehensive-result">Chưa chạy.</div>
+      </div>
+
+      <div class="bac-adv-sec">
+        <div class="bac-subhead">15. Semantic Search mở rộng — lọc theo bộ phận / thời lượng / phong cách</div>
+        <p class="bac-note">Vẫn rule-based (không phải AI thật). Lọc thêm: bộ phận cơ thể (tay/chân/toàn thân), thời lượng tối đa, phong cách (pack). 10 câu mẫu VI/EN bên dưới.</p>
+        <div class="bac-row">
+          <input type="text" id="bac-max-search-input" placeholder="VD: chạy thật nhanh · đánh nhau · chào bạn" style="flex:1;min-width:180px">
+          <label>Bộ phận
+            <select id="bac-max-search-part">
+              <option value="">Tất cả</option>
+              <option value="legs">Chân</option>
+              <option value="arms">Tay</option>
+              <option value="whole">Toàn thân</option>
+            </select>
+          </label>
+          <label>Dài tối đa (s) <input type="number" id="bac-max-search-dur" value="" min="1" max="30" step="1" style="width:56px" placeholder="—"></label>
+          <label>Phong cách
+            <select id="bac-max-search-style">
+              <option value="">Tất cả</option>
+              <option value="combat-12">Combat</option>
+              <option value="wuxia-12">Wuxia</option>
+              <option value="motifect-daily">Motifect Daily</option>
+              <option value="basic-states-12">Basic States</option>
+              <option value="attack-melee">Attack Melee</option>
+            </select>
+          </label>
+          <button type="button" id="bac-max-search-btn" class="bac-btn bac-btn-primary">🔎 Tìm clip (có lọc)</button>
+        </div>
+        <div class="bac-row" id="bac-max-search-samples"></div>
+        <div class="bac-result" id="bac-max-search-result">Chưa tìm — thử 1 trong 10 câu mẫu bên dưới nút Tìm.</div>
+      </div>
+    </section>
+
+    <!-- Knowledge sections (phần 5–9, 11, 13–14 của phân tích) -->
+    <section class="bac-know" id="bac-know-compare">
+      <h2>Kiến thức — So sánh AccuRIG với các công cụ rig khác</h2>
+      <table class="bac-table">
+        <tr><th>Tiêu chí</th><th>AccuRIG</th><th>Mixamo</th><th>Blender Rigify</th><th>Maya Quick Rig / HumanIK</th></tr>
+        <tr><td>Chi phí</td><td>Miễn phí (web) / trả phí trong iClone</td><td>Miễn phí</td><td>Miễn phí (có sẵn trong Blender)</td><td>Trả phí (Maya)</td></tr>
+        <tr><td>Dễ dùng</td><td>Rất dễ — 1 bấm auto-rig</td><td>Rất dễ — upload là xong</td><td>Khó — cần biết Blender</td><td>Khó — cần biết Maya</td></tr>
+        <tr><td>Auto-rig</td><td>Có — tự detect + tự đặt khớp</td><td>Có — tự động hoàn toàn</td><td>Nửa tự động — cần chỉnh meta-rig</td><td>Có — Quick Rig tự động</td></tr>
+        <tr><td>Chỉnh weight</td><td>Có — Weight Paint cơ bản</td><td>Không — chỉ nhận kết quả</td><td>Có — đầy đủ</td><td>Có — đầy đủ</td></tr>
+        <tr><td>Facial</td><td>Không (cơ bản)</td><td>Không</td><td>Có (Rigify face)</td><td>Có (HumanIK + facial)</td></tr>
+        <tr><td>Creature / 4 chân</td><td>Không — chỉ humanoid</td><td>Không — chỉ humanoid</td><td>Có — meta-rig tùy biến</td><td>Có</td></tr>
+        <tr><td>Export</td><td>FBX (trong iClone) / GLB, BVH (trang này)</td><td>FBX (rigged + animation)</td><td>FBX / GLB / BVH</td><td>FBX / mọi format</td></tr>
+        <tr><td>Offline</td><td>Không (web) / Có (iClone)</td><td>Không — cần mạng</td><td>Có</td><td>Có</td></tr>
+        <tr><td>Control rig</td><td>Không — deform skeleton</td><td>Không</td><td>Có — Rigify control rig</td><td>Có — HumanIK control rig</td></tr>
+        <tr><td>Phù hợp production</td><td>Prototype, game jam, production đơn giản</td><td>Prototype, nhanh</td><td>Production indie</td><td>Production AAA</td></tr>
+      </table>
+      <h3>Điểm chất lượng (theo phân tích §6)</h3>
+      <table class="bac-table">
+        <tr><th>Trường hợp dùng</th><th>Điểm</th><th>Giải thích</th></tr>
+        <tr><td>Prototype</td><td>8/10</td><td>Nhanh nhất để có nhân vật chạy được trong vài phút.</td></tr>
+        <tr><td>Game jam</td><td>9/10</td><td>Tốc độ là tất cả — auto-rig + animation sẵn là lợi thế lớn nhất.</td></tr>
+        <tr><td>Production đơn giản</td><td>7/10</td><td>Đủ dùng nếu nhân vật đơn giản, animation không quá phức tạp.</td></tr>
+        <tr><td>Production phức tạp</td><td>4–5/10</td><td>Thiếu control rig, facial, corrective nâng cao — cần sửa tay nhiều trong Blender/Maya.</td></tr>
+        <tr><td>Creature / 4 chân</td><td>2–3/10</td><td>AccuRIG chỉ rig humanoid — creature cần công cụ khác (trang này TỪ CHỐI luôn).</td></tr>
+        <tr><td>Facial</td><td>1–2/10</td><td>Không có facial rig chi tiết — biểu cảm làm trong Character Creator / Blender.</td></tr>
+      </table>
+    </section>
+
+    <section class="bac-know" id="bac-know-errors">
+      <h2>Kiến thức — Lỗi thường gặp + cách xử lý</h2>
+      <table class="bac-table">
+        <tr><th>Nhóm lỗi</th><th>Nguyên nhân</th><th>Cách xử lý</th><th>Kiểm tra trong trang</th></tr>
+        <tr><td>1. Không nhận diện được</td><td>Mesh không phải humanoid; tư thế lạ; tay chân dính thân; thiếu đầu/cổ.</td><td>Chạy 15 điểm Bước 1; đưa về T/A-pose; tách tay khỏi thân; sửa cổ.</td><td><button type="button" class="bac-btn" data-goto="bac-prep-btn">Bước 1</button></td></tr>
+        <tr><td>2. Khớp đặt sai</td><td>Auto-detect nhầm vai/khuỷu/hông/gối (áo choàng, tóc che, chibi tỉ lệ lạ).</td><td>Kéo marker khớp ở Bước 3 (có Undo + mirror); Calibrate 14 tư thế để kiểm tra.</td><td><button type="button" class="bac-btn" data-goto="bac-autorig-btn">Bước 3</button></td></tr>
+        <tr><td>3. Weight kéo / rách / bẹp</td><td>Bone Heat xấp xỉ; vùng nách/háng/gối/khuỷu weight chồng nhau.</td><td>Weight Paint Add/Subtract/Smooth ở Bước 4; Corrective Shape Keys cho khuỷu/gối 90°; kiểm tra sức khoẻ rig.</td><td><button type="button" class="bac-btn" data-goto="bac-bind-btn">Bước 4</button></td></tr>
+        <tr><td>4. Ngón tay không rig</td><td>Chọn 0 ngón ở Bước 3; tay quá nhỏ so với mesh; ngón dính vào nhau.</td><td>Chọn 3/5 ngón ở Bước 3 rồi Auto-Rig lại; tách ngón trong Blender nếu dính.</td><td><button type="button" class="bac-btn" data-goto="bac-autorig-btn">Bước 3</button></td></tr>
+        <tr><td>5. Export mất skin / animation</td><td>Xuất GLB khi chưa Bind; clip chưa Apply; FBX cần làm trong Blender/Unity/Unreal.</td><td>Bind xong mới xuất; Apply clip trước khi xuất GLB; dùng script Blender .py để làm FBX.</td><td><button type="button" class="bac-btn" data-goto="bac-export-glb-btn">Bước 6</button></td></tr>
+        <tr><td>6. Retarget Unity / Unreal lỗi</td><td>Tên xương không khớp Humanoid/Mannequin; rest pose khác; scale sai; root motion.</td><td>Chọn đúng preset ở Bước 6, đổi tên xương theo bảng map; kiểm tra T-pose + scale 1 m + root motion trong checklist.</td><td><button type="button" class="bac-btn" data-goto="bac-preset-table-btn">Bước 6</button></td></tr>
+      </table>
+    </section>
+
+    <section class="bac-know" id="bac-know-best">
+      <h2>Kiến thức — 15 best practice (tick khi đã làm)</h2>
+      <p class="bac-note">Theo §10 của phân tích. Tick được lưu trong trình duyệt của bạn (localStorage) — chỉ áp dụng cho trang này.</p>
+      <ul class="bac-bp-list" id="bac-bp-list"></ul>
+    </section>
+
+  </section>
+</main>
+
+<script type="module" src="../js/basicaccurig.js"></script>
+</body>
+</html>

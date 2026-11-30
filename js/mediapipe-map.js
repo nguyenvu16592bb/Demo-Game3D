@@ -277,6 +277,9 @@ export function rejectOutlierFrames(frames, { threshold = 0.25 } = {}) {
 // scores slightly worse at the endpoints (the average lags) — that is
 // honest, the smoothing is part of the pipeline.
 export function landmarksToClip(frames, { id, name, fps = 15, source = 'camera', smooth = true, smoothMode = null, outlierThreshold = null, extraction = null } = {}) {
+  if (!Array.isArray(frames)) {
+    throw new Error('landmarksToClip expects an array of frames — got ' + (frames === null ? 'null' : typeof frames) + ' (did you forget to destructure { frames } from extractFromVideoFile, which returns { frames, report }?)');
+  }
   if (!frames || frames.length < 2) {
     throw new Error(`need at least 2 landmark frames, got ${frames ? frames.length : 0}`);
   }

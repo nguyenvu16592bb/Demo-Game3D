@@ -21,11 +21,26 @@ import { parseBVH, fuzzyBoneToRole } from './mocap-bvh.js';
 import { autoMap } from './mapping.js';
 import { solveTwoBoneIK } from './basicrig-ik.js';
 import {
-  boneHeatWeights, boneHeatWeightsChunked, paintWeights, smoothPaintWeights, buildAdjacency, weightColor,
+  boneHeatWeights, boneHeatWeightsChunked, smoothPaintWeights, buildAdjacency, weightColor,
 } from './basicrig-weights.js';
 import { overallPercent, estimateETA, formatElapsed, formatETA, clampPercent } from './basicrig-progress.js';
 import { sampleTrack, samplePose, poseDuration, poseKeyframeCount, sortKeys } from './basicrig-keys.js';
 import { bakeCheck, rigWorldPositions, rigSegments, topologyCounts, classifyPose } from './basicrig-prepare.js';
+import {
+  measureProportions, suggestPreset, applyPresetToRig, proportionReport, BODY_PRESETS,
+  humanSkeleton, humanSkeletonCoverage, countSkeleton, filterFingerCount,
+  faceBonesForRig, expressionPose,
+  bendVolume, correctiveShapeKey,
+  detectAccessoryRegions, addAccessoryChain, previewAccessorySwing,
+  solveSpineFabrik, footRollAngles, headLookAt, ikChainReport,
+  HUMAN_POSES, getPose, validatePose, poseToTracks, serializePose, parsePoseJson,
+  humanLocomotion, retargetReport, retargetDeviation, RETARGET_SAMPLE_POSES,
+  paintWeightsDeltaMap, blurWeights, neighbourVarianceBeforeAfter, mirrorWeights,
+  breathingLayer, sampleProcTrack, additiveBlend,
+  handPoseAngles, fingerIK, spineBendAngles, renameJoints,
+} from './basicrig-human.js';
+import { procClipToBVHFrames, buildBVH } from './bvh-export.js';
+import { buildBlenderScript, buildWeightsJson, blenderUsageSteps } from './rig-blender-export.js';
 
 const $ = (id) => document.getElementById(id);
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -61,6 +76,10 @@ const S = {
   bindRunning: false,
   exportRunning: false,
   cancelRequested: false, // mirrored from Prog for the debug hook
+  // Humanoid Nâng cao (panel #br-human): breath layer + last measurements.
+  breath: null, // breathingLayer() clip (additive)
+  breathOn: false,
+  human: {}, // last measured results per section (for the debug hook)
 };
 
 // ---------------- progress panel (thanh tiến độ + % + Hủy) ----------------
@@ -677,7 +696,12 @@ async function onBind(opts = {}) {
     return null;
   }
   const segs = rigSegments(S.rig, S.worldJoints);
-  const meshes = meshList().filter((m) => !m.isSkinnedMesh && m.name !== 'NeckAutofix');
+  // Include already-skinned meshes: a second Bind (e.g. after adding an
+  // accessory chain) must re-compute weights for them. The old filter
+  // `!m.isSkinnedMesh` found 0 meshes on re-Bind, so it bound 0 verts,
+  // left S.skinnedMeshes empty (which disabled every bound button) and
+  // left the old meshes on a stale skeleton.
+  const meshes = meshList().filter((m) => m.name !== 'NeckAutofix');
   // NeckAutofix mesh binds with the same segments (it is part of the body).
   const fixMesh = meshList().find((m) => m.name === 'NeckAutofix');
   const targets = fixMesh ? [...meshes, fixMesh] : meshes;
@@ -730,18 +754,31 @@ async function onBind(opts = {}) {
     computed.push({ mesh, w, idx, n });
   }
   // Phase 2 — apply: create the SkinnedMeshes (fast, no cancel point needed).
+  // An already-skinned mesh is REUSED: update its skin attributes in place
+  // and re-bind it to the new skeleton below (do not create a second mesh).
   const newSkinned = [];
   for (const c of computed) {
     const { mesh, w, idx, n } = c;
     const { skinIndex, skinWeight } = weightsToAttributes(w.weights, n);
     mesh.geometry.setAttribute('skinIndex', new THREE.BufferAttribute(skinIndex, 4));
     mesh.geometry.setAttribute('skinWeight', new THREE.BufferAttribute(skinWeight, 4));
+    if (mesh.isSkinnedMesh) {
+      newSkinned.push({ mesh, weights: w.weights, adjacency: idx ? buildAdjacency(idx, n) : null });
+      continue;
+    }
     const sk = new THREE.SkinnedMesh(mesh.geometry, mesh.material);
     sk.name = mesh.name;
     sk.position.copy(mesh.position); sk.rotation.copy(mesh.rotation); sk.scale.copy(mesh.scale);
     mesh.parent.add(sk);
     mesh.parent.remove(mesh);
     newSkinned.push({ mesh: sk, weights: w.weights, adjacency: idx ? buildAdjacency(idx, n) : null });
+  }
+  // Remove the previous bone tree (re-bind): otherwise the old root stays
+  // under charGroup as an orphan and exports as extra joints.
+  if (S.skeleton) {
+    for (const b of S.skeleton.bones) {
+      if (b.parent && !b.parent.isBone) b.parent.remove(b);
+    }
   }
   // Build the THREE.Bone tree from the rig (local = joint - parent joint).
   const bones = [];
@@ -787,15 +824,15 @@ async function onBind(opts = {}) {
   const tr = await runTestRig();
   S.testRig = tr;
   setResult('br-step3-result',
-    `<b>Đã Bind (${mode === 'boneheat' ? 'Bone Heat' : 'nearest-bone'}):</b> ${S.rig.jointCount} xương · ${totalVerts.toLocaleString()} đỉnh · ${totalUnweighted} đỉnh chưa gán · lệch tổng tối đa ${maxDev.toExponential(1)} · ${Math.round(ms)} ms\n` +
+    `<b>Đã Bind (${mode === 'boneheat' ? 'Bone Heat' : 'nearest-bone'}):</b> ${S.rig.joints.length} xương · ${totalVerts.toLocaleString()} đỉnh · ${totalUnweighted} đỉnh chưa gán · lệch tổng tối đa ${maxDev.toExponential(1)} · ${Math.round(ms)} ms\n` +
     `<b>Kiểm tra xoay:</b> xoay UpperArm 30° → da dịch chuyển tối đa ${rotTest.moved} · trả về sai số ${rotTest.restored}\n` +
     (tr ? `<b>Test Rig:</b> ${tr.score}/100 ${tr.passed ? 'PASS' : 'REVIEW'} (≥ ${TEST_RIG_PASS} đạt) · ${tr.poses}/14 tư thế` : 'Test Rig: chưa đo được.'));
-  log(`Bước 3: Bind ${mode} — ${S.rig.jointCount} xương, ${totalVerts} đỉnh, ${totalUnweighted} chưa gán, xoay thử ${rotTest.moved}, Test Rig ${tr ? tr.score + '/100' : '?'}.`);
+  log(`Bước 3: Bind ${mode} — ${S.rig.joints.length} xương, ${totalVerts} đỉnh, ${totalUnweighted} chưa gán, xoay thử ${rotTest.moved}, Test Rig ${tr ? tr.score + '/100' : '?'}.`);
   fillBoneSelects();
   updateButtons();
   reportBind(1, 'Bind — xong', null);
-  finishBind(`Bind xong — ${S.rig.jointCount} xương · ${totalVerts.toLocaleString()} đỉnh · Test Rig ${tr ? tr.score + '/100' : 'chưa đo'}.`, 100);
-  return { bones: S.rig.jointCount, verts: totalVerts, unweighted: totalUnweighted, maxDev, ms: Math.round(ms), rotTest, testRig: tr };
+  finishBind(`Bind xong — ${S.rig.joints.length} xương · ${totalVerts.toLocaleString()} đỉnh · Test Rig ${tr ? tr.score + '/100' : 'chưa đo'}.`, 100);
+  return { bones: S.rig.joints.length, verts: totalVerts, unweighted: totalUnweighted, maxDev, ms: Math.round(ms), rotTest, testRig: tr };
 }
 
 function cpuSkinnedSample(mesh, sampleCount = 200) {
@@ -968,7 +1005,8 @@ async function applyPaintStroke(hit) {
     const end = Math.min(total, start + batch);
     for (let i = start; i < end; i++) {
       v.fromBufferAttribute(pos, i);
-      if (v.distanceTo(hitP) <= radius) touched.push(i);
+      const d = v.distanceTo(hitP);
+      if (d <= radius) touched.push({ vi: i, d });
     }
     if (!shown && performance.now() - t0 > 150 && !Prog.active) {
       Prog.start('Weight Paint — đang tô…', 1, { cancellable: true });
@@ -980,9 +1018,17 @@ async function applyPaintStroke(hit) {
   if (shown) Prog.finish('Đã tô xong.', 100);
   if (!touched.length) return;
   if (mode === 'smooth') {
-    entry.weights = smoothPaintWeights(entry.weights, touched, entry.adjacency || []);
+    entry.weights = smoothPaintWeights(entry.weights, touched.map((t) => t.vi), entry.adjacency || []);
   } else {
-    entry.weights = paintWeights(entry.weights, touched, boneIdx, mode === 'add' ? strength : -strength);
+    // Humanoid Nâng cao (mục 10): falloff cho cọ Add/Subtract — mặc định
+    // smooth (smoothstep). 'none' = cọ cũ (delta đều cho mọi đỉnh chạm).
+    const falloff = $('br-human-falloff')?.value || 'smooth';
+    const deltas = touched.map(({ vi, d }) => {
+      const u = 1 - d / radius;
+      const f = falloff === 'linear' ? u : falloff === 'none' ? 1 : u * u * (3 - 2 * u);
+      return { vi, delta: (mode === 'add' ? strength : -strength) * f };
+    });
+    entry.weights = paintWeightsDeltaMap(entry.weights, deltas, boneIdx);
   }
   // Write the new weights back into the bound skin.
   const { skinIndex, skinWeight } = weightsToAttributes(entry.weights, pos.count);
@@ -1033,6 +1079,7 @@ function applyPoseAt(t) {
     }
   }
   if (S.clip) applyClipAt(S.clip, t);
+  if (S.breathOn && S.breath) applyBreathAt(t);
   charGroup.updateMatrixWorld(true);
 }
 function roleJoint(roleId) {
@@ -1214,7 +1261,7 @@ function buildAnimationClip() {
   return null;
 }
 async function exportGLBBytes(opts = {}) {
-  const clip = buildAnimationClip();
+  const clip = opts.noClip ? null : buildAnimationClip();
   // Two real sub-steps: clip built (50%), file written (100%). The write is
   // one GLTFExporter.parseAsync call with no incremental callback, so the
   // bar waits at 50% during it — honest sub-step progress, no fake %.
@@ -1555,6 +1602,695 @@ async function onBVHFile(file) {
   }
 }
 
+// ---------------- Humanoid Nâng cao (panel #br-human, mục 1-16) ----------------
+// Every number here is measured from the mesh / rig (js/basicrig-human.js,
+// Node-tested 131/0). Honest limits are repeated in the panel text + docs:
+// face bones are geometry-ESTIMATED (not blendshapes), muscle bulge /
+// corrective use a cylinder bend model (not a Blender muscle simulation),
+// locomotion clips are procedural (not mocap), no FBX export in a browser.
+function humanGuard({ rig = false, bound = false } = {}) {
+  if (!S.object) return 'Nhập mô hình trước.';
+  if (rig && !S.rig) {
+    return S.rigged
+      ? 'File đã rig sẵn — mục này cần rig tạo ở Bước 2 (file đã rig giữ xương gốc, không tạo lại được).'
+      : 'Tạo rig ở Bước 2 trước.';
+  }
+  if (bound && !S.skinnedMeshes.length && !S.rigged) return 'Bind ở Bước 3 trước.';
+  if (bound && !Object.keys(S.bones).length) return 'Chưa có xương để điều khiển — Bind ở Bước 3 trước.';
+  return null;
+}
+function rigSpacePositions() { return S.sampledWorld.map(toRig); }
+function rigSpaceBbox() {
+  const w = S.bbox.max[0] - S.bbox.min[0], d = S.bbox.max[2] - S.bbox.min[2];
+  return { min: [-w / 2, 0, -d / 2], max: [w / 2, S.height, d / 2] };
+}
+// Joint list for the pure functions: the generated rig, or the imported
+// skeleton (positions from boneWorldPos, parents from the THREE tree).
+function currentJoints() {
+  if (S.rig) return S.rig.joints;
+  if (S.rigged && S.boneOrder.length) {
+    return S.boneOrder.map((name) => {
+      const b = S.bones[name];
+      const p = b?.parent?.isBone ? b.parent.name : null;
+      const wp = boneWorldPos(name);
+      return { name, parent: p, position: wp ? toRig(wp) : [0, 0, 0] };
+    });
+  }
+  return null;
+}
+function setBoneEuler(name, deg) {
+  const b = S.bones[name];
+  if (!b) return false;
+  b.quaternion.setFromEuler(new THREE.Euler(
+    THREE.MathUtils.degToRad(deg[0]), THREE.MathUtils.degToRad(deg[1]), THREE.MathUtils.degToRad(deg[2])));
+  return true;
+}
+function downloadFile(name, content, type) {
+  const blob = content instanceof ArrayBuffer ? new Blob([content], { type }) : new Blob([content], { type });
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob);
+  a.download = name;
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(a.href), 5000);
+}
+function writeWeightsBack(mesh, entry) {
+  const { skinIndex, skinWeight } = weightsToAttributes(entry.weights, mesh.geometry.attributes.position.count);
+  mesh.geometry.attributes.skinIndex.array.set(skinIndex);
+  mesh.geometry.attributes.skinWeight.array.set(skinWeight);
+  mesh.geometry.attributes.skinIndex.needsUpdate = true;
+  mesh.geometry.attributes.skinWeight.needsUpdate = true;
+  if (S.paintMode) setPaintColors(mesh);
+}
+// Breathing layer (mục 12): additive — applied AFTER poseTracks + clip in
+// applyPoseAt, so it never overwrites the keyframes or the clip.
+function applyBreathAt(t) {
+  if (!S.breath) return;
+  for (const tr of S.breath.tracks) {
+    const roleId = CLIP_KEY_TO_ROLE[tr.bone];
+    if (!roleId) continue;
+    const joint = roleJoint(roleId);
+    const b = joint && S.bones[joint];
+    if (!b) continue;
+    const v = sampleProcTrack(tr, t);
+    if (tr.unit === 'm') {
+      if (b.userData.rest) b.position.y = b.userData.rest.pos.y + v;
+    } else {
+      const e = new THREE.Euler().setFromQuaternion(b.quaternion);
+      const deg = THREE.MathUtils.degToRad(v);
+      if (tr.axis === 'x') e.x += deg; else if (tr.axis === 'y') e.y += deg; else e.z += deg;
+      b.quaternion.setFromEuler(e);
+    }
+  }
+}
+
+// ---- 1. Body proportions ----
+$('btn-br-human-measure').onclick = () => {
+  const err = humanGuard();
+  if (err) { setResult('br-human-preset-result', err); return; }
+  const m = measureProportions(rigSpacePositions(), S.height, rigSpaceBbox());
+  const sug = suggestPreset(m);
+  S.human.proportions = m;
+  S.human.suggestedPreset = sug?.preset.id || null;
+  if (sug) $('br-human-preset').value = sug.preset.id;
+  const fmt = (v, d = 2) => v == null ? 'không đo được' : v.toFixed(d);
+  setResult('br-human-preset-result',
+    `Đo được: đầu ${fmt(m.headUnits)} đơn vị đầu · sải tay ${fmt(m.armSpanRatio)}× chiều cao · vai/hông ${fmt(m.shoulderHip)} · chân ${fmt(m.legRatio)}× chiều cao.\n` +
+    (sug
+      ? `Gợi ý preset khớp nhất: <b>${sug.preset.label}</b> (khoảng cách ${sug.distance}; lệch từng chỉ số: ${Object.entries(sug.perMetric).map(([k, v]) => `${k} ${v > 0 ? '+' : ''}${v}`).join(', ')}).`
+      : 'Không đủ số đo để gợi ý preset (cần ≥ 1 chỉ số đo được).') +
+    '\nLưu ý: áo choàng rộng có thể làm sải tay đo ngắn lại — xem bảng so sánh ở mục 15.');
+};
+$('btn-br-human-apply-preset').onclick = () => {
+  const err = humanGuard({ rig: true });
+  if (err) { setResult('br-human-preset-result', err); return; }
+  const preset = BODY_PRESETS[$('br-human-preset').value];
+  const m = S.human.proportions || measureProportions(rigSpacePositions(), S.height, rigSpaceBbox());
+  const res = applyPresetToRig(S.rig.joints, preset, S.height, m);
+  S.rig.joints = res.joints;
+  S.worldJoints = rigWorldPositions(S.rig, S.bbox);
+  buildMarkers();
+  fillBoneSelects();
+  S.human.preset = res;
+  setResult('br-human-preset-result',
+    `Đã áp preset <b>${preset.label}</b>: scale vai ×${res.scaleFactors.shoulder != null ? res.scaleFactors.shoulder.toFixed(2) : '?'}${res.scaleFactors.shoulderSource ? ` (theo số đo ${res.scaleFactors.shoulderSource === 'mesh' ? 'mesh' : 'khớp rig'})` : ''} · scale đầu ×${res.scaleFactors.head != null ? res.scaleFactors.head.toFixed(2) : '?'}${res.scaleFactors.headCapped ? ' (đã giới hạn ở đỉnh đầu mesh)' : ''} · ${res.changes.length} khớp đã dời. Bind lại ở Bước 3 để da theo khớp mới.`);
+};
+
+// ---- 2. Full humanoid skeleton ----
+$('btn-br-human-adv133').onclick = () => {
+  const err = humanGuard();
+  if (err) { setResult('br-human-skeleton-result', err); return; }
+  const rig = onGenerateRig('advanced133');
+  if (!rig) return;
+  $('br-profile').value = 'advanced133';
+  const cov = humanSkeletonCoverage(rig.joints, rigSpacePositions(), S.height);
+  const counts = countSkeleton(rig.joints);
+  S.human.coverage = cov;
+  setResult('br-human-skeleton-result',
+    `Advanced 133: <b>${counts.total} xương</b> (ngón tay ${counts.fingers}, ngón chân ${counts.toes}, twist ${counts.twists}, mặt ${counts.face}).\n` +
+    `Phủ mesh: ${Math.round(cov.coverage * 100)}% đỉnh trong 5 cm · ${Math.round(cov.coverage10 * 100)}% trong 10 cm · ${Math.round(cov.coverage15 * 100)}% trong 15 cm · khoảng cách trung vị ${Math.round(cov.medianDist * 1000)} mm. Áo choàng rộng nên đỉnh xa xương là bình thường — Bind Bone Heat vẫn gắn được (sigma 0,08×chiều cao).`);
+};
+$('btn-br-human-fingers-apply').onclick = () => {
+  const err = humanGuard({ rig: true });
+  if (err) { setResult('br-human-skeleton-result', err); return; }
+  const n = parseInt($('br-human-fingers').value, 10);
+  const res = filterFingerCount(S.rig.joints, n);
+  S.rig.joints = res.joints;
+  S.worldJoints = rigWorldPositions(S.rig, S.bbox);
+  buildMarkers();
+  fillBoneSelects();
+  setResult('br-human-skeleton-result',
+    `Ngón tay = ${n}: còn <b>${res.counts.fingers} xương ngón</b> (đã bỏ ${res.removed.length}: ${res.removed.slice(0, 8).join(', ')}${res.removed.length > 8 ? '…' : ''}). Bind lại ở Bước 3.`);
+};
+
+// ---- 3. Estimated face rig + expressions ----
+$('btn-br-human-face').onclick = () => {
+  const err = humanGuard({ rig: true });
+  if (err) { setResult('br-human-face-result', err); return; }
+  const fb = faceBonesForRig(rigSpacePositions(), S.height, S.rig.joints);
+  S.human.face = fb;
+  if (fb.source === 'rig') {
+    setResult('br-human-face-result', `Rig đã có <b>${fb.bones.length} xương mặt</b> (Advanced 133: hàm, mắt, lông mày, má, môi…). Bấm biểu cảm bên phải để xem — vẫn là xương ước lượng, không phải blendshape thật.`);
+    return;
+  }
+  if (!fb.bones.length) { setResult('br-human-face-result', 'Không đo được đầu — kiểm tra lại mesh (cần đỉnh trên 0,84×chiều cao).'); return; }
+  let added = 0;
+  for (const b of fb.bones) {
+    if (S.rig.joints.some((j) => j.name === b.name)) continue;
+    S.rig.joints.push({ name: b.name, parent: 'Head', position: [...b.position] });
+    added++;
+  }
+  S.worldJoints = rigWorldPositions(S.rig, S.bbox);
+  buildMarkers();
+  fillBoneSelects();
+  setResult('br-human-face-result',
+    `Đã thêm <b>${added} xương mặt ước lượng</b> (${fb.bones.map((b) => b.name).join(', ')}) — độ tin cậy: ${fb.confidence}. Đây là xương ƯỚC LƯỢNG từ hình học, không phải blendshape thật; biểu cảm production vẫn phải làm trong DCC. Bind lại ở Bước 3 để xương mặt gắn da, rồi bấm biểu cảm.`);
+};
+document.querySelectorAll('.br-human-expr').forEach((btn) => {
+  btn.onclick = () => {
+    const err = humanGuard({ bound: true });
+    if (err) { setResult('br-human-face-result', err); return; }
+    const pose = expressionPose(btn.dataset.expr);
+    if (!pose) return;
+    const missing = [];
+    let applied = 0;
+    for (const [bone, deg] of Object.entries(pose.offsets)) {
+      if (setBoneEuler(bone, deg)) applied++;
+      else missing.push(bone);
+    }
+    charGroup.updateMatrixWorld(true);
+    S.human.expression = pose.id;
+    setResult('br-human-face-result', applied
+      ? `Biểu cảm <b>${pose.label}</b>: đã xoay ${applied} xương mặt (hàm mở ${pose.offsets.Jaw?.[0] ?? 0}°).${missing.length ? ` Thiếu trong rig đã Bind: ${missing.join(', ')} (Advanced 133 mới có MouthCorner).` : ''} Muốn giữ biểu cảm: bật Pose Mode (Bước 5) rồi chèn keyframe.`
+      : 'Chưa áp được biểu cảm — rig đã Bind không có xương mặt. Bấm “Đo + thêm xương mặt” rồi Bind lại ở Bước 3.');
+  };
+});
+
+// ---- 4. Muscle bulge ----
+$('btn-br-human-bulge').onclick = () => {
+  const deg = parseFloat($('br-human-bend').value);
+  const rows = ['elbow', 'knee', 'shoulder', 'hip'].map((j) => correctiveShapeKey(j, deg, S.height));
+  S.human.bulge = rows;
+  setResult('br-human-bulge-result',
+    `Gập ${deg}° (mô hình trụ gập — mặt cắt tại khớp xẹp theo cos(θ/2)):\n` +
+    rows.map((r) => `· ${r.joint}: xẹp ${r.collapseBeforePct}% trước → bulge ${r.bulgeMm} mm → còn ${r.collapseAfterPct}% sau.`).join('\n') +
+    '\nĐây là mô hình đo, không phải mô phỏng cơ Blender — bulge thật cần corrective shape key trong DCC.');
+};
+$('btn-br-human-bend-show').onclick = () => {
+  const err = humanGuard({ bound: true });
+  if (err) { setResult('br-human-bulge-result', err); return; }
+  setBoneEuler('ForeArm_L', [-90, 0, 0]);
+  setBoneEuler('ForeArm_R', [-90, 0, 0]);
+  charGroup.updateMatrixWorld(true);
+  setResult('br-human-bulge-result', 'Đã gập 2 khuỷu tay 90° (xem trong viewport). Bấm “Trả về tư thế gốc” để về bind pose.');
+};
+$('btn-br-human-bend-reset').onclick = () => {
+  resetPose();
+  setResult('br-human-bulge-result', 'Đã trả về tư thế gốc.');
+};
+
+// ---- 5. Accessory bones (hair / skirt / cape) ----
+$('btn-br-human-acc-add').onclick = () => {
+  const err = humanGuard({ rig: true });
+  if (err) { setResult('br-human-acc-result', err); return; }
+  const kind = $('br-human-acc').value;
+  const regions = detectAccessoryRegions(rigSpacePositions(), S.height, rigSpaceBbox());
+  const reg = regions[kind];
+  const res = addAccessoryChain(S.rig.joints, kind, S.height);
+  if (!res) { setResult('br-human-acc-result', 'Không thêm được — rig thiếu khớp neo (Head/Pelvis/UpperChest).'); return; }
+  S.rig.joints = res.joints;
+  S.worldJoints = rigWorldPositions(S.rig, S.bbox);
+  S.human.accessory = { kind, spring: res.spring };
+  buildMarkers();
+  fillBoneSelects();
+  setResult('br-human-acc-result',
+    `Đã thêm chain <b>${kind}</b>: ${res.spring.joints.length} khớp spring (${res.spring.joints.join(', ')}), neo <b>${res.anchor}</b>, link ${(res.spring.linkLength * 1000).toFixed(0)} mm. Vùng mesh phát hiện: ${reg.vertCount.toLocaleString()} đỉnh${reg.found ? '' : ' (< 20 — có thể model không có vùng này, chain vẫn tạo từ khớp neo)'}.\nBind lại ở Bước 3 để chain gắn da.`);
+};
+$('btn-br-human-acc-swing').onclick = () => {
+  const acc = S.human.accessory;
+  if (!acc) { setResult('br-human-acc-result', 'Thêm chain trước (nút bên trái).'); return; }
+  const swing = previewAccessorySwing(acc.spring, 0.1, 2, 2);
+  S.human.swing = swing;
+  setResult('br-human-acc-result',
+    `Chain <b>${acc.kind}</b> — đung đưa tối đa khi neo dao động ±0,1 m, 2 Hz, 2 s: <b>${(swing.maxSwing * 1000).toFixed(0)} mm / ${swing.maxSwingDeg.toFixed(1)}°</b> (đầu chain).`);
+};
+
+// ---- 6. Full-body IK ----
+function applySpineFabrik(offset) {
+  const joints = currentJoints();
+  if (!joints) return null;
+  const neckPos = boneWorldPos('Neck01');
+  if (!neckPos) { setResult('br-human-ik-result', 'Rig hiện tại không có Neck01 (cần Standard 64 / Advanced 133).'); return null; }
+  const targetRig = toRig([neckPos[0] + offset[0], neckPos[1] + offset[1], neckPos[2] + offset[2]]);
+  const fab = solveSpineFabrik(joints, targetRig);
+  if (!fab) { setResult('br-human-ik-result', 'Rig hiện tại không có chuỗi cột sống 5 đốt (cần Standard 64 / Advanced 133).'); return null; }
+  const rotChain = ['Spine01', 'Spine02', 'Chest', 'UpperChest'];
+  for (let i = 0; i < rotChain.length; i++) {
+    const bone = S.bones[rotChain[i]];
+    const child = rotChain[i + 1] || 'Neck01';
+    if (!bone) continue;
+    const fromW = boneWorldPos(child);
+    const toW = toWorld(fab.positions[child]);
+    if (fromW && toW) rotateBoneTo(bone, fromW, toW);
+    charGroup.updateMatrixWorld(true);
+  }
+  S.human.spineFabrik = fab;
+  return fab;
+}
+document.querySelectorAll('.br-human-spine').forEach((btn) => {
+  btn.onclick = () => {
+    const err = humanGuard({ bound: true });
+    if (err) { setResult('br-human-ik-result', err); return; }
+    // Lean target: forward/side + slightly DOWN. The spine chain hangs
+    // nearly straight down from the pelvis, so a purely horizontal offset
+    // is geometrically out of reach (the old +0.05 m target ended 6.92 mm
+    // short after 12 iterations); a real lean moves the head forward AND
+    // down, which the chain can reach.
+    const dir = { fwd: [0, -0.03, 0.04], back: [0, -0.03, -0.04], left: [0.04, -0.03, 0], right: [-0.04, -0.03, 0] }[btn.dataset.spine];
+    const fab = applySpineFabrik(dir);
+    if (fab) {
+      setResult('br-human-ik-result',
+        `IK cột sống (FABRIK) — mục tiêu lệch [${dir.map((v) => v.toFixed(2)).join(', ')}] m · sai số cuối <b>${fab.endErrorMm} mm</b> · ${fab.iterations} vòng · ${fab.converged ? 'đã tới' : 'chưa tới (ngoài tầm)'}.`);
+    }
+  };
+});
+$('btn-br-human-spine-reset').onclick = () => {
+  resetPose();
+  setResult('br-human-ik-result', 'Đã trả cột sống về thẳng.');
+};
+$('btn-br-human-footroll').onclick = () => {
+  const err = humanGuard({ bound: true });
+  if (err) { setResult('br-human-ik-result', err); return; }
+  const roll = footRollAngles(+$('br-human-heel').value, +$('br-human-ball').value, +$('br-human-toe').value);
+  const applied = [], missing = [];
+  for (const [bone, deg] of Object.entries(roll)) {
+    if (bone === 'total') continue;
+    for (const side of ['_L', '_R']) {
+      const name = bone + side;
+      if (setBoneEuler(name, deg)) applied.push(name);
+      else missing.push(name);
+    }
+  }
+  charGroup.updateMatrixWorld(true);
+  setResult('br-human-ik-result',
+    `Foot-roll: gót ${roll.Heel[0]}° · bàn ${roll.Ball[0]}° · ngón ${roll.Toe[0]}° (tổng ${roll.total}°). Đã xoay ${applied.length} xương${missing.length ? ` · thiếu: ${[...new Set(missing)].join(', ')} (rig này không có Heel — Advanced 133 mới có)` : ''}.`);
+};
+document.querySelectorAll('.br-human-look').forEach((btn) => {
+  btn.onclick = () => {
+    const err = humanGuard({ bound: true });
+    if (err) { setResult('br-human-ik-result', err); return; }
+    const headPos = boneWorldPos('Head');
+    if (!headPos) { setResult('br-human-ik-result', 'Rig hiện tại không có Head.'); return; }
+    const dir = { left: [0.5, 0, 0], right: [-0.5, 0, 0], up: [0, 0.3, 0.5], down: [0, -0.3, 0.5] }[btn.dataset.look];
+    const target = [headPos[0] + dir[0], headPos[1] + dir[1], headPos[2] + dir[2]];
+    const la = headLookAt(headPos, target);
+    if (!setBoneEuler('Neck02', [la.pitchDeg, la.yawDeg, 0])) setBoneEuler('Neck01', [la.pitchDeg, la.yawDeg, 0]);
+    setBoneEuler('Head', [la.pitchDeg / 2, la.yawDeg / 2, 0]);
+    charGroup.updateMatrixWorld(true);
+    setResult('br-human-ik-result', `Đầu nhìn ${btn.textContent.toLowerCase()}: yaw ${la.yawDeg}° · pitch ${la.pitchDeg}° · khoảng cách mục tiêu ${la.distance} m.`);
+  };
+});
+$('btn-br-human-look-reset').onclick = () => {
+  resetPose();
+  setResult('br-human-ik-result', 'Đã trả đầu về nhìn thẳng.');
+};
+$('btn-br-human-ik-report').onclick = () => {
+  const joints = currentJoints();
+  if (!joints) { setResult('br-human-ik-result', 'Chưa có rig — tạo rig ở Bước 2 trước.'); return; }
+  const endFor = { armL: 'Hand_L', armR: 'Hand_R', legL: 'Foot_L', legR: 'Foot_R' };
+  const altEnd = { armL: 'LeftHand', armR: 'RightHand', legL: 'LeftFoot', legR: 'RightFoot' };
+  const near = {}, far = {};
+  for (const key of Object.keys(endFor)) {
+    const chain = resolveChain(key);
+    if (!chain) continue;
+    const endName = chain[chain.length - 1];
+    const endPos = S.worldJoints[endName] || boneWorldPos(endName);
+    if (!endPos) continue;
+    // Near target: up 4 cm + forward 6 cm from the end — reachable (the
+    // end is already at full chain length, so a straight +15 cm forward
+    // move is out of reach and the report would read NGOÀI TẦM for a
+    // target the solver should reach). Far target stays out of reach.
+    near[key] = [endPos[0], endPos[1] + 0.04, endPos[2] + 0.06];
+    far[key] = [endPos[0] + 0.9, endPos[1], endPos[2]];
+  }
+  const repNear = ikChainReport(joints, near);
+  const repFar = ikChainReport(joints, far);
+  S.human.ikReport = { near: repNear, far: repFar };
+  const row = (rep, label) => rep.chains.map((c) => {
+    const f = repFar.chains.find((x) => x.chain === c.chain);
+    return `· ${c.chain}: tới mục tiêu gần ${c.endErrorMm} mm (${c.reachable ? 'trong tầm' : 'NGOÀI TẦM'}) · tới mục tiêu xa 0,9 m: ${f ? `${f.endErrorMm} mm (${f.reachable ? 'trong tầm' : 'NGOÀI TẦM'})` : '—'}`;
+  }).join('\n');
+  setResult('br-human-ik-result',
+    `IK 4 chi (${repNear.style || 'không nhận dạng được kiểu rig'} — two-bone, đo từ vị trí khớp hiện tại):\n${row(repNear)}\nSai số chạm mục tiêu < 2 mm mới đạt (mục tiêu gần).`);
+};
+
+// ---- 7. Pose library ----
+function populateHumanPoses() {
+  $('br-human-pose').innerHTML = HUMAN_POSES.map((p) => `<option value="${p.id}">${p.name}</option>`).join('');
+}
+$('btn-br-human-pose-apply').onclick = () => {
+  const err = humanGuard({ bound: true });
+  if (err) { setResult('br-human-pose-result', err); return; }
+  const pose = getPose($('br-human-pose').value);
+  if (!pose) return;
+  const names = currentJoints().map((j) => j.name);
+  const v = validatePose(pose, names);
+  if (!v.ok) { setResult('br-human-pose-result', `Tư thế ${pose.name} thiếu khớp: ${v.missing.join(', ')} — rig hiện tại không có.`); return; }
+  S.poseTracks = poseToTracks(pose, 0);
+  S.playTime = 0;
+  applyPoseAt(0);
+  renderKeyLists();
+  S.human.pose = pose.id;
+  setResult('br-human-pose-result',
+    `Đã áp tư thế <b>${pose.name}</b> (${Object.keys(pose.joints).length} khớp${pose.rootY ? `, hạ hông ${pose.rootY} m` : ''}). Đã ghi vào keyframe (Bước 5) — bấm “Xuất GLB” để xuất cùng pose.`);
+};
+$('btn-br-human-pose-save').onclick = () => {
+  if (!Object.keys(S.poseTracks).length) { setResult('br-human-pose-result', 'Chưa có keyframe nào để lưu — áp một tư thế hoặc chèn keyframe ở Bước 5 trước.'); return; }
+  downloadFile('basicrig-pose.json', serializePose('basicrig-pose', S.poseTracks), 'application/json');
+  setResult('br-human-pose-result', 'Đã tải pose hiện tại (.json).');
+};
+$('btn-br-human-pose-load').onclick = () => $('br-human-pose-file').click();
+$('br-human-pose-file').onchange = async (ev) => {
+  const f = ev.target.files[0];
+  if (!f) return;
+  const parsed = parsePoseJson(await f.text());
+  ev.target.value = '';
+  if (!parsed.ok) { setResult('br-human-pose-result', 'Tải pose lỗi: ' + parsed.error); return; }
+  S.poseTracks = parsed.tracks;
+  S.playTime = 0;
+  applyPoseAt(0);
+  renderKeyLists();
+  setResult('br-human-pose-result', `Đã tải pose <b>${parsed.name}</b> (${Object.keys(parsed.tracks).length} khớp).`);
+};
+
+// ---- 8. Human locomotion ----
+$('btn-br-human-loco').onclick = () => {
+  const err = humanGuard({ bound: true });
+  if (err) { setResult('br-human-loco-result', err); return; }
+  const kind = $('br-human-loco-kind').value;
+  const speed = parseFloat($('br-human-loco-speed').value);
+  const res = humanLocomotion(kind, speed, S.height);
+  S.clip = { kind: 'procedural', proc: res.clip, duration: res.clip.duration, name: res.clip.name };
+  S.playTime = 0;
+  S.playing = true;
+  $('btn-br-play').textContent = '⏸ Tạm dừng';
+  S.human.loco = res.measure;
+  const m = res.measure;
+  setResult('br-human-loco-result', kind === 'jump'
+    ? `Clip <b>Nhảy</b> (procedural, 1,0 s): hông nâng tối đa ${m.hipsAmpM.toFixed(2)} m. Đang phát.`
+    : `Clip <b>${kind === 'walk' ? 'Đi' : 'Chạy'} ${speed} m/s</b> (procedural, ${res.clip.duration.toFixed(2)} s): trượt chân tối đa <b>${(m.slideMax * 1000).toFixed(1)} mm</b> (giới hạn 20 mm) — ${m.passed ? 'ĐẠT' : 'CHƯA ĐẠT'} · stance ${m.stanceFrames} frame · hở chân tối thiểu ${(m.clearanceMin * 1000).toFixed(0)} mm. Đang phát.`);
+};
+
+// ---- 9. Mixamo retarget ----
+$('btn-br-human-retarget').onclick = () => {
+  const joints = currentJoints();
+  if (!joints) { setResult('br-human-retarget-result', 'Chưa có rig — tạo rig ở Bước 2 trước.'); return; }
+  const mixamo = generateRig('basic35', S.height); // Mixamo-style 35-bone source
+  const rep = retargetReport(mixamo.joints.map((j) => j.name), joints.map((j) => j.name));
+  const dev = retargetDeviation(mixamo.joints, joints, RETARGET_SAMPLE_POSES);
+  S.human.retarget = { rep, dev };
+  const missing = rep.roles.filter((r) => r.status !== 'ok').map((r) => `${r.role} (${r.status})`);
+  const clip = getClip('motifect-daily', 'wave_hello');
+  if (clip) {
+    S.clip = { kind: 'procedural', proc: generateProceduralClip(clip), duration: clip.duration, name: clip.name };
+    $('br-clip').value = 'motifect-daily:wave_hello';
+    S.playTime = 0;
+    S.playing = true;
+    $('btn-br-play').textContent = '⏸ Tạm dừng';
+  }
+  setResult('br-human-retarget-result',
+    `Retarget Mixamo (Basic 35) → rig hiện tại (${S.rig?.label || 'rig đã nhập'}): <b>${rep.mapped}/${rep.total} vai trò</b> khớp.\n` +
+    (missing.length ? `Chưa map: ${missing.join(', ')}.\n` : '') +
+    (rep.twistLoss.length ? `Mất xương twist ở: ${rep.twistLoss.join(', ')} (rig đích không có twist — xoay cẳng tay sẽ cứng hơn).\n` : '') +
+    `Lệch góc khớp sau retarget (FK, 3 tư thế mẫu): tối đa <b>${dev.maxDeviationDeg}°</b>.\n` +
+    (clip ? 'Đang phát clip <b>wave_hello</b> (procedural, 5,97 s).' : 'Không tìm thấy clip wave_hello trong thư viện.'));
+};
+
+// ---- 10. Advanced weight paint ----
+$('btn-br-human-blur').onclick = () => {
+  const err = humanGuard({ bound: true });
+  if (err) { setResult('br-human-paint-result', err); return; }
+  if (S.rig && S.boneOrder.length !== S.rig.joints.length) {
+    setResult('br-human-paint-result', 'Rig đã đổi sau khi Bind (thêm/bớt xương) — Bind lại ở Bước 3 trước khi Blur, để chỉ số xương khớp với trọng số.');
+    return;
+  }
+  const targets = paintTargets();
+  let total = 0, before = 0, after = 0;
+  for (const mesh of targets) {
+    const entry = weightsForMesh(mesh);
+    if (!entry || !entry.adjacency) continue;
+    const idx = mesh.geometry.index ? Array.from(mesh.geometry.index.array) : null;
+    if (!idx) continue;
+    const blurred = blurWeights(entry.weights, entry.adjacency, 3);
+    const v = neighbourVarianceBeforeAfter(entry.weights, blurred, idx);
+    before += v.before; after += v.after;
+    entry.weights = blurred;
+    writeWeightsBack(mesh, entry);
+    total++;
+  }
+  setResult('br-human-paint-result', total
+    ? `Blur 3 lượt trên ${total} mesh: độ lệch trọng số kề ${before.toFixed(4)} → ${after.toFixed(4)} (giảm ${before > 0 ? ((1 - after / before) * 100).toFixed(0) : '0'}%).`
+    : 'Không blur được — mesh thiếu chỉ số tam giác (adjacency).');
+};
+$('btn-br-human-mirror').onclick = () => {
+  const err = humanGuard({ bound: true });
+  if (err) { setResult('br-human-paint-result', err); return; }
+  if (S.rig && S.boneOrder.length !== S.rig.joints.length) {
+    setResult('br-human-paint-result', 'Rig đã đổi sau khi Bind (thêm/bớt xương) — Bind lại ở Bước 3 trước khi Mirror, để chỉ số xương khớp với trọng số.');
+    return;
+  }
+  const targets = paintTargets();
+  let total = 0, mirrored = 0, unmatched = 0;
+  charGroup.updateMatrixWorld(true);
+  const v = new THREE.Vector3();
+  for (const mesh of targets) {
+    const entry = weightsForMesh(mesh);
+    if (!entry) continue;
+    const pos = mesh.geometry.attributes.position;
+    const positions = [];
+    for (let i = 0; i < pos.count; i++) {
+      v.fromBufferAttribute(pos, i);
+      mesh.localToWorld(v);
+      positions.push([v.x, v.y, v.z]);
+    }
+    const res = mirrorWeights(entry.weights, positions, S.boneOrder, S.cx);
+    entry.weights = res.weights;
+    writeWeightsBack(mesh, entry);
+    total++;
+    mirrored += res.mirroredCount;
+    unmatched += res.unmatchedCount;
+  }
+  setResult('br-human-paint-result', total
+    ? `Mirror trái ↔ phải trên ${total} mesh: ${mirrored.toLocaleString()} đỉnh đã mirror, ${unmatched.toLocaleString()} đỉnh không có đối xứng (giữ nguyên — áo choàng / phụ kiện lệch tâm là bình thường).`
+    : 'Không mirror được — chưa có mesh đã Bind.');
+};
+
+// ---- 11. Corrective shape keys ----
+$('btn-br-human-corrective').onclick = () => {
+  const rows = ['elbow', 'knee', 'shoulder', 'hip'].map((j) => correctiveShapeKey(j, 90, S.height));
+  S.human.corrective = rows;
+  setResult('br-human-corrective-result',
+    `Corrective ở 90° (mô hình trụ gập — xem mục 4):\n` +
+    rows.map((r) => `· ${r.joint}: xẹp ${r.collapseBeforePct}% → bulge ${r.bulgeMm} mm → còn ${r.collapseAfterPct}%.`).join('\n') +
+    '\nShape key thật phải tạo trong Blender (bản này chỉ đo).');
+};
+
+// ---- 12. Breathing / idle layer ----
+function applyBreathSettings() {
+  const rate = parseFloat($('br-human-breath-rate').value);
+  S.breath = breathingLayer({ ratePerMin: rate, duration: 4 });
+  S.breathOn = $('br-human-breath-on').checked;
+  let extra = '';
+  if (S.breathOn && S.clip?.kind === 'procedural') {
+    const blended = additiveBlend(S.clip.proc, S.breath, 1);
+    const seam = Math.max(...blended.tracks.map((t) => Math.abs(t.values[t.values.length - 1] - t.values[0])));
+    extra = ` Clip gộp (kiểm tra): ${blended.tracks.length} track, seam ${seam.toFixed(2)}.`;
+  }
+  setResult('br-human-breath-result', S.breathOn
+    ? `Lớp thở BẬT: ${rate} nhịp/phút · ngực ±2° · hông ±4 mm · tay ±1°. Cộng vào clip đang phát (additive) — keyframe gốc không đổi. Tắt checkbox để dừng.${extra}`
+    : 'Lớp thở đã tạo nhưng checkbox chưa bật — bật “Bật lớp thở” rồi bấm lại.');
+  applyPoseAt(S.playTime);
+}
+$('btn-br-human-breath-apply').onclick = () => applyBreathSettings();
+$('br-human-breath-on').onchange = () => {
+  S.breathOn = $('br-human-breath-on').checked;
+  if (S.breathOn && !S.breath) S.breath = breathingLayer({ ratePerMin: parseFloat($('br-human-breath-rate').value), duration: 4 });
+  applyPoseAt(S.playTime);
+  setResult('br-human-breath-result', S.breathOn ? 'Lớp thở BẬT — đang cộng vào clip đang phát.' : 'Lớp thở TẮT.');
+};
+
+// ---- 13. Detailed hands ----
+document.querySelectorAll('.br-human-hand').forEach((btn) => {
+  btn.onclick = () => {
+    const err = humanGuard({ bound: true });
+    if (err) { setResult('br-human-hand-result', err); return; }
+    const naming = S.rig?.profile === 'basic35' ? 'basic35' : 'standard64';
+    const angles = { ...handPoseAngles(btn.dataset.hand, 'L', naming), ...handPoseAngles(btn.dataset.hand, 'R', naming) };
+    let applied = 0;
+    const missing = [];
+    for (const [bone, deg] of Object.entries(angles)) {
+      if (setBoneEuler(bone, deg)) applied++;
+      else missing.push(bone);
+    }
+    charGroup.updateMatrixWorld(true);
+    setResult('br-human-hand-result', applied
+      ? `Tay: <b>${btn.textContent}</b> — đã xoay ${applied} xương ngón 2 tay.${missing.length ? ` Thiếu: ${[...new Set(missing)].slice(0, 6).join(', ')}… (rig này không có đủ xương ngón — Standard 64 / Advanced 133 mới đủ)` : ''}`
+      : 'Rig đã Bind không có xương ngón tay — dùng Standard 64 / Advanced 133 rồi Bind lại.');
+  };
+});
+$('btn-br-human-hand-reset').onclick = () => {
+  resetPose();
+  setResult('br-human-hand-result', 'Đã mở tay về tư thế gốc.');
+};
+$('btn-br-human-finger-ik').onclick = () => {
+  const err = humanGuard({ bound: true });
+  if (err) { setResult('br-human-hand-result', err); return; }
+  const chain = ['Index01_R', 'Index02_R', 'Index03_R'].filter((n) => S.bones[n]);
+  if (chain.length < 2) {
+    setResult('br-human-hand-result', 'Không có chuỗi ngón trỏ phải trong rig đã Bind (cần Standard 64 / Advanced 133).');
+    return;
+  }
+  const tipName = chain[chain.length - 1];
+  const tipPos = boneWorldPos(tipName);
+  if (!tipPos) return;
+  const dx = parseFloat($('br-human-finger-x').value);
+  const dy = parseFloat($('br-human-finger-y').value);
+  const target = [tipPos[0] + dx, tipPos[1] + dy, tipPos[2]];
+  const res = fingerIK(
+    { base: boneWorldPos(chain[0]), mid: boneWorldPos(chain[1]), tip: tipPos }, target);
+  const base = S.bones[chain[0]], mid = S.bones[chain[1]];
+  if (base && mid) {
+    rotateBoneTo(base, boneWorldPos(chain[1]), res.positions.mid);
+    charGroup.updateMatrixWorld(true);
+    rotateBoneTo(mid, boneWorldPos(tipName), res.positions.tip);
+    charGroup.updateMatrixWorld(true);
+  }
+  S.human.fingerIK = res;
+  setResult('br-human-hand-result',
+    `Finger IK ngón trỏ phải: mục tiêu lệch (${dx.toFixed(2)}, ${dy.toFixed(2)}) m · sai số chạm <b>${res.endErrorMm} mm</b> · ${res.reachable ? 'trong tầm' : 'NGOÀI TẦM'} · gập ${res.bendDeg}°.`);
+};
+
+// ---- 14. Multi-segment spine ----
+$('btn-br-human-spine-apply').onclick = () => {
+  const err = humanGuard({ bound: true });
+  if (err) { setResult('br-human-spine-result', err); return; }
+  const bend = parseFloat($('br-human-spine-bend').value);
+  const twist = parseFloat($('br-human-spine-twist').value);
+  const angles = spineBendAngles(bend, twist);
+  let applied = 0;
+  for (const [bone, deg] of Object.entries(angles)) {
+    if (setBoneEuler(bone, deg)) applied++;
+  }
+  charGroup.updateMatrixWorld(true);
+  setResult('br-human-spine-result', applied
+    ? `Cột sống: gập ${bend}° + xoắn ${twist}° — chia đều ${applied} đốt (${(bend / applied).toFixed(1)}° gập + ${(twist / applied).toFixed(1)}° xoắn mỗi đốt).`
+    : 'Rig đã Bind không có xương cột sống — tạo rig ở Bước 2 rồi Bind lại.');
+};
+$('btn-br-human-spine-reset2').onclick = () => {
+  resetPose();
+  setResult('br-human-spine-result', 'Đã trả cột sống về thẳng.');
+};
+
+// ---- 15. Human proportion report ----
+$('btn-br-human-report').onclick = () => {
+  const err = humanGuard();
+  if (err) { setResult('br-human-report-result', err); return; }
+  const m = measureProportions(rigSpacePositions(), S.height, rigSpaceBbox());
+  const rows = proportionReport(m);
+  const sug = suggestPreset(m);
+  S.human.report = { m, rows, suggested: sug?.preset.id || null };
+  const fmt = (v) => v == null ? '—' : v.toFixed(2);
+  setResult('br-human-report-result',
+    `<table><tr><th>Chỉ số</th><th>Đo được</th><th>Người TB</th><th>Kết luận</th></tr>` +
+    rows.map((r) => `<tr><td>${r.metric}</td><td>${fmt(r.measured)} ${r.unit}</td><td>${r.average} ${r.unit}</td><td>${r.verdict}</td></tr>`).join('') +
+    `</table>` +
+    (sug ? `Preset khớp nhất: <b>${sug.preset.label}</b> (khoảng cách ${sug.distance}).` : ''));
+};
+
+// ---- 16. Export (bone names per preset) ----
+async function humanExportGLB(preset) {
+  const err = humanGuard({ bound: true });
+  if (err) { setResult('br-human-export-result', err); return; }
+  const joints = currentJoints();
+  if (!joints) { setResult('br-human-export-result', 'Chưa có rig để xuất.'); return; }
+  const renamed = renameJoints(joints, preset);
+  if (!renamed) { setResult('br-human-export-result', 'Preset không hợp lệ.'); return; }
+  const nameMap = new Map(renamed.mapping.map((mm) => [mm.from, mm.to]));
+  const saved = [];
+  for (const b of Object.values(S.bones)) {
+    saved.push([b, b.name]);
+    if (nameMap.has(b.name)) b.name = nameMap.get(b.name);
+  }
+  try {
+    Prog.start(`Xuất GLB (${preset})`, 1, { cancellable: false });
+    Prog.setStep(0, 1, 'Xuất GLB — tạo file (không kèm animation)', 0);
+    const { buffer } = await exportGLBBytes({
+      noClip: true,
+      onProgress: (f, d) => Prog.setStep(0, 1, d, f),
+    });
+    const name = `basicrig-export-${preset}.glb`;
+    downloadFile(name, buffer, 'model/gltf-binary');
+    setResult('br-human-export-result',
+      `Đã xuất <b>${name}</b> (${(buffer.byteLength / 1024).toFixed(0)} KB) — ${renamed.mapping.length} xương đổi tên theo ${preset}, ${renamed.unmapped.length} xương giữ tên gốc (${renamed.unmapped.slice(0, 8).join(', ')}${renamed.unmapped.length > 8 ? '…' : ''}). Không kèm animation (tên track không khớp sau khi đổi tên xương) — BVH bên dưới kèm clip.`);
+    Prog.finish(`Đã xuất ${name}.`, 100);
+  } catch (e) {
+    setResult('br-human-export-result', 'Xuất GLB lỗi: ' + e.message);
+    Prog.finish('Xuất GLB lỗi.', null);
+  } finally {
+    for (const [b, n] of saved) b.name = n;
+  }
+}
+$('btn-br-human-export-mixamo').onclick = () => humanExportGLB('mixamo');
+$('btn-br-human-export-unity').onclick = () => humanExportGLB('unity');
+$('btn-br-human-export-bvh').onclick = () => {
+  const joints = currentJoints();
+  if (!joints) { setResult('br-human-export-result', 'Chưa có rig — tạo rig ở Bước 2 trước.'); return; }
+  const renamed = renameJoints(joints, 'mixamo');
+  const proc = S.clip?.kind === 'procedural' ? S.clip.proc
+    : generateProceduralClip({ id: 'idle', name: 'Idle', kind: 'idle', duration: 2 });
+  const map = autoMap(joints.map((j) => j.name)).map;
+  const nameMap = new Map(renamed.mapping.map((mm) => [mm.from, mm.to]));
+  const roleBoneMap = {};
+  for (const [role, bone] of Object.entries(map)) {
+    if (bone) roleBoneMap[role] = nameMap.get(bone) || bone;
+  }
+  const { frames, dt } = procClipToBVHFrames(proc, roleBoneMap, renamed.joints);
+  const bvh = buildBVH(renamed.joints, frames, { dt });
+  downloadFile(`basicrig-mixamo-${proc.id || 'clip'}.bvh`, bvh.text, 'text/plain');
+  setResult('br-human-export-result',
+    `Đã xuất BVH <b>basicrig-mixamo-${proc.id || 'clip'}.bvh</b> (${bvh.frames} frame, ${(bvh.text.length / 1024).toFixed(1)} KB) — clip “${proc.name}” (${proc.duration} s), tên xương Mixamo, ${renamed.mapping.length} khớp đổi tên.`);
+};
+$('btn-br-human-export-blender').onclick = () => {
+  const joints = currentJoints();
+  if (!joints) { setResult('br-human-export-result', 'Chưa có rig — tạo rig ở Bước 2 trước.'); return; }
+  const renamed = renameJoints(joints, 'mixamo');
+  const script = buildBlenderScript(renamed.joints, {
+    armatureName: 'Rig',
+    meshObjectName: (S.file?.name || '').replace(/\.(glb|fbx)$/i, ''),
+    weightsFile: 'rig_weights.json',
+  });
+  downloadFile('basicrig-rig.py', script, 'text/plain');
+  let extra = '';
+  if (S.skinMeshes?.[0]) {
+    downloadFile('rig_weights.json', buildWeightsJson(S.skinMeshes[0].weights, S.boneOrder), 'application/json');
+    extra = ' + rig_weights.json (trọng số mesh lớn nhất)';
+  }
+  setResult('br-human-export-result',
+    `Đã xuất script Blender <b>basicrig-rig.py</b>${extra} — tên xương Mixamo, ${renamed.mapping.length} khớp.\n${blenderUsageSteps().join(' ')}`);
+};
+
+// Human button enable/disable (mirrors updateButtons' conditions).
+function updateHumanButtons() {
+  const hasFile = !!S.object;
+  const hasRig = !!S.rig || S.rigged;
+  const bound = S.skinnedMeshes.length > 0 || S.rigged;
+  const running = S.autogenRunning || S.bindRunning || S.exportRunning;
+  const set = (id, dis) => { const el = $(id); if (el) el.disabled = dis; };
+  for (const id of ['btn-br-human-measure', 'btn-br-human-adv133', 'btn-br-human-report']) set(id, !hasFile || running);
+  for (const id of ['btn-br-human-apply-preset', 'btn-br-human-fingers-apply', 'btn-br-human-face', 'btn-br-human-acc-add', 'btn-br-human-ik-report', 'btn-br-human-retarget', 'btn-br-human-corrective', 'btn-br-human-export-bvh', 'btn-br-human-export-blender']) set(id, !hasFile || !hasRig || running);
+  for (const id of ['btn-br-human-bulge', 'btn-br-human-bend-show', 'btn-br-human-bend-reset', 'btn-br-human-acc-swing', 'btn-br-human-spine-reset', 'btn-br-human-footroll', 'btn-br-human-look-reset', 'btn-br-human-pose-apply', 'btn-br-human-pose-save', 'btn-br-human-pose-load', 'btn-br-human-loco', 'btn-br-human-blur', 'btn-br-human-mirror', 'btn-br-human-breath-apply', 'btn-br-human-hand-reset', 'btn-br-human-finger-ik', 'btn-br-human-export-mixamo', 'btn-br-human-export-unity', 'btn-br-human-spine-apply', 'btn-br-human-spine-reset2']) set(id, !bound || running);
+  for (const b of document.querySelectorAll('.br-human-expr, .br-human-spine, .br-human-look, .br-human-hand')) b.disabled = !bound || running;
+}
+
 // ---------------- UI wiring ----------------
 function updateButtons() {
   const hasFile = !!S.object;
@@ -1578,6 +2314,7 @@ function updateButtons() {
   $('btn-br-smooth-all').disabled = !poseKeyframeCount(S.poseTracks);
   $('btn-br-preview').disabled = !bound || running;
   $('btn-br-export').disabled = !bound || running;
+  updateHumanButtons();
 }
 function populateClipSelect() {
   const sel = $('br-clip');
@@ -1678,15 +2415,52 @@ $('btn-br-export').onclick = () => onExportGLB();
 
 // ---------------- init ----------------
 populateClipSelect();
+populateHumanPoses();
 renderKeyLists();
 updateButtons();
 resizeViewport();
 setTimeout(resizeViewport, 300);
+// Humanoid Nâng cao: slider labels.
+const humanSliderLabels = [
+  ['br-human-bend', 'br-human-bend-label', (v) => `${v}°`],
+  ['br-human-heel', 'br-human-heel-label', (v) => `${v}°`],
+  ['br-human-ball', 'br-human-ball-label', (v) => `${v}°`],
+  ['br-human-toe', 'br-human-toe-label', (v) => `${v}°`],
+  ['br-human-loco-speed', 'br-human-loco-speed-label', (v) => `${(+v).toFixed(1)} m/s`],
+  ['br-human-breath-rate', 'br-human-breath-rate-label', (v) => `${v} /phút`],
+  ['br-human-finger-x', 'br-human-finger-x-label', (v) => `${(+v).toFixed(2)} m`],
+  ['br-human-finger-y', 'br-human-finger-y-label', (v) => `${(+v).toFixed(2)} m`],
+  ['br-human-spine-bend', 'br-human-spine-bend-label', (v) => `${v}°`],
+  ['br-human-spine-twist', 'br-human-spine-twist-label', (v) => `${v}°`],
+];
+for (const [id, labelId, fmt] of humanSliderLabels) {
+  $(id).addEventListener('input', () => { $(labelId).textContent = fmt($(id).value); });
+}
 
 // Debug hook for the CDP harness (headless verification).
 window.__basicrig = {
   S, Prog, runAutoGen, onBind, onGenerateRig, runPrepare, runTestRig, exportGLBBytes,
   onImportFile, applyPoseAt, cpuSkinnedSample, charGroup,
+  // Humanoid Nâng cao: pure functions + last measured results (S.human).
+  human: {
+    measureProportions, suggestPreset, applyPresetToRig, proportionReport,
+    humanSkeleton, humanSkeletonCoverage, countSkeleton, filterFingerCount,
+    faceBonesForRig, expressionPose, bendVolume, correctiveShapeKey,
+    detectAccessoryRegions, addAccessoryChain, previewAccessorySwing,
+    solveSpineFabrik, footRollAngles, headLookAt, ikChainReport,
+    HUMAN_POSES, getPose, validatePose, poseToTracks, humanLocomotion,
+    retargetReport, retargetDeviation, RETARGET_SAMPLE_POSES,
+    paintWeightsDeltaMap, blurWeights, mirrorWeights,
+    breathingLayer, sampleProcTrack, additiveBlend,
+    handPoseAngles, fingerIK, spineBendAngles, renameJoints,
+    getState: () => ({
+      rig: S.rig ? { profile: S.rig.profile, joints: S.rig.joints.length } : null,
+      bones: Object.keys(S.bones).length,
+      bound: S.skinnedMeshes.length > 0 || S.rigged,
+      breathOn: S.breathOn, clip: S.clip?.name || null,
+      human: S.human,
+    }),
+  },
   // Numeric check for the harness: max skinned-vertex displacement (mm) between
   // rest pose and the middle of the current clip.
   measureClipDisplacement() {

@@ -1,0 +1,59 @@
+/* advanced-animation.css — Animation nâng cao (4 trụ cột). Scoped .aa-* only. */
+.aa-main { max-width: 1400px; margin: 0 auto; padding: 0 12px 40px; }
+.aa-main .navlinks { display: flex; gap: 16px; flex-wrap: wrap; margin: 10px 0; }
+.aa-main .note { background: var(--hatch-widget-surface-muted, #f4f4f5); border: 1px solid var(--hatch-widget-border, #ddd); border-radius: 8px; padding: 10px 12px; margin-bottom: 12px; font-size: 14px; line-height: 1.5; }
+
+/* Progress bar (own implementation, js/advanim-progress.js). */
+.aa-progress { border: 1px solid var(--hatch-widget-border, #ddd); border-radius: 8px; padding: 10px 12px; margin-bottom: 12px; background: var(--hatch-widget-surface, #fff); }
+.aa-progress-top { display: flex; justify-content: space-between; gap: 8px; font-weight: 600; }
+.aa-progress-bar { height: 10px; border-radius: 5px; background: #e4e4e7; overflow: hidden; margin: 8px 0 6px; }
+.aa-progress-bar > div { height: 100%; width: 0%; background: #2563eb; transition: width .15s linear; }
+.aa-progress-meta { display: flex; gap: 12px; align-items: center; font-size: 13px; color: #666; flex-wrap: wrap; }
+
+/* Layout: viewport left, pillars right (desktop); single column (mobile). */
+.aa-layout { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.15fr); gap: 14px; align-items: start; }
+.aa-view { position: sticky; top: 8px; }
+#aa-viewport { width: 100%; height: 420px; border: 1px solid var(--hatch-widget-border, #ddd); border-radius: 8px; overflow: hidden; background: #1a1d24; }
+#aa-viewport canvas { display: block; width: 100% !important; height: 100% !important; }
+.playback { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; margin: 8px 0; }
+.playback select { min-width: 0; flex: 1 1 160px; }
+.muted { color: #666; font-size: 13px; line-height: 1.45; }
+
+/* Panels + rows. */
+.panel { border: 1px solid var(--hatch-widget-border, #ddd); border-radius: 8px; padding: 12px; margin-bottom: 12px; background: var(--hatch-widget-surface, #fff); }
+.panel h2 { margin: 0 0 8px; font-size: 17px; }
+.panel h3 { margin: 14px 0 6px; font-size: 15px; }
+.panel h3:first-of-type { margin-top: 4px; }
+.row { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; margin: 8px 0; }
+.row label { display: flex; gap: 6px; align-items: center; font-size: 14px; }
+.row input[type="range"] { width: 140px; }
+.result { font-size: 13px; line-height: 1.55; background: var(--hatch-widget-surface-muted, #f4f4f5); border-radius: 6px; padding: 8px 10px; margin: 6px 0; overflow-x: auto; }
+.result table { border-collapse: collapse; width: 100%; font-size: 13px; }
+.result th, .result td { border: 1px solid #d4d4d8; padding: 4px 6px; text-align: left; }
+.result th { background: #e4e4e7; }
+.aa-pillars .aa-pillar { margin-bottom: 14px; }
+.aa-pillars .aa-pillar > h2 { font-size: 18px; border-bottom: 1px solid var(--hatch-widget-border, #ddd); padding-bottom: 6px; }
+
+/* Joystick. */
+.aa-joystick-row { display: flex; gap: 14px; align-items: flex-start; flex-wrap: wrap; }
+.aa-joystick { position: relative; width: 160px; height: 160px; border-radius: 50%; background: radial-gradient(circle at 50% 50%, #2a2e38, #1a1d24); border: 2px solid #444; touch-action: none; flex: 0 0 auto; }
+.aa-joystick-knob { position: absolute; left: 50%; top: 50%; width: 56px; height: 56px; margin: -28px 0 0 -28px; border-radius: 50%; background: #2563eb; border: 2px solid #93c5fd; box-shadow: 0 2px 8px rgba(0,0,0,.4); }
+.aa-joystick-info { display: flex; flex-direction: column; gap: 4px; font-size: 14px; min-width: 200px; flex: 1; }
+
+/* Crowd canvas. */
+#aa-crowd-canvas { width: 100%; max-width: 640px; height: auto; border: 1px solid var(--hatch-widget-border, #ddd); border-radius: 8px; background: #10131a; display: block; margin: 6px 0; }
+
+/* Text inputs / selects. */
+.aa-main input[type="text"], .aa-main select { padding: 6px 8px; border: 1px solid #cbd5e1; border-radius: 6px; font-size: 14px; background: var(--hatch-widget-surface, #fff); color: var(--hatch-widget-text, #111); }
+.aa-main button { padding: 6px 12px; border-radius: 6px; border: 1px solid #cbd5e1; background: var(--hatch-widget-surface, #fff); color: var(--hatch-widget-text, #111); font-size: 14px; cursor: pointer; }
+.aa-main button.primary { background: #2563eb; border-color: #2563eb; color: #fff; }
+.aa-main button:disabled { opacity: .45; cursor: not-allowed; }
+.aa-main button:not(:disabled):hover { filter: brightness(1.06); }
+
+@media (max-width: 900px) {
+  .aa-layout { grid-template-columns: minmax(0, 1fr); }
+  .aa-view { position: static; }
+  #aa-viewport { height: 320px; }
+  .aa-joystick { width: 140px; height: 140px; }
+  .row input[type="range"] { width: 110px; }
+}

@@ -1,0 +1,567 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Blender Addons — Auto-Rig Pro / Rigify / CloudRig / Puppet Studio — Demo-Game3D</title>
+<link rel="stylesheet" href="../css/main.css">
+<link rel="stylesheet" href="../css/blender-addons.css">
+<script type="importmap">
+{ "imports": {
+  "three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js",
+  "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/"
+} }
+</script>
+</head>
+<body>
+<header class="top">
+  <div class="logo">Demo<span>-Game3D</span></div>
+  <h1>Blender Addons — Auto-Rig Pro · Rigify · CloudRig · Puppet Studio</h1>
+  <span id="ba-status" class="status">Chưa tải mô hình</span>
+  <button id="btn-ba-import" class="primary">Nhập mô hình</button>
+  <input type="file" id="ba-file" accept=".glb,.fbx" hidden>
+  <button id="btn-ba-smart" class="primary" disabled data-addon="arp">Smart Rig (ARP Full)</button>
+</header>
+<main class="ba-main">
+  <div class="navlinks">
+    <a href="../index.html">← Tất cả công cụ</a>
+    <a href="animation.html">Hoạt ảnh (7 phase)</a>
+    <a href="basicaccurig.html">AccuRIG</a>
+    <a href="meshy-pipeline.html">Meshy Pipeline</a>
+  </div>
+  <div class="note"><b>MÔ PHỎNG VIẾT LẠI TỪ ĐẦU trong trình duyệt</b> theo danh sách tính năng công khai của Auto-Rig Pro và Puppet Studio — <b>KHÔNG phải code gốc</b> của các add-on này (code đóng/trả phí, không lấy được và không được sao chép). ARP thật và Puppet Studio thật là add-on chạy trong Blender; muốn dùng thật thì mua/ủng hộ chính thức trên Superhive — không dùng bản lậu. Giá kiểm tra ngày <b>2026-11-30</b> trên Superhive: <b>ARP Lite $25 / Full $50</b> (một lần, cập nhật trọn đời; sale Black Friday 27/11/2026: Full $32.50 / Lite $16.25 — giá sale thay đổi theo đợt); <b>Puppet Studio (Beta): $21 (giảm từ $30), miễn phí trên Discord khi còn Beta</b>. <b>KHÔNG có bản ARP miễn phí</b> — nhân vật demo "Mike" miễn phí để thử rig mẫu; các bản "free" khác là lậu (rủi ro malware + vi phạm bản quyền). Chạy local trong trình duyệt — file không tải lên máy chủ. <b>Xuất FBX trong trình duyệt KHÔNG làm được</b> — trang sinh script Python để chạy export thật trong Blender. <b>Trình quản lý Add-ons (mục 4) KHÔNG tự cài được gì vào Blender thật của bạn</b> — việc cài diễn ra bằng script .py sinh ra chạy trong Blender hoặc cài tay theo hướng dẫn.</div>
+
+  <div class="panel" id="ba-edition-panel">
+    <h2>Phiên bản ARP — chọn để xem tính năng</h2>
+    <div class="row ba-edition">
+      <button id="btn-ba-lite" aria-pressed="false">Lite — $25 (core)</button>
+      <button id="btn-ba-full" aria-pressed="true">Full — $50 (đủ tính năng)</button>
+      <a href="https://superhivemarket.com/products/auto-rig-pro" target="_blank" rel="noopener"><button class="buy" type="button">Mua ARP Full chính thức — Superhive</button></a>
+    </div>
+    <div class="result" id="ba-edition-result">Đang chọn bản <b>Full $50</b> — mở hết mọi panel. Chọn Lite để xem panel nào bị khóa (Smart, Remap, Export).</div>
+  </div>
+
+  <div id="ba-progress-host"></div>
+
+  <div class="ba-layout">
+    <section class="ba-view">
+      <div id="ba-viewport"></div>
+      <div class="playback">
+        <button id="btn-ba-play">▶ Phát</button>
+        <button id="btn-ba-stop">■ Dừng</button>
+        <input type="range" id="ba-timeline" min="0" max="100" value="0" step="0.1" aria-label="Timeline">
+        <span id="ba-time-label" class="muted">0.00 / 0.00 s</span>
+        <select id="ba-clip" aria-label="Clip có sẵn"></select>
+        <button id="btn-ba-play-clip">Phát clip</button>
+        <button id="btn-ba-export">Xuất GLB clip đang phát</button>
+      </div>
+      <div class="muted" id="ba-view-hint">Kéo chuột: xoay camera · Lăn: zoom · Xương cam hiện sau khi tạo rig (overlay). Marker Smart hiển thị bằng chấm màu trên viewport khi chạy Smart.</div>
+      <section class="panel" id="ba-panel-compare-quick">
+        <h2>So sánh nhanh — ARP vs AccuRIG vs Meshy.ai</h2>
+        <div class="result" id="ba-compare-quick-result">Chưa chạy. Bấm “Chạy bảng so sánh” ở mục 2.2.</div>
+      </section>
+    </section>
+
+    <section class="ba-panels">
+      <section class="ba-pillar panel" id="ba-p1" data-addon="arp">
+        <h2>Trụ cột 1 — Auto-Rig Pro Full ($50) <span class="badge-full">FULL</span></h2>
+
+        <h3 id="ba-h-smart">1.1 Smart Rigging <span class="badge-full">FULL</span></h3>
+        <p class="muted">Đặt 8 marker xanh (cằm, 2 cổ tay, 2 khuỷu, 2 gối, háng) → Smart tự đặt xương, tạo rig IK/FK + cột sống + ngón tay trong vài giây. Chỉ dùng cho biped T/A-pose. Non-destructive: dời marker rồi build lại chỉ chuỗi bị ảnh hưởng. Tùy chọn “Guess Markers” dùng model AI đoán marker (AI thật chạy trong Blender; ở đây mô phỏng theo luật).</p>
+        <div class="row">
+          <button id="btn-ba-smart-place" class="primary" disabled>Đặt marker tự động (Smart)</button>
+          <button id="btn-ba-smart-guess" disabled>Guess Markers (AI đoán)</button>
+          <button id="btn-ba-smart-build" class="primary" disabled>Tạo rig (Smart)</button>
+        </div>
+        <div class="row">
+          <label>Marker
+            <select id="ba-marker-sel">
+              <option value="wristL">Cổ tay trái</option>
+              <option value="wristR">Cổ tay phải</option>
+              <option value="elbowL">Khuỷu trái</option>
+              <option value="elbowR">Khuỷu phải</option>
+              <option value="kneeL">Gối trái</option>
+              <option value="kneeR">Gối phải</option>
+              <option value="chin">Cằm</option>
+              <option value="groin">Háng</option>
+            </select>
+          </label>
+          <label>Dời X <input type="range" id="ba-marker-x" min="-0.3" max="0.3" step="0.01" value="0"> <span id="ba-marker-x-label">0.00</span></label>
+          <button id="btn-ba-marker-move" disabled>Dời marker (non-destructive)</button>
+        </div>
+        <div class="result" id="ba-smart-result">Chưa chạy. Nhập mô hình trước (nhanvat2_NeckFix.glb).</div>
+
+        <h3>1.2 Modular Rigging <span class="badge-lite">CORE</span></h3>
+        <p class="muted">Lắp ghép module xương: tay, chân, đuôi, cánh, váy (kilt), spline IK (dây/xúc tu), tai, ngực. Nhân đôi / bỏ bớt chi để rig nhện, nhân mã, rồng. Preset chính thức: Human, Dog, Horse, Bird.</p>
+        <div class="row">
+          <label>Preset
+            <select id="ba-preset">
+              <option value="human" selected>Human</option>
+              <option value="dog">Dog (quadruped)</option>
+              <option value="horse">Horse (quadruped)</option>
+              <option value="bird">Bird (cánh)</option>
+              <option value="spider">Nhện (8 chân) — custom</option>
+              <option value="centaur">Nhân mã — custom</option>
+              <option value="dragon">Rồng — custom</option>
+            </select>
+          </label>
+          <label class="check"><input type="checkbox" id="ba-mod-kilt"> + Kilt (váy/áo choàng)</label>
+          <label class="check"><input type="checkbox" id="ba-mod-spline"> + Spline IK (dây/xúc tu)</label>
+          <label class="check"><input type="checkbox" id="ba-mod-wing"> + Cánh</label>
+          <button id="btn-ba-modular" class="primary" disabled>Lắp rig theo preset</button>
+        </div>
+        <div class="row">
+          <button id="btn-ba-quad" disabled>Rig quadruped 26 khớp (soidown)</button>
+        </div>
+        <div class="result" id="ba-modular-result">Chưa chạy.</div>
+
+        <h3>1.3 Facial Rig <span class="badge-lite">CORE</span></h3>
+        <p class="muted">Xương mặt: lông mày, mí trên/dưới, mắt (target), má, môi, khóe môi, hàm, lưỡi — Smart có bước facial pass tự đặt xương mặt. Shape keys (blend shapes) được chuyển khi export FBX (trang này mô phỏng bằng xương).</p>
+        <div class="row">
+          <label>Biểu cảm
+            <select id="ba-expr">
+              <option value="neutral" selected>Trung tính</option>
+              <option value="smile">Cười</option>
+              <option value="frown">Cau mày</option>
+              <option value="blink">Nháy mắt</option>
+              <option value="surprised">Ngạc nhiên</option>
+              <option value="angry">Giận</option>
+            </select>
+          </label>
+          <label>Cường độ <input type="range" id="ba-expr-k" min="0" max="1" step="0.1" value="1"> <span id="ba-expr-k-label">1.0</span></label>
+          <button id="btn-ba-expr" class="primary" disabled>Áp biểu cảm</button>
+        </div>
+        <div class="row">
+          <label>Nhìn yaw <input type="range" id="ba-look-yaw" min="-60" max="60" value="0"> <span id="ba-look-yaw-label">0°</span></label>
+          <label>pitch <input type="range" id="ba-look-pitch" min="-40" max="40" value="0"> <span id="ba-look-pitch-label">0°</span></label>
+          <button id="btn-ba-look" disabled>Nhìn (eye target)</button>
+        </div>
+        <div class="result" id="ba-facial-result">Chưa chạy.</div>
+
+        <h3>1.4 Skinning — Auto Weights / Voxelize / Split Parts <span class="badge-lite">CORE</span></h3>
+        <p class="muted">ARP bind bằng automatic weights của Blender + 2 chế độ: Voxelize (tốt cho nhân vật nhiều part rời) và Split Parts (cho mesh không kín). Dùng geometry kín (water-tight) cho kết quả tốt nhất.</p>
+        <div class="row">
+          <label>Chế độ
+            <select id="ba-skin-mode">
+              <option value="auto" selected>Automatic Weights (Blender)</option>
+              <option value="voxelize">Voxelize</option>
+              <option value="split">Split Parts</option>
+            </select>
+          </label>
+          <button id="btn-ba-skin" class="primary" disabled>Chạy skinning (mẫu 2.000 đỉnh)</button>
+        </div>
+        <div class="result" id="ba-skin-result">Chưa chạy.</div>
+
+        <h3>1.5 IK/FK ngón tay + ngón chân · Foot Roll Break <span class="badge-lite">CORE</span></h3>
+        <p class="muted">IK/FK cho cả ngón tay và ngón chân; Foot Roll lăn gót → mũi chân. 3-bone IK cho quadruped (chân 3 đoạn: đùi–cẳng–bàn chân).</p>
+        <div class="row">
+          <label>Tư thế tay
+            <select id="ba-hand-pose">
+              <option value="open" selected>Mở</option>
+              <option value="fist">Nắm</option>
+              <option value="pinch">Kẹp</option>
+              <option value="point">Chỉ</option>
+              <option value="grip">Cầm nắm</option>
+              <option value="relaxed">Thả lỏng</option>
+            </select>
+          </label>
+          <label>Số ngón <input type="number" id="ba-fingers" value="5" min="3" max="5" step="1" style="width:60px"></label>
+          <button id="btn-ba-hand" class="primary" disabled>Áp tư thế tay</button>
+        </div>
+        <div class="row">
+          <label>Foot Roll <input type="range" id="ba-footroll" min="0" max="1" step="0.05" value="0"> <span id="ba-footroll-label">0%</span></label>
+          <button id="btn-ba-footroll" disabled>Đo Foot Roll</button>
+        </div>
+        <div class="row">
+          <label>IK/FK tay trái <input type="range" id="ba-ikfk" min="0" max="1" step="0.1" value="0.5"> <span id="ba-ikfk-label">0.5</span></label>
+          <button id="btn-ba-ikfk" disabled>Blend IK/FK</button>
+          <button id="btn-ba-ik3" disabled>3-bone IK (chân sói)</button>
+        </div>
+        <div class="result" id="ba-ikfk-result">Chưa chạy.</div>
+
+        <h3>1.6 Spline IK · Kilt · Wings <span class="badge-lite">CORE</span></h3>
+        <p class="muted">Spline IK rig dây thừng, xúc tu, cột sống IK; Kilt rig váy/áo choàng/đầm; Wings rig cánh lông vũ nâng cao.</p>
+        <div class="row">
+          <label>Spline IK đốt <input type="range" id="ba-spline-n" min="1" max="6" step="1" value="6"> <span id="ba-spline-n-label">6</span></label>
+          <label>Kilt đốt <input type="range" id="ba-kilt-n" min="1" max="6" step="1" value="6"> <span id="ba-kilt-n-label">6</span></label>
+          <button id="btn-ba-spline" class="primary" disabled>Lắp Spline IK + Kilt</button>
+        </div>
+        <div class="result" id="ba-spline-result">Chưa chạy.</div>
+
+        <h3>1.7 Secondary Controllers · Stretchy · Squash &amp; Stretch · Auto A-Pose <span class="badge-lite">CORE</span></h3>
+        <p class="muted">Secondary Controllers (nằm dọc chi) để sculpt tư thế tinh, hiệu ứng cartoon, uốn/kéo dài. 3 chế độ: Twist (xuất được FBX + bendy), Additive (xuất được FBX), Bendy-Bones (chỉ Blender).</p>
+        <div class="row">
+          <label>Chế độ
+            <select id="ba-sec-mode">
+              <option value="twist" selected>Twist (FBX + bendy)</option>
+              <option value="additive">Additive (FBX)</option>
+              <option value="bendy">Bendy-Bones (Blender only)</option>
+            </select>
+          </label>
+          <label>Uốn <input type="range" id="ba-sec-bend" min="0" max="60" step="5" value="30"> <span id="ba-sec-bend-label">30°</span></label>
+          <label>Kéo <input type="range" id="ba-sec-stretch" min="0.5" max="2" step="0.1" value="1.2"> <span id="ba-sec-stretch-label">1.2×</span></label>
+          <label>Cartoon <input type="range" id="ba-sec-cartoon" min="1" max="2" step="0.1" value="1.5"> <span id="ba-sec-cartoon-label">1.5×</span></label>
+          <button id="btn-ba-sec" class="primary" disabled>Áp Secondary Controller</button>
+        </div>
+        <div class="row">
+          <button id="btn-ba-apose" disabled>Automatic A-Pose (90° → 40°)</button>
+          <button id="btn-ba-squash" disabled>Squash &amp; Stretch 0.8×</button>
+        </div>
+        <div class="result" id="ba-sec-result">Chưa chạy.</div>
+
+        <h3>1.8 Custom Rig · Bone Shapes · ChildOf Switcher · Multi-character <span class="badge-lite">CORE</span></h3>
+        <p class="muted">Tự định nghĩa chuỗi xương riêng (tên + số đốt + loại IK), lưu thành JSON; sửa hình control bone (mirror tự động); ChildOf Switcher chuyển tay cầm từ vật này sang vật khác (universal — dùng được với mọi rig); rig nhiều nhân vật trong 1 scene.</p>
+        <div class="row">
+          <label>Tên chuỗi <input type="text" id="ba-custom-id" value="tentacle" style="width:110px"></label>
+          <label>Số đốt <input type="number" id="ba-custom-n" value="6" min="1" max="8" step="1" style="width:60px"></label>
+          <label>IK
+            <select id="ba-custom-ik">
+              <option value="spline" selected>Spline IK</option>
+              <option value="ik">IK</option>
+              <option value="none">Không</option>
+            </select>
+          </label>
+          <button id="btn-ba-custom" class="primary" disabled>Tạo chuỗi tùy chỉnh</button>
+        </div>
+        <div class="row">
+          <label>Hình bone
+            <select id="ba-shape">
+              <option value="circle" selected>circle</option>
+              <option value="square">square</option>
+              <option value="arrow">arrow</option>
+              <option value="diamond">diamond</option>
+              <option value="sphere">sphere</option>
+            </select>
+          </label>
+          <button id="btn-ba-shape" disabled>Đặt hình (mirror tự động)</button>
+          <button id="btn-ba-childof" disabled>ChildOf: tay → kiếm</button>
+          <button id="btn-ba-multi" disabled>Multi-character (2 rig)</button>
+        </div>
+        <div class="row">
+          <label>Giao diện ARP
+            <select id="ba-theme">
+              <option value="default" selected>Mặc định (xanh lá ARP)</option>
+              <option value="dark">Tối</option>
+              <option value="light">Sáng</option>
+            </select>
+          </label>
+          <button id="btn-ba-theme" disabled>Đổi theme</button>
+        </div>
+        <div class="result" id="ba-custom-result">Chưa chạy.</div>
+
+        <h3 id="ba-h-remap">1.9 Remap — Retarget animation <span class="badge-full">FULL</span></h3>
+        <p class="muted">Retarget action từ armature này sang armature khác (tên xương + hướng xương khác nhau), hỗ trợ BVH/FBX import. Preset: Mixamo, Rokoko, XSens. Hỗ trợ IK feet/hands + công cụ offset tương tác để khớp tỉ lệ 2 nhân vật. ARP không kèm sẵn clip nào — Remap chỉ chuyển clip bạn đã có.</p>
+        <div class="row">
+          <label>Nguồn
+            <select id="ba-remap-src">
+              <option value="mixamo21" selected>Mixamo (21 xương)</option>
+              <option value="rigify">Rigify Human</option>
+              <option value="unreal">Unreal Mannequin (53)</option>
+              <option value="rokoko">Rokoko (mocap)</option>
+              <option value="xsens">XSens MVN (mocap)</option>
+            </select>
+          </label>
+          <label>Clip
+            <select id="ba-remap-clip">
+              <option value="basic-states-12/basic_walk" selected>basic_walk</option>
+              <option value="basic-states-12/basic_run">basic_run</option>
+              <option value="basic-states-12/basic_idle">basic_idle</option>
+              <option value="basic-states-12/basic_attack">basic_attack</option>
+              <option value="motifect-daily/wave_hello">wave_hello (Motifect)</option>
+            </select>
+          </label>
+          <button id="btn-ba-remap" class="primary" disabled>Build Bones List + Remap</button>
+        </div>
+        <div class="row">
+          <label>Chiều cao nguồn <input type="number" id="ba-remap-h-src" value="1.7" min="0.5" max="2.5" step="0.1" style="width:70px"> m</label>
+          <label>Chiều cao đích <input type="number" id="ba-remap-h-tgt" value="1.0" min="0.5" max="2.5" step="0.1" style="width:70px"> m</label>
+          <button id="btn-ba-remap-offset" disabled>Offset tool (khớp tỉ lệ)</button>
+          <button id="btn-ba-quickrig" disabled>Quick Rig (Mixamo → ARP)</button>
+        </div>
+        <div class="result" id="ba-remap-result">Chưa chạy. Quick Rig là extension trả phí riêng ($12.50), cần có ARP.</div>
+
+        <h3 id="ba-h-export">1.10 Export Presets — Unity / Unreal / Godot <span class="badge-full">FULL</span></h3>
+        <p class="muted">3 kiểu xuất: Universal (mọi sinh vật), Humanoid (biped + root motion), Generic (deform + non-deform cha). Twist bones tùy chọn (nhiều twist giữ thể tích khi engine không có dual quaternion skinning). Shape keys được chuyển. Selective / multiple action export. Trình duyệt KHÔNG xuất được FBX — trang sinh script Python để chạy export thật trong Blender.</p>
+        <div class="row">
+          <label>Engine
+            <select id="ba-exp-engine">
+              <option value="unity" selected>Unity (FBX)</option>
+              <option value="unreal">Unreal Engine (FBX)</option>
+              <option value="godot">Godot (glTF)</option>
+            </select>
+          </label>
+          <label>Kiểu xuất
+            <select id="ba-exp-type">
+              <option value="" selected>Theo preset engine</option>
+              <option value="universal">Universal</option>
+              <option value="humanoid">Humanoid</option>
+              <option value="generic">Generic</option>
+            </select>
+          </label>
+          <label>Twist bones
+            <select id="ba-exp-twist">
+              <option value="" selected>Theo preset engine</option>
+              <option value="0">0</option>
+              <option value="1">1</option>
+              <option value="2">2</option>
+              <option value="4">4</option>
+            </select>
+          </label>
+          <button id="btn-ba-export2" class="primary" disabled>Đo preset export</button>
+        </div>
+        <div class="row">
+          <button id="btn-ba-export-py" disabled>Tải script Python export (Blender)</button>
+          <button id="btn-ba-export-manifest" disabled>Tải manifest JSON</button>
+        </div>
+        <div class="result" id="ba-export-result">Chưa chạy.</div>
+      </section>
+
+      <section class="ba-pillar panel" id="ba-p2">
+        <h2>Trụ cột 2 — So sánh · Thay thế miễn phí · Quy trình</h2>
+
+        <h3>2.1 Bảng Lite vs Full (tương tác)</h3>
+        <p class="muted">Chọn Lite ở trên: các panel chỉ có ở Full sẽ bị khóa + ghi chú. Chọn Full: mở hết. Bảng đầy đủ 20 tính năng:</p>
+        <div class="result" id="ba-litefull-result">Chưa chạy — bấm “Chạy bảng Lite vs Full”.</div>
+        <div class="row"><button id="btn-ba-litefull" class="primary">Chạy bảng Lite vs Full</button></div>
+
+        <h3>2.2 So sánh: ARP vs AccuRIG vs Meshy.ai vs Rigify vs CloudRig</h3>
+        <div class="result" id="ba-compare-result">Chưa chạy.</div>
+        <div class="row"><button id="btn-ba-compare" class="primary">Chạy bảng so sánh</button></div>
+
+        <h3>2.3 Hai hướng tích hợp cloud + ARP</h3>
+        <div class="result" id="ba-paths-result">Hướng 1 (khuyên dùng): Cloud làm xương thô (Meshy/AccuRIG) → ARP tinh chỉnh. Hướng 2: ARP làm toàn bộ trong Blender (kiểm soát hoàn toàn, cần học lâu, làm được creature/facial). Bấm để xem chi tiết.</div>
+        <div class="row"><button id="btn-ba-paths" class="primary">Xem 2 hướng tích hợp</button></div>
+
+        <div data-addon="rigify">
+        <h3>2.4 Rigify — thay thế miễn phí <span class="badge-free">MIỄN PHÍ</span></h3>
+        <p class="muted">Tích hợp sẵn trong Blender: thêm metarig → căn khớp → Generate → control rig IK/FK + widget. Rigify KHÔNG tự skin — phải tự Parent With Automatic Weights sau Generate. Mẫu có sẵn: Basic Human, Basic Quadruped, Human, Cat, Wolf, Horse, Shark. 1 unit = 1 mét.</p>
+        <div class="row">
+          <label>Metarig
+            <select id="ba-metarig">
+              <option value="human" selected>Human</option>
+              <option value="basicHuman">Basic Human (không mặt/ngón)</option>
+              <option value="quadruped">Basic Quadruped</option>
+              <option value="cat">Cat</option>
+              <option value="wolf">Wolf</option>
+              <option value="horse">Horse</option>
+              <option value="shark">Shark</option>
+            </select>
+          </label>
+          <label class="check"><input type="checkbox" id="ba-rigify-fingers" checked> Ngón tay</label>
+          <label class="check"><input type="checkbox" id="ba-rigify-face"> Mặt</label>
+          <button id="btn-ba-rigify" class="primary" disabled>Generate (Rigify)</button>
+          <button id="btn-ba-rigify-cmp" disabled>So sánh ARP vs Rigify</button>
+        </div>
+        <div class="result" id="ba-rigify-result">Chưa chạy. <a href="https://docs.blender.org/manual/en/4.0/addons/rigging/rigify/introduction.html" target="_blank" rel="noopener">Rigify Manual (Blender Docs)</a></div>
+        </div>
+
+        <div data-addon="cloudrig">
+        <h3>2.5 CloudRig — thay thế miễn phí (Blender Studio) <span class="badge-free">MIỄN PHÍ</span></h3>
+        <p class="muted">Framework rig production của Blender Studio (GPL, miễn phí): metarig đơn giản + component cấu hình → control rig chuẩn phim. Cài từ Blender: Edit → Preferences → Extensions → tìm CloudRig. Tài liệu: <a href="https://github.com/bpype/blender-studio-pipeline/blob/HEAD/docs/addons/cloudrig/introduction.md" target="_blank" rel="noopener">CloudRig docs (GitHub)</a> · <a href="https://studio.blender.org/tools/pipeline-overview/rigging" target="_blank" rel="noopener">Blender Studio — Rigging</a>. CloudRig là extension của Rigify nhưng từ Blender 4.1 đã thành add-on độc lập.</p>
+        <div class="result" id="ba-cloudrig-result">CloudRig: metarig “Cloud Human” (Add → Armature → CloudRig Metarigs → Cloud Human) → Generate → control rig + workflow boosters (hotkey, pie menu). Post-Generation Script cho phép thay đổi tùy ý bằng Python. Trang này không mô phỏng CloudRig bằng code (component system quá rộng) — dùng Rigify ở mục 2.4 làm đại diện miễn phí chạy được, vì CloudRig xây trên cùng nguyên lý metarig → Generate.</div>
+        </div>
+
+        <h3>2.6 Quy trình miễn phí hoàn chỉnh — 4 bước (wizard)</h3>
+        <p class="muted">Meshy/AccuRIG (cloud, miễn phí) → Blender (Rigify) → Mixamo + Mixaify-Retarget. Bước 1–2 chạy trên cloud; bước 3–4 CẦN Blender thật — không chạy được trong trình duyệt.</p>
+        <div class="row">
+          <button id="btn-ba-pipe-1" class="primary" disabled>Bước 1 — Meshy tạo + Remesh</button>
+          <button id="btn-ba-pipe-2" class="primary" disabled data-addon="accurig2rigify">Bước 2 — Rig cloud + CC Blender Tools</button>
+          <button id="btn-ba-pipe-3" class="primary" disabled>Bước 3 — Blender tinh chỉnh (cần Blender thật)</button>
+          <button id="btn-ba-pipe-4" class="primary" disabled data-addon="mixaify">Bước 4 — Mixamo + retarget</button>
+        </div>
+        <div class="result" id="ba-pipe-result">Chưa chạy. Link chính thức: <a href="https://www.meshy.ai" target="_blank" rel="noopener">Meshy.ai</a> · <a href="https://actorcore.reallusion.com/auto-rig/accurig" target="_blank" rel="noopener">AccuRIG</a> · <a href="https://www.reallusion.com/auto-setup/blender/download.html" target="_blank" rel="noopener">CC Blender Tools</a> · <a href="https://www.mixamo.com" target="_blank" rel="noopener">Mixamo</a> · <a href="https://github.com/netherby/mixaify-retarget" target="_blank" rel="noopener">Mixaify-Retarget</a> · <a href="https://github.com/pKrime/Expy-Kit" target="_blank" rel="noopener">Expy-Kit</a></div>
+
+        <h3>2.7 Khi nào dùng cái nào?</h3>
+        <p class="muted">Chọn mục đích → công cụ phù hợp được tô sáng + lý do bằng số đo trong trang.</p>
+        <div class="row">
+          <button id="btn-ba-goal-fastest">Nhanh nhất</button>
+          <button id="btn-ba-goal-control">Kiểm soát nhất</button>
+          <button id="btn-ba-goal-free">Miễn phí</button>
+          <button id="btn-ba-goal-creature">Sinh vật / quadruped</button>
+          <button id="btn-ba-goal-game">Game engine</button>
+          <button id="btn-ba-goal-film">Phim / production</button>
+        </div>
+        <div class="result" id="ba-goal-result">Chưa chọn mục đích.</div>
+      </section>
+
+      <section class="ba-pillar panel" id="ba-p3" data-addon="puppet">
+        <h2>Trụ cột 3 — Puppet Studio (Beta) <span class="badge-puppet">BETA</span></h2>
+        <p class="muted">Marcin Cieśla (Mortus) — nghệ sĩ 3D/hoạt hình chuyên nghiệp, tác phẩm “Death to Squishies” tái hiện Ratchet &amp; Clank 3 (2 năm). Triết lý: <b>“công cụ dễ dùng đến mức người dùng không bao giờ phải hỏi ‘nút này dùng để làm gì?’”</b> — nút tối giản, cửa sổ trợ giúp thân thiện phản hồi theo từng thao tác, hướng dẫn từng bước. Đang <b>Beta</b>: miễn phí trên Discord, hoặc ủng hộ $21 trên Superhive (giảm từ $30; Gumroad $30) — kiểm tra 2026-11-30. <b>Mô phỏng viết lại trong trình duyệt</b> — Puppet Studio thật là add-on Blender, không chạy được ở đây. <a href="https://superhivemarket.com/products/puppet-studio" target="_blank" rel="noopener">Mua/ủng hộ chính thức — Superhive</a> · <a href="https://superhivemarket.com/products/puppet-studio/docs" target="_blank" rel="noopener">Docs</a></p>
+
+        <h3>3.1 Puppet Rig nhanh — “Puppet hóa” rigging</h3>
+        <p class="muted">Thao tác ở cấp độ chi (limb), không cần hiểu trục xoay/ma trận. Claim: rig nhân vật chưa đầy 3 phút với weight/biến dạng tốt — trang đo thời gian rig mô phỏng để đối chiếu (mô phỏng chỉ tính số học nên nhanh hơn rất nhiều — KHÔNG được đọc là thời gian rig thật trong Blender).</p>
+        <div class="row">
+          <label>Loại chân
+            <select id="ba-puppet-leg">
+              <option value="legHuman" selected>Chân người</option>
+              <option value="legPlantigrade">Chân plantigrade (chó/mèo)</option>
+              <option value="legDigitigrade">Chân digitigrade (chim)</option>
+            </select>
+          </label>
+          <label>Đuôi (đốt) <input type="number" id="ba-puppet-tail" value="0" min="0" max="6" step="1" style="width:60px"></label>
+          <button id="btn-ba-puppet-rig" class="primary" disabled>Rig kiểu Puppet (1 click)</button>
+        </div>
+        <div class="row">
+          <label>Đổi chi
+            <select id="ba-puppet-limb">
+              <option value="armL" selected>Tay trái (đổi số ngón)</option>
+              <option value="armR">Tay phải (đổi số ngón)</option>
+              <option value="tail">Đuôi (đổi số đốt)</option>
+            </select>
+          </label>
+          <label>Số ngón/đốt mới <input type="number" id="ba-puppet-limb-n" value="3" min="1" max="6" step="1" style="width:60px"></label>
+          <button id="btn-ba-puppet-limb" disabled>Đổi loại chi (non-destructive)</button>
+        </div>
+        <div class="row">
+          <label>Silhouette: kéo locator
+            <select id="ba-puppet-sil-limb">
+              <option value="legHuman" selected>Chân</option>
+              <option value="arm">Tay</option>
+              <option value="spine">Thân/đầu</option>
+            </select>
+          </label>
+          <label>Vị trí Y <input type="range" id="ba-puppet-sil-y" min="0" max="1" step="0.05" value="0.5"> <span id="ba-puppet-sil-y-label">0.50</span></label>
+          <button id="btn-ba-puppet-sil" disabled>Xem bóng mờ (Silhouette Cue)</button>
+        </div>
+        <div class="result" id="ba-puppet-rig-result">Chưa chạy. Nhập mô hình trước (nhanvat2_NeckFix.glb).</div>
+
+        <h3>3.2 Auto Skin 1 click · Thêm chi sau khi tô weight</h3>
+        <p class="muted">Auto Skin giải quyết các lỗi hay gặp khi gán model vào rig (Bone Heat Weighting error — Puppet Studio quảng cáo “Forget it! Just click and you’re done”). Thêm chi phụ bất cứ lúc nào, kể cả SAU khi tô weight — weight cũ giữ nguyên.</p>
+        <div class="row">
+          <button id="btn-ba-puppet-skin" class="primary" disabled>Auto Skin (1 click)</button>
+          <label>Chi thêm sau skin
+            <select id="ba-puppet-addlimb">
+              <option value="wing" selected>Cánh (+lông vũ)</option>
+              <option value="tail">Đuôi 3 đốt</option>
+              <option value="ear">Tai</option>
+            </select>
+          </label>
+          <button id="btn-ba-puppet-addlimb" disabled>Thêm chi sau khi skin</button>
+        </div>
+        <div class="result" id="ba-puppet-skin-result">Chưa chạy.</div>
+
+        <h3>3.3 Procedural Animation Generator (1 click)</h3>
+        <p class="muted">Tự sinh đi bộ/chạy/idle/nhảy/nhảy múa từ cấu trúc chi — mỗi animation duy nhất, may đo theo nhân vật. Idle sinh được từ bất kỳ tư thế nào. Stop-Motion (giữ frame), Shake (rung), Wobble (lắc lư) tùy chỉnh.</p>
+        <div class="row">
+          <label>Clip
+            <select id="ba-puppet-clip">
+              <option value="walk" selected>Đi bộ</option>
+              <option value="run">Chạy</option>
+              <option value="idle">Idle (từ tư thế hiện tại)</option>
+              <option value="jump">Nhảy</option>
+              <option value="dance">Nhảy múa</option>
+            </select>
+          </label>
+          <label>Shake <input type="range" id="ba-puppet-shake" min="0" max="0.01" step="0.001" value="0"> <span id="ba-puppet-shake-label">0.000 m</span></label>
+          <label>Stop-Motion <input type="range" id="ba-puppet-stop" min="0" max="12" step="6" value="0"> <span id="ba-puppet-stop-label">mượt</span></label>
+          <button id="btn-ba-puppet-gen" class="primary" disabled>Sinh clip (đo foot slide)</button>
+          <button id="btn-ba-puppet-play" disabled>Phát clip trên viewport</button>
+        </div>
+        <div class="result" id="ba-puppet-anim-result">Chưa chạy.</div>
+
+        <h3>3.4 Motion Paths realtime · Pin · Onion Skin</h3>
+        <p class="muted">Chọn xương là thấy ngay đường dẫn animation — không tính toán thừa, không làm mới thủ công. Ghim (pin) đường dẫn quan trọng để so sánh. Onion skin: frame ma ảo, luôn cập nhật, không làm rối scene.</p>
+        <div class="row">
+          <label>Xương
+            <select id="ba-puppet-path-bone">
+              <option value="foot_L" selected>Chân trái (foot_L)</option>
+              <option value="foot_R">Chân phải (foot_R)</option>
+              <option value="hand_L">Tay trái (hand_L)</option>
+            </select>
+          </label>
+          <button id="btn-ba-puppet-path" class="primary" disabled>Hiện Motion Path (realtime)</button>
+          <button id="btn-ba-puppet-pin" disabled>Ghim đường dẫn</button>
+          <button id="btn-ba-puppet-onion" disabled>Onion Skin (3 frame ma)</button>
+        </div>
+        <div class="result" id="ba-puppet-tools-result">Chưa chạy.</div>
+
+        <h3>3.5 Monitor tự sửa lỗi · Scale Visualization · Kiểm tra nhanh</h3>
+        <p class="muted">Giám sát realtime mọi model do rig điều khiển — phát hiện biến dạng sai → thông báo + “Fix it automatically”. Scale Visualization cảnh báo trực quan khi tỷ lệ model lệch chuẩn Blender (1 unit = 1 m). Preset kiểm tra nhanh lỗi rig/weight trước khi export game engine.</p>
+        <div class="row">
+          <label>Gây lỗi: giãn xương spine2 <input type="range" id="ba-puppet-err" min="1" max="3" step="0.5" value="3"> <span id="ba-puppet-err-label">3.0×</span></label>
+          <button id="btn-ba-puppet-monitor" class="primary" disabled>Monitor phát hiện + tự sửa</button>
+        </div>
+        <div class="row">
+          <label>Chiều cao model <input type="number" id="ba-puppet-scale" value="1.0" min="0.1" max="3" step="0.1" style="width:70px"> m</label>
+          <button id="btn-ba-puppet-scale-btn" disabled>Kiểm tra Scale Visualization</button>
+          <button id="btn-ba-puppet-check" disabled>Quick Check rig/weight</button>
+        </div>
+        <div class="result" id="ba-puppet-monitor-result">Chưa chạy.</div>
+
+        <h3>3.6 Tích hợp — Rigify Converter · Merge Skeletons · “Stick to”</h3>
+        <p class="muted">Rigify Converter mang rig Rigify vào Puppet Studio quản lý (hỗ trợ chi phức tạp như cánh/lông vũ). Merge Skeletons hợp nhất nhiều xương thành một. “Stick to” dính tay vào đầu/hông/thân cho tư thế tương tác.</p>
+        <div class="row">
+          <button id="btn-ba-puppet-convert" class="primary" disabled>Rigify → Puppet (Converter)</button>
+          <button id="btn-ba-puppet-merge" disabled>Merge Skeletons (2 rig)</button>
+          <label>Dính tay vào
+            <select id="ba-puppet-stick">
+              <option value="head" selected>Đầu</option>
+              <option value="hip">Hông</option>
+              <option value="torso">Thân</option>
+              <option value="shoulder">Vai</option>
+            </select>
+          </label>
+          <button id="btn-ba-puppet-stick-btn" disabled>Stick to</button>
+        </div>
+        <div class="result" id="ba-puppet-integ-result">Chưa chạy.</div>
+
+        <h3>3.7 So sánh Puppet Studio · Khi nào dùng Puppet Studio</h3>
+        <p class="muted">Puppet Studio vs Rigify (nhẹ/trực quan hơn, có converter) · vs ARP (cả hai đều trả phí; ARP mạnh/linh hoạt hơn cho rig phức tạp/production, Puppet tập trung đơn giản/tốc độ/UX cho rig cơ bản và prototype) · vs Meshy/AccuRIG (cloud vs offline, không credit/mạng).</p>
+        <div class="row">
+          <button id="btn-ba-puppet-cmp" class="primary">Chạy bảng so sánh Puppet</button>
+        </div>
+        <div class="row">
+          <button id="btn-ba-puppet-when-beginner">Người mới tập rig</button>
+          <button id="btn-ba-puppet-when-prototype">Prototype nhanh</button>
+          <button id="btn-ba-puppet-when-smallgame">Game vừa / nhỏ</button>
+          <button id="btn-ba-puppet-when-production">Production phức tạp</button>
+          <button id="btn-ba-puppet-when-creature">Sinh vật dị hình</button>
+        </div>
+        <div class="result" id="ba-puppet-cmp-result">Chưa chạy.</div>
+      </section>
+    </section>
+  </div>
+
+  <section class="panel" id="ba-addonmgr-panel">
+    <h2>Trụ cột 4 — Trình quản lý Add-ons</h2>
+    <p class="muted">Bật/tắt add-on <b>có tác dụng thật trên trang</b>: tắt ARP → toàn bộ trụ cột 1 bị khóa; tắt Rigify → mục 2.4 bị khóa; tắt CloudRig → mục 2.5 bị khóa; tắt Puppet Studio → trụ cột 3 bị khóa; tắt AccuRIG-to-Rigify / Mixaify → nút Bước 2 / Bước 4 của quy trình miễn phí bị khóa. Trạng thái lưu vào <b>localStorage (chỉ trang này)</b>. <b>Trang KHÔNG tự cài được gì vào Blender thật</b> — nút “Cài đặt” chỉ mở hướng dẫn từng bước; nút “Tải script cài đặt” sinh file .py để bạn chạy trong Blender (Scripting workspace) với file .zip chính thức đã tự tải về. Không tự tải hay đóng gói add-on của người khác vào trang.</p>
+    <div class="row">
+      <label>Tìm <input type="text" id="ba-mgr-q" placeholder="tên, tác giả, mô tả…" style="width:200px"></label>
+      <label>Danh mục
+        <select id="ba-mgr-cat">
+          <option value="all" selected>Tất cả</option>
+          <option value="rigging">Rigging</option>
+          <option value="animation">Animation</option>
+          <option value="retarget">Retarget</option>
+          <option value="export">Export</option>
+        </select>
+      </label>
+      <label>Giá
+        <select id="ba-mgr-price">
+          <option value="all" selected>Mọi giá</option>
+          <option value="free">Miễn phí</option>
+          <option value="paid">Trả phí</option>
+          <option value="builtin">Tích hợp sẵn</option>
+        </select>
+      </label>
+      <span class="muted" id="ba-mgr-count"></span>
+    </div>
+    <div id="ba-mgr-list"></div>
+    <div id="ba-mgr-custom"></div>
+    <div id="ba-mgr-progress-host"></div>
+    <div class="row">
+      <button id="btn-ba-mgr-script" class="primary">Tải script cài đặt Blender (.py)</button>
+      <button id="btn-ba-mgr-manifest">Xuất manifest JSON</button>
+      <button id="btn-ba-mgr-import">Nhập manifest JSON</button>
+      <input type="file" id="ba-mgr-manifest-file" accept=".json,application/json" hidden>
+      <button id="btn-ba-mgr-add" class="primary">Thêm add-on của bạn (.zip / .py)</button>
+      <input type="file" id="ba-mgr-file" accept=".zip,.py" hidden>
+      <button id="btn-ba-mgr-cancel" disabled>Hủy đọc file</button>
+    </div>
+    <div class="result" id="ba-mgr-result">Chưa thao tác. Bật/tắt add-on ở danh sách trên — số panel khóa/mở sẽ hiện ở đây.</div>
+    <div class="result" id="ba-mgr-guide-result">Hướng dẫn cài đặt: bấm “Cài đặt” ở từng add-on để xem từng bước (tải file chính thức → Blender → Edit &gt; Preferences &gt; Add-ons → Install → chọn file .zip → bật checkbox).</div>
+  </section>
+</main>
+<script type="module" src="../js/blender-addons.js"></script>
+</body>
+</html>

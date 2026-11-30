@@ -1,0 +1,279 @@
+{
+  "pass": 146,
+  "fail": 0,
+  "failed": [],
+  "measured": {
+    "smart": {
+      "markerCount": 8,
+      "guessConfidenceMin": 0.82,
+      "guessConfidenceAvg": 0.946,
+      "deformCount": 64,
+      "controlCount": 18,
+      "jointCount": 82,
+      "ikChains": 4,
+      "mappingMapped": 21,
+      "mappingCoverage": 0.9130434782608695,
+      "buildMs": 0.44,
+      "nondestructiveAffected": 7,
+      "nondestructiveMs": 0.42,
+      "totalMs": 1.92
+    },
+    "modular": {
+      "human": 63,
+      "spider": 49,
+      "centaur": 81,
+      "dragon": 82,
+      "quadruped26": 26
+    },
+    "ikfk": {
+      "footRoll05": {
+        "roll": 0.5,
+        "heelDeg": 35,
+        "ballDeg": 11.2,
+        "toeDeg": 0,
+        "heelLiftM": 0.072,
+        "toeContact": 0.75
+      },
+      "footRoll1": {
+        "roll": 1,
+        "heelDeg": 35,
+        "ballDeg": 45,
+        "toeDeg": 30,
+        "heelLiftM": 0.072,
+        "toeContact": 0
+      },
+      "handCurl": {
+        "open": 6.3,
+        "fist": 84.7
+      },
+      "ik3": {
+        "thighDeg": -25.5,
+        "kneeDeg": 79.2,
+        "footDeg": 0,
+        "reachErrM": 0,
+        "reachable": true,
+        "note": "foot giữ 0° so với đất (bàn chân phẳng)"
+      }
+    },
+    "facial": {
+      "smile": {
+        "expression": "smile",
+        "label": "Cười",
+        "intensity": 1,
+        "values": {
+          "brow_l": 0,
+          "brow_r": 0,
+          "eyelid_upper_l": -6,
+          "eyelid_upper_r": -6,
+          "eyelid_lower_l": 0,
+          "eyelid_lower_r": 0,
+          "eye_l": 0,
+          "eye_r": 0,
+          "cheek_l": 12,
+          "cheek_r": 12,
+          "lip_upper": 0,
+          "lip_lower": 0,
+          "lip_corner_l": 18,
+          "lip_corner_r": 18,
+          "jaw": 8,
+          "tongue": 0
+        },
+        "activeBones": 7,
+        "asymmetryDeg": 0
+      },
+      "blinkHalf": -21
+    },
+    "remapTable": {
+      "mapped": 39,
+      "targetCount": 64,
+      "coverage": 60.9,
+      "timeMs": 12.3
+    },
+    "remapClip": {
+      "mappedRoles": [
+        "legL",
+        "legR",
+        "armL",
+        "armR",
+        "hips"
+      ],
+      "maxAngleErrorDeg": 0,
+      "retargetMs": 1.85,
+      "coverage": 60.9
+    },
+    "quickRig": {
+      "sourceBones": 21,
+      "arpDeform": 64,
+      "coverage": 60.9,
+      "timeMs": 4.58
+    },
+    "export": {
+      "unity": {
+        "engine": "unity",
+        "label": "Unity",
+        "format": "FBX",
+        "exportType": "humanoid",
+        "scale": 1,
+        "unit": "m",
+        "upAxis": "Y",
+        "boneCount": 64,
+        "renamedCount": 0,
+        "renameCoveragePct": 100,
+        "twistBones": 1,
+        "volumeLossPct": 6.2,
+        "shapeKeys": true,
+        "multipleActions": true,
+        "rootMotion": "Root bone (c_root) → Animator Root Motion",
+        "scriptBytes": 1533,
+        "scriptLines": 36
+      },
+      "unreal": {
+        "engine": "unreal",
+        "label": "Unreal Engine",
+        "format": "FBX",
+        "exportType": "humanoid",
+        "scale": 100,
+        "unit": "cm",
+        "upAxis": "Z",
+        "boneCount": 64,
+        "renamedCount": 6,
+        "renameCoveragePct": 100,
+        "twistBones": 4,
+        "volumeLossPct": 1.2,
+        "shapeKeys": true,
+        "multipleActions": true,
+        "rootMotion": "Root Motion từ root bone, tương thích Mannequin",
+        "scriptBytes": 1947,
+        "scriptLines": 41
+      },
+      "godot": {
+        "engine": "godot",
+        "label": "Godot",
+        "format": "glTF",
+        "exportType": "universal",
+        "scale": 1,
+        "unit": "m",
+        "upAxis": "Y",
+        "boneCount": 64,
+        "renamedCount": 0,
+        "renameCoveragePct": 100,
+        "twistBones": 1,
+        "volumeLossPct": 6.2,
+        "shapeKeys": true,
+        "multipleActions": true,
+        "rootMotion": "Root Motion qua root bone (Godot 4 AnimationTree)",
+        "scriptBytes": 1436,
+        "scriptLines": 35
+      }
+    },
+    "skinning": {
+      "verts": 200,
+      "auto": {
+        "unweighted": 0,
+        "maxDev": 0
+      },
+      "voxelize": {
+        "unweighted": 0,
+        "changed": 0
+      },
+      "splitParts": {
+        "unweighted": 90,
+        "perPart": [
+          {
+            "part": "head",
+            "label": "Đầu",
+            "verts": 0
+          },
+          {
+            "part": "body",
+            "label": "Thân",
+            "verts": 96
+          },
+          {
+            "part": "armL",
+            "label": "Tay trái",
+            "verts": 14
+          },
+          {
+            "part": "legL",
+            "label": "Chân trái",
+            "verts": 0
+          }
+        ]
+      },
+      "note": "Voxelize tốt cho nhân vật nhiều part rời; Split Parts cho mesh không kín (non water-tight)"
+    },
+    "secondary": {
+      "sec": {
+        "mode": "additive",
+        "exportable": "FBX",
+        "bendDeg": 30,
+        "stretch": 1.2,
+        "cartoon": 1.5,
+        "totalBefore": 0.58,
+        "totalAfter": 1.044,
+        "perBone": [
+          0.54,
+          0.504
+        ],
+        "bendPerBone": 22.5,
+        "volumeNote": "Twist/Additive giữ thể tích khi export"
+      },
+      "apose": {
+        "fromDeg": 90,
+        "toDeg": 40,
+        "deltaDeg": 50,
+        "note": "ARP tự xoay tay về A-pose khi generate (tùy chọn)"
+      }
+    },
+    "custom": {
+      "jointCount": 9,
+      "multi": {
+        "characters": 2,
+        "totalJoints": 108,
+        "sharedClips": true,
+        "note": "Mỗi nhân vật 1 rig độc lập; Remap chuyển clip từ nhân vật này sang nhân vật khác (xem arp-remap.js)"
+      }
+    },
+    "rigify": {
+      "metarig": "human",
+      "label": "Human",
+      "height": 1,
+      "metaBones": 25,
+      "fingerBones": 30,
+      "faceBones": 0,
+      "deformCount": 55,
+      "controlCount": 33,
+      "ikChains": 4,
+      "widgetCount": 33,
+      "jointCount": 88,
+      "skinningNote": "Rigify KHÔNG tự skin — phải tự Parent With Automatic Weights sau khi Generate",
+      "generateMs": 0.12,
+      "manualNote": "Manual: Generate mất vài giây tới 1 phút tùy độ phức tạp + phần cứng"
+    },
+    "pipeline": {
+      "steps": 4,
+      "needsBlenderSteps": 2,
+      "browserOnlySteps": 2,
+      "totalCost": "$0 (Meshy free tier + AccuRIG free + Rigify + Mixamo + Mixaify đều miễn phí)",
+      "note": "Bước 1–2 chạy trên cloud/trình duyệt; bước 3–4 CẦN Blender thật trên máy — không chạy được trong trình duyệt"
+    },
+    "puppet": {
+      "rigJoints": 63,
+      "rigBuildMs": 0.25,
+      "walkSlideM": 0,
+      "runSlideM": 0,
+      "danceSlideM": 0,
+      "shakeSlideM": 0.0086,
+      "monitorFixed": 1,
+      "convertPreserved": 88
+    },
+    "addonmgr": {
+      "readPyMs": 0.5,
+      "readZipMs": 0.46,
+      "readZipDeflateMs": 0.51,
+      "scriptBytes": 2498,
+      "scriptLines": 71
+    }
+  }
+}

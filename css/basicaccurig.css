@@ -1,0 +1,102 @@
+/* basicaccurig.css — Basic AccuRIG page (tools/basicaccurig.html).
+   Own stylesheet for this page only. Layout: desktop = viewport left +
+   6 step panels right; mobile = single column, viewport first.
+   Buttons sit in wrapping flex rows with gaps, so two buttons can never
+   overlap (verified by screenshots at 390px and 1919px). */
+.bac-page { background: #10141b; color: #e8ecf3; font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+.bac-header { display: flex; align-items: center; gap: 16px; padding: 12px 16px; background: #171d28; border-bottom: 1px solid #2a3345; flex-wrap: wrap; }
+.bac-home { color: #8fb8ff; text-decoration: none; white-space: nowrap; }
+.bac-title h1 { font-size: 20px; margin: 0; }
+.bac-sub { margin: 2px 0 0; color: #9aa7bd; font-size: 13px; }
+.bac-status { margin-left: auto; font-size: 13px; color: #c9d4e6; max-width: 420px; }
+
+.bac-main { display: grid; grid-template-columns: minmax(0, 1fr) 460px; gap: 12px; padding: 12px; align-items: start; }
+.bac-stage { position: sticky; top: 12px; }
+.bac-viewport { width: 100%; height: 520px; background: #14181f; border: 1px solid #2a3345; border-radius: 8px; overflow: hidden; touch-action: none; }
+.bac-viewport canvas { display: block; }
+.bac-playback { display: flex; align-items: center; gap: 10px; margin-top: 8px; flex-wrap: wrap; }
+
+.bac-progress { margin-top: 10px; background: #171d28; border: 1px solid #2a3345; border-radius: 8px; padding: 10px 12px; }
+.bac-progress-top { display: flex; justify-content: space-between; gap: 8px; font-size: 13px; }
+.bac-progress-bar { height: 10px; background: #0c1017; border-radius: 5px; margin: 8px 0; overflow: hidden; }
+#bac-progress-fill { height: 100%; width: 0%; background: #3aa675; transition: width 0.2s ease; }
+.bac-progress-bottom { display: flex; justify-content: space-between; align-items: center; gap: 8px; font-size: 12px; color: #9aa7bd; }
+
+.bac-log-box { margin-top: 10px; background: #171d28; border: 1px solid #2a3345; border-radius: 8px; padding: 8px 12px; }
+.bac-log-box summary { cursor: pointer; font-size: 13px; color: #c9d4e6; }
+#bac-log { white-space: pre-wrap; word-break: break-word; font-size: 12px; color: #9aa7bd; max-height: 220px; overflow: auto; margin: 8px 0 0; }
+
+.bac-steps { display: flex; flex-direction: column; gap: 12px; min-width: 0; }
+.bac-step { background: #171d28; border: 1px solid #2a3345; border-radius: 8px; padding: 12px; }
+.bac-step h2 { font-size: 16px; margin: 0 0 10px; color: #ffd23f; }
+.bac-subhead { font-size: 13px; font-weight: 600; color: #c9d4e6; margin: 12px 0 6px; }
+.bac-row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin: 6px 0; }
+.bac-row label { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; min-width: 0; }
+.bac-row input[type="number"], .bac-row input[type="text"], .bac-row select { background: #0c1017; color: #e8ecf3; border: 1px solid #2a3345; border-radius: 6px; padding: 6px 8px; font-size: 13px; max-width: 100%; min-width: 0; }
+.bac-note { font-size: 12px; color: #9aa7bd; margin: 6px 0; line-height: 1.5; }
+.bac-muted { color: #9aa7bd; font-size: 12px; }
+.bac-result { font-size: 13px; line-height: 1.6; background: #0c1017; border: 1px solid #232a38; border-radius: 6px; padding: 8px 10px; margin-top: 8px; word-break: break-word; }
+.bac-check { cursor: pointer; }
+
+.bac-btn { background: #232c3d; color: #e8ecf3; border: 1px solid #38445a; border-radius: 6px; padding: 8px 12px; font-size: 13px; cursor: pointer; white-space: nowrap; }
+.bac-btn:hover:not(:disabled) { background: #2c384e; }
+.bac-btn:disabled { opacity: 0.45; cursor: not-allowed; }
+.bac-btn-primary { background: #2f6f4f; border-color: #3aa675; }
+.bac-btn-primary:hover:not(:disabled) { background: #3a8663; }
+.bac-btn-danger { background: #6f2f2f; border-color: #a63a3a; }
+
+.bac-clip-list { display: flex; flex-direction: column; gap: 2px; max-height: 260px; overflow: auto; }
+.bac-pack-head { font-size: 13px; margin: 8px 0 2px; color: #c9d4e6; }
+.bac-clip-row { display: flex; align-items: center; gap: 8px; padding: 2px 0; }
+.bac-clip-play { background: none; border: none; color: #8fb8ff; cursor: pointer; font-size: 13px; text-align: left; padding: 2px 0; }
+.bac-clip-play:hover { text-decoration: underline; }
+
+/* Tables: prep checklist, detect confidence, bone maps, scores. */
+.bac-table { width: 100%; border-collapse: collapse; font-size: 12px; line-height: 1.5; margin-top: 8px; display: block; overflow-x: auto; }
+.bac-table th, .bac-table td { border: 1px solid #2a3345; padding: 5px 7px; text-align: left; vertical-align: top; }
+.bac-table th { background: #232c3d; color: #e8ecf3; }
+.bac-table td { background: #0c1017; }
+.bac-table tr td:first-child { white-space: nowrap; }
+.bac-table td:nth-child(2), .bac-table th:nth-child(2) { white-space: nowrap; }
+.bac-pass { color: #7ee2a8; font-weight: 600; }
+.bac-warn { color: #ffd23f; font-weight: 600; }
+.bac-fail { color: #ff8f8f; font-weight: 600; }
+.bac-confbar { display: inline-block; width: 70px; height: 8px; background: #232a38; border-radius: 4px; overflow: hidden; vertical-align: middle; }
+.bac-confbar > span { display: block; height: 100%; background: #3aa675; }
+
+/* Refusal box (step 2, non-humanoid) + honest-limits box (step 6). */
+.bac-refuse { border: 1px solid #a63a3a; background: #2a1616; border-radius: 6px; padding: 10px 12px; margin-top: 8px; font-size: 13px; line-height: 1.6; }
+.bac-refuse b { color: #ff8f8f; }
+.bac-limits { border: 1px solid #8a6d1f; background: #241d0c; border-radius: 6px; padding: 10px 12px; margin-top: 8px; font-size: 12px; line-height: 1.6; color: #e8d9a8; }
+
+/* Best-practice checklist (15 items, tickable). */
+.bac-bp-list { list-style: none; margin: 6px 0 0; padding: 0; font-size: 13px; line-height: 1.5; }
+.bac-bp-list li { margin: 4px 0; }
+.bac-bp-list label { cursor: pointer; display: flex; gap: 8px; align-items: flex-start; }
+.bac-bp-list input { margin-top: 3px; flex: none; }
+.bac-bp-list label.done span { color: #9aa7bd; text-decoration: line-through; }
+
+/* Advanced (CC) + maximal-extension sub-sections inside the two new panels:
+   one bordered box per item so buttons of neighbouring items never touch. */
+.bac-adv-sec { border: 1px solid #232a38; border-radius: 8px; padding: 10px; margin-top: 12px; background: #10151f; }
+/* Bảng rộng (so sánh 4 cột) cuộn ngang trong panel ở mọi cỡ màn hình —
+   trước đây chỉ cuộn dưới 900px nên ở desktop bảng tràn khỏi panel và
+   cả trang phải cuộn ngang (thấy ở ảnh chụp 1919px: bảng kiến thức tràn
+   tới 2346px). Nay .bac-table cuộn ngang ở mọi cỡ nên không cần wrapper. */
+.bac-adv-sec .bac-subhead { margin-top: 0; }
+.bac-adv-sec .bac-subhead { margin-top: 0; }
+.bac-adv-sec .bac-note { margin: 4px 0 6px; }
+
+/* Knowledge sections (comparison, scores, errors) live below the steps. */
+.bac-know { background: #171d28; border: 1px solid #2a3345; border-radius: 8px; padding: 12px; }
+.bac-know h2 { font-size: 16px; margin: 0 0 10px; color: #ffd23f; }
+.bac-know h3 { font-size: 14px; margin: 14px 0 6px; color: #c9d4e6; }
+.bac-know p, .bac-know li { font-size: 13px; line-height: 1.6; color: #c9d4e6; }
+
+@media (max-width: 900px) {
+  .bac-main { grid-template-columns: minmax(0, 1fr); }
+  .bac-stage { position: static; }
+  .bac-viewport { height: 380px; }
+  .bac-status { margin-left: 0; max-width: none; }
+  .bac-btn { white-space: normal; }
+}

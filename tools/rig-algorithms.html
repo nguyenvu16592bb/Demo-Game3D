@@ -1,0 +1,173 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Thuật toán Rigging nâng cao — 10 thuật toán chạy được</title>
+<link rel="stylesheet" href="../css/main.css">
+<link rel="stylesheet" href="../css/rig-algorithms.css">
+<script type="importmap">
+{
+  "imports": {
+    "three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js",
+    "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/"
+  }
+}
+</script>
+</head>
+<body class="ral-page">
+<header class="ral-header">
+  <a class="ral-home" href="../index.html">← Trang chủ</a>
+  <div class="ral-title">
+    <h1>Thuật toán Rigging nâng cao</h1>
+    <p class="ral-sub">10 thuật toán chạy được trong trình duyệt: Skinning (LBS / DQS / SBS) · IK (CCD / FABRIK / Jacobian DLS) · ML Auto-Rig (UniRig-style / HumanRig-style) · Procedural &amp; Hybrid (Modular / Pinocchio heat-diffusion). File chỉ xử lý trong trình duyệt, không rời máy.</p>
+  </div>
+  <div class="ral-status" id="ral-status">Nhập nhân vật (GLB / FBX) để bắt đầu.</div>
+</header>
+
+<main class="ral-main">
+  <section class="ral-stage">
+    <div class="ral-viewport" id="ral-viewport"></div>
+    <div class="ral-playback">
+      <span class="ral-muted">Kéo chuột để xoay · lăn chuột để zoom · kéo quả cầu mục tiêu (màu vàng) để đổi đích IK.</span>
+    </div>
+    <div class="ral-progress" id="ral-progress" style="display:none">
+      <div class="ral-progress-top"><span id="ral-progress-label">Đang chạy…</span><span id="ral-progress-pct">0%</span></div>
+      <div class="ral-progress-bar"><div id="ral-progress-fill"></div></div>
+      <div class="ral-progress-bottom"><span id="ral-progress-time">đã chạy 0s · chưa đo được ETA</span><button type="button" id="ral-progress-cancel" class="ral-btn ral-btn-danger">Hủy</button></div>
+    </div>
+    <details class="ral-log-box" open>
+      <summary>Nhật ký chạy (log)</summary>
+      <pre id="ral-log"></pre>
+    </details>
+  </section>
+
+  <section class="ral-steps">
+    <section class="ral-step" id="ral-step0">
+      <h2>Bước 0 — Nhập nhân vật</h2>
+      <div class="ral-row">
+        <button type="button" id="ral-import-btn" class="ral-btn ral-btn-primary">📁 Nhập nhân vật (GLB / FBX)</button>
+        <input type="file" id="ral-import-file" accept=".glb,.gltf,.fbx" hidden>
+        <button type="button" id="ral-rig-btn" class="ral-btn" disabled>Tạo rig Standard 64 + Bind Bone Heat</button>
+      </div>
+      <p class="ral-note">Rig Standard 64 + Bone Heat là nền chung cho mọi panel dưới. Nhân vật đã rig sẵn vẫn tạo rig mới từ mesh (khớp theo tỉ lệ chiều cao).</p>
+      <div class="ral-result" id="ral-step0-result">Chưa nhập file nào.</div>
+    </section>
+
+    <section class="ral-step" id="ral-group1">
+      <h2>Nhóm 1 — Biến dạng da (Skinning)</h2>
+      <p class="ral-note">Cùng 1 bộ trọng số Bone Heat, cùng 1 tư thế — chỉ khác thuật toán biến dạng. Xoay cẳng tay 90° đo lỗi “candy-wrapper”; gập khuỷu 90° đo lỗi “collapsing elbow”.</p>
+      <div class="ral-row">
+        <label>Tư thế
+          <select id="ral-pose-select">
+            <option value="twist">Xoay cẳng tay 90° (candy-wrapper)</option>
+            <option value="bend" selected>Gập khuỷu 90° (collapsing elbow)</option>
+          </select>
+        </label>
+        <label>Chế độ xem
+          <select id="ral-skin-mode">
+            <option value="LBS" selected>LBS — tuyến tính</option>
+            <option value="DQS">DQS — dual quaternion</option>
+            <option value="SBS">SBS — spherical blend</option>
+          </select>
+        </label>
+        <button type="button" id="ral-skin-apply-btn" class="ral-btn">Áp dụng lên viewport</button>
+        <button type="button" id="ral-skin-reset-btn" class="ral-btn">Về T-pose</button>
+      </div>
+      <div class="ral-row">
+        <button type="button" id="ral-skin-compare-btn" class="ral-btn ral-btn-primary">▶ Chạy bảng so sánh skinning</button>
+      </div>
+      <div class="ral-result" id="ral-skin-result">Chưa chạy. Cần rig trước (Bước 0).</div>
+    </section>
+
+    <section class="ral-step" id="ral-group2">
+      <h2>Nhóm 2 — Nghịch đảo động học (IK)</h2>
+      <p class="ral-note">Cùng 1 chuỗi tay phải (Clavicle_R → UpperArm_R → ForeArm_R → Hand_R), cùng 1 mục tiêu, 3 solver chạy song song. Kéo quả cầu vàng trong viewport để đổi mục tiêu.</p>
+      <div class="ral-row">
+        <label>Mục tiêu
+          <select id="ral-target-preset">
+            <option value="inReach" selected>Trong tầm</option>
+            <option value="outOfReach">Ngoài tầm</option>
+            <option value="nearSingularity">Gần kỳ dị (duỗi thẳng)</option>
+            <option value="custom">Tùy chỉnh (kéo / thanh trượt)</option>
+          </select>
+        </label>
+        <label>λ (Jacobian) <input type="number" id="ral-lambda" value="0.05" min="0.01" max="0.5" step="0.01" style="width:64px"></label>
+      </div>
+      <div class="ral-row">
+        <label>X <input type="range" id="ral-target-x" min="-0.6" max="0.6" step="0.01" value="-0.30"></label>
+        <label>Y <input type="range" id="ral-target-y" min="0.1" max="1.1" step="0.01" value="0.59"></label>
+        <label>Z <input type="range" id="ral-target-z" min="-0.4" max="0.4" step="0.01" value="0.12"></label>
+      </div>
+      <div class="ral-row">
+        <button type="button" id="ral-ik-compare-btn" class="ral-btn ral-btn-primary">▶ Chạy bảng so sánh IK</button>
+      </div>
+      <div class="ral-result" id="ral-ik-result">Chưa chạy. Cần rig trước (Bước 0).</div>
+    </section>
+
+    <section class="ral-step" id="ral-group3">
+      <h2>Nhóm 3 — ML Auto-Rig (trung thực về giới hạn)</h2>
+      <div class="ral-warn">⚠️ UniRig / RigAnything / HumanRig THẬT là mô hình transformer cần GPU + trọng số huấn luyện — chỉ chạy được trên Colab (notebook UniRig của bạn: github.com/nguyenvu16592bb/UniRig), KHÔNG chạy được trong trình duyệt. Hai nút dưới đây triển khai đúng NGUYÊN LÝ công bố (BFS + bone-point attention / prior 2D → tinh chỉnh coarse-to-fine) bằng thuật toán hình học, không phải model thật.</div>
+      <div class="ral-row">
+        <button type="button" id="ral-unirig-btn" class="ral-btn ral-btn-primary">▶ Chạy template-free (UniRig-style)</button>
+        <button type="button" id="ral-humanrig-btn" class="ral-btn ral-btn-primary">▶ Chạy HumanRig prior (2D → 3D)</button>
+      </div>
+      <div class="ral-result" id="ral-unirig-result">Chưa chạy. Cần nhập nhân vật (Bước 0).</div>
+      <div class="ral-result" id="ral-humanrig-result">Chưa chạy. Cần nhập nhân vật (Bước 0).</div>
+    </section>
+
+    <section class="ral-step" id="ral-group4">
+      <h2>Nhóm 4 — Procedural &amp; Hybrid</h2>
+      <h3>4a. Modular Rig (kiểu Rumba) — lắp module</h3>
+      <div class="ral-row" id="ral-module-row">
+        <label><input type="checkbox" class="ral-module" value="spine" checked> Cột sống</label>
+        <label><input type="checkbox" class="ral-module" value="armL" checked> Tay trái</label>
+        <label><input type="checkbox" class="ral-module" value="armR" checked> Tay phải</label>
+        <label><input type="checkbox" class="ral-module" value="legL" checked> Chân trái</label>
+        <label><input type="checkbox" class="ral-module" value="legR" checked> Chân phải</label>
+        <label><input type="checkbox" class="ral-module" value="hair"> Tóc</label>
+        <label><input type="checkbox" class="ral-module" value="skirt"> Váy</label>
+      </div>
+      <div class="ral-row">
+        <button type="button" id="ral-modular-btn" class="ral-btn ral-btn-primary">▶ Lắp rig từ module</button>
+      </div>
+      <div class="ral-result" id="ral-modular-result">Chưa chạy. Cần nhập nhân vật (Bước 0) để lấy chiều cao.</div>
+      <h3>4b. Pinocchio — heat-diffusion skinning</h3>
+      <p class="ral-note">Giải phương trình nhiệt thật trên đồ thị kề của mesh (mỗi xương là nguồn nhiệt, đỉnh kề lan nhiệt qua lại 40–80 vòng lặp) — không phải Gaussian 1/(d+ε)² của Bone Heat. So sánh độ mượt trọng số với Bone Heat trên cùng mesh.</p>
+      <div class="ral-row">
+        <button type="button" id="ral-pinocchio-btn" class="ral-btn ral-btn-primary">▶ Chạy heat diffusion + so sánh</button>
+      </div>
+      <div class="ral-result" id="ral-pinocchio-result">Chưa chạy. Cần rig trước (Bước 0).</div>
+    </section>
+
+    <section class="ral-step" id="ral-export">
+      <h2>Xuất GLB</h2>
+      <div class="ral-row">
+        <button type="button" id="ral-export-btn" class="ral-btn ral-btn-primary">⬇ Xuất GLB (rig + skin)</button>
+      </div>
+      <p class="ral-note">glTF skinning theo chuẩn là ma trận (LBS) — file GLB xuất ra dùng cùng bộ trọng số đó. DQS / SBS là chế độ xem + đo trong trang này (không có định dạng GLB nào lưu được DQS). FBX không xuất được trong trình duyệt — dùng Blender từ file GLB này.</p>
+      <div class="ral-result" id="ral-export-result">Chưa xuất.</div>
+    </section>
+
+    <section class="ral-step ral-knowledge" id="ral-knowledge">
+      <h2>Bảng tóm tắt — 10 thuật toán</h2>
+      <table>
+        <tr><th>Thuật toán</th><th>Nhóm</th><th>Điểm mạnh cốt lõi</th><th>Điểm yếu chính</th></tr>
+        <tr><td>LBS</td><td>Skinning</td><td>Tốc độ, tiêu chuẩn phổ quát</td><td>Candy-wrapper, mất thể tích</td></tr>
+        <tr><td>DQS</td><td>Skinning</td><td>Khắc phục lỗi LBS, bảo toàn thể tích</td><td>Có thể phồng ở vùng lõm</td></tr>
+        <tr><td>SBS</td><td>Skinning</td><td>Biến dạng khớp mượt, tự nhiên</td><td>Phức tạp, ít engine hỗ trợ</td></tr>
+        <tr><td>CCD</td><td>IK</td><td>Cực nhanh, đơn giản, real-time</td><td>Kẹt cục bộ, kém tự nhiên</td></tr>
+        <tr><td>FABRIK</td><td>IK</td><td>Rất nhanh, ổn định, mượt</td><td>Xử lý giới hạn khớp kém tự nhiên</td></tr>
+        <tr><td>Jacobian DLS</td><td>IK</td><td>Chính xác, giữ giới hạn tốt</td><td>Chậm, chi phí cao</td></tr>
+        <tr><td>UniRig / RigAnything</td><td>ML Auto-Rig</td><td>Không template, đa năng, cực nhanh</td><td>Cần GPU + weights (Colab-only)</td></tr>
+        <tr><td>HumanRig</td><td>ML Auto-Rig</td><td>Prior 2D+3D, mesh AI tốt</td><td>Cần dataset 11.000+ mesh</td></tr>
+        <tr><td>Modular (Rumba)</td><td>Procedural</td><td>Linh hoạt, tái sử dụng cao</td><td>Cần hiểu sâu, không phải auto</td></tr>
+        <tr><td>Pinocchio</td><td>Hybrid</td><td>Heat diffusion mượt, nền tảng vững</td><td>Cần mesh sạch, kém linh hoạt</td></tr>
+      </table>
+      <p class="ral-note">Giới hạn trung thực: UniRig / RigAnything / HumanRig thật không chạy được trong trình duyệt (cần GPU + trọng số huấn luyện, Colab-only); DQS / SBS / heat-diffusion trong trang là implement JS, chưa qua Blender/Unity kiểm chứng; Jacobian DLS chậm trên chuỗi khớp dài; chưa thử trên điện thoại thật.</p>
+    </section>
+  </section>
+</main>
+<script type="module" src="../js/rig-algorithms.js"></script>
+</body>
+</html>

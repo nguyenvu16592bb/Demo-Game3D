@@ -1,0 +1,170 @@
+{
+  "pass": 29,
+  "fail": 0,
+  "failed": [],
+  "measured": {
+    "skinning": {
+      "twist": {
+        "LBS": {
+          "volumeLossPct": 10.31,
+          "meanAbsDevPct": 10.31,
+          "meanRatio": 0.8969,
+          "nearVerts": 84,
+          "p95Stretch": 1.208,
+          "maxStretch": 1.417,
+          "edges": 2160
+        },
+        "DQS": {
+          "volumeLossPct": 0,
+          "meanAbsDevPct": 0,
+          "meanRatio": 1,
+          "nearVerts": 84,
+          "p95Stretch": 1.005,
+          "maxStretch": 1.52,
+          "edges": 2160
+        },
+        "SBS": {
+          "volumeLossPct": 0,
+          "meanAbsDevPct": 0,
+          "meanRatio": 1,
+          "nearVerts": 84,
+          "p95Stretch": 1.005,
+          "maxStretch": 1.52,
+          "edges": 2160
+        }
+      },
+      "bend": {
+        "LBS": {
+          "volumeLossPct": 4.99,
+          "meanAbsDevPct": 4.99,
+          "meanRatio": 0.9501,
+          "nearVerts": 84,
+          "p95Stretch": 10.121,
+          "maxStretch": 17.534,
+          "edges": 2160
+        },
+        "DQS": {
+          "volumeLossPct": 0,
+          "meanAbsDevPct": 0,
+          "meanRatio": 1,
+          "nearVerts": 84,
+          "p95Stretch": 1.06,
+          "maxStretch": 2.131,
+          "edges": 2160
+        },
+        "SBS": {
+          "volumeLossPct": 0,
+          "meanAbsDevPct": 0,
+          "meanRatio": 1,
+          "nearVerts": 84,
+          "p95Stretch": 7.2,
+          "maxStretch": 16.717,
+          "edges": 2160
+        }
+      }
+    },
+    "ik": {
+      "inReach": [
+        {
+          "solver": "CCD",
+          "it": 14,
+          "ms": 1,
+          "errMm": 0.91,
+          "limitsOk": true,
+          "jerk": 72.9
+        },
+        {
+          "solver": "FABRIK",
+          "it": 2,
+          "ms": 0,
+          "errMm": 0.61,
+          "limitsOk": true,
+          "jerk": 68.81
+        },
+        {
+          "solver": "Jacobian-DLS",
+          "it": 18,
+          "ms": 2,
+          "errMm": 0.96,
+          "limitsOk": true,
+          "jerk": 14.32
+        }
+      ],
+      "outOfReach": [
+        {
+          "solver": "CCD",
+          "it": 100,
+          "errMm": 320.83,
+          "reached": false
+        },
+        {
+          "solver": "FABRIK",
+          "it": 0,
+          "errMm": 301.98,
+          "reached": false
+        },
+        {
+          "solver": "Jacobian-DLS",
+          "it": 100,
+          "errMm": 355.83,
+          "reached": false
+        }
+      ],
+      "nearSingularity": [
+        {
+          "solver": "CCD",
+          "it": 100,
+          "errMm": 15.12,
+          "reached": false
+        },
+        {
+          "solver": "FABRIK",
+          "it": 10,
+          "errMm": 0.89,
+          "reached": true
+        },
+        {
+          "solver": "Jacobian-DLS",
+          "it": 35,
+          "errMm": 0.95,
+          "reached": true
+        }
+      ]
+    },
+    "templateFree": {
+      "joints": 20,
+      "matched": 20,
+      "meanDeviation": 0.0542,
+      "maxDeviation": 0.1321,
+      "fallbacks": 0,
+      "attentionUnweighted": 0
+    },
+    "humanRig": {
+      "joints": 19,
+      "movements": [
+        0.01981,
+        0.00934
+      ],
+      "meanDeviationVsTemplate": 0.0697,
+      "silhouette": {
+        "headWidth": 0.4996491074562073,
+        "neckWidth": 0.4401703476905823,
+        "shoulderWidth": 0.3584289848804474,
+        "hipWidth": 0.5036926865577698
+      }
+    },
+    "pinocchio": {
+      "sampledVerts": 6269,
+      "pinned": 306,
+      "heatVariance": 0.0156,
+      "boneHeatVariance": 0.0378,
+      "heatUnweighted": 0,
+      "boneHeatUnweighted": 0
+    },
+    "modular": {
+      "baseJoints": 34,
+      "baseControllers": 10,
+      "hairJoints": 38
+    }
+  }
+}

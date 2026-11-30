@@ -1,0 +1,56 @@
+{
+  "pass": 66,
+  "fail": 0,
+  "failed": [],
+  "measured": {
+    "cloth": {
+      "kind": "skirt",
+      "frac": 0.268784745805348,
+      "maxSwing": 0.10917588307108413,
+      "maxSwingDeg": 15.032765315894977
+    },
+    "bodyRatio": {
+      "headRatio": 0.17962267619345518,
+      "suggested": "chibi"
+    },
+    "retargetCompare": {
+      "compared": 3,
+      "maxDevDeg": 0,
+      "meanDevDeg": 0
+    },
+    "comprehensive": {
+      "passed": 2,
+      "total": 4,
+      "rows": [
+        {
+          "id": "testrig",
+          "passed": true,
+          "value": "83/100 · 13/14 tư thế"
+        },
+        {
+          "id": "extreme",
+          "passed": false,
+          "value": "3/5 đạt (điểm 60)"
+        },
+        {
+          "id": "mapping",
+          "passed": true,
+          "value": "23/23 vai trò"
+        },
+        {
+          "id": "health",
+          "passed": false,
+          "value": "2 vấn đề (1 High, điểm 78)"
+        }
+      ]
+    },
+    "batch": {
+      "done": 2,
+      "scores": [
+        83,
+        75
+      ],
+      "totalMs": 10000
+    }
+  }
+}

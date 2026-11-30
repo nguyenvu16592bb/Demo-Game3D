@@ -1,0 +1,61 @@
+{
+  "pass": 55,
+  "fail": 0,
+  "failed": [],
+  "measured": {
+    "spring": {
+      "maxSwing": 0.15884357986074665,
+      "maxSwingDeg": 39.06629710133998
+    },
+    "wrist": {
+      "before": 2.2040675968629015,
+      "after": 2.163774135287783,
+      "count": 98
+    },
+    "preserveVolume": {
+      "before": 0.0817247090389393,
+      "after": 0.06991750720544315,
+      "improvementPct": 14.447529972692081
+    },
+    "masked": {
+      "maxDisp": 0,
+      "count": 833
+    },
+    "midpoint": {
+      "baseline": 9,
+      "before": 11,
+      "after": 0
+    },
+    "decimate": {
+      "beforeTris": 52016,
+      "afterTris": 24970,
+      "delta": 0.10796402431794139
+    },
+    "semanticSamples": [
+      {
+        "q": "ouch",
+        "top": "hurt"
+      },
+      {
+        "q": "crouch walk and peek around",
+        "top": "sneak"
+      },
+      {
+        "q": "wave hello to a friend",
+        "top": "greeting"
+      },
+      {
+        "q": "đau quá",
+        "top": "hurt"
+      },
+      {
+        "q": "lén lút rình rập",
+        "top": "sneak"
+      },
+      {
+        "q": "chào bạn",
+        "top": "greeting"
+      }
+    ]
+  }
+}

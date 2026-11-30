@@ -54,7 +54,12 @@ function legAngleAt(ph, offset, P) {
     return { theta: (Math.asin(clamp(footZ / P.legLength, -1, 1)) * 180) / Math.PI, inStance: true, stanceP: p };
   }
   const p = (legPh - P.stanceFrac) / (1 - P.stanceFrac);
-  return { theta: -amp + 2 * amp * smoothstep(p), inStance: false, stanceP: null };
+  // Stance ends with the foot at stride*(0.5 - 2*stanceFrac) behind the hip;
+  // the swing must start from exactly that angle, not from -amp, or the
+  // clip jumps at lift-off (run: ~12 deg). For walk stanceFrac is 0.5 so
+  // the two are identical and walk is unchanged.
+  const thetaEnd = (Math.asin(clamp((P.strideLength * (0.5 - 2 * P.stanceFrac)) / P.legLength, -1, 1)) * 180) / Math.PI;
+  return { theta: thetaEnd + (amp - thetaEnd) * smoothstep(p), inStance: false, stanceP: null };
 }
 
 // Generate a locomotion procClip (same shape as generateProceduralClip:

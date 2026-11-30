@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-11-29T18:00:44.910Z",
+  "generatedAt": "2026-11-30T02:10:57.871Z",
   "note": "Read-only test on real nv2 GLBs in ~/workspace/nhanvat23 (no files copied into the repo). Test Rig scoring is self-defined. Known divergence: file3 (NeckFix) scores 83/100 PASS in the clone vs FAIL 68/100 on the real tool — the clone measures ITS OWN generated rig, whose nearest-bone skinning is smoother than 3DLabTools own auto-skin (instability max 9.80x vs real 110x). Skeleton (64 joints) and mapping (23/23) both match. Pose checks (round 4, H5): clone 13/14 vs real 2/14 — same skin cause, reported honestly, not forced to 2/14. H3 fix 2026-11-29 changed the clone score from 92/100 (max 6.13x): splitting collapsed joints (Neck01/Neck02, Chest/UpperChest, foot/finger/twist) to anatomical positions changed nearest-bone skinning under the 2-joint test pose. Round 4 (2026-11-29, H2): joints-inside is now ray-cast point-in-mesh and symmetry is measured (both were hardcoded before: 0.95 / 0); the browser path (js/app.js onTestRig) uses the same js/testrig-measure.js module on the same plain data — see docs/TOOLS-ROUND4-H2H5.md. See docs/PHASES.md Phase 6.",
   "results": {
     "file1": {

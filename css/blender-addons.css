@@ -1,0 +1,80 @@
+/* blender-addons.css — Blender Addons: Auto-Rig Pro / Rigify / CloudRig. Scoped .ba-* only. */
+.ba-main { max-width: 1400px; margin: 0 auto; padding: 0 12px 40px; }
+.ba-main .navlinks { display: flex; gap: 16px; flex-wrap: wrap; margin: 10px 0; }
+.ba-main .note { background: var(--panel2, #262a33); border: 1px solid var(--border, #333845); border-radius: 8px; padding: 10px 12px; margin-bottom: 12px; font-size: 14px; line-height: 1.5; }
+.ba-main .note.warn { border-color: #f08c00; }
+.ba-main .note b { color: var(--text, #e8eaf0); }
+
+/* Progress bar (own implementation, js/arp-progress.js). */
+.ba-progress { border: 1px solid var(--border, #333845); border-radius: 8px; padding: 10px 12px; margin-bottom: 12px; background: var(--panel, #1e2128); }
+.ba-progress-top { display: flex; justify-content: space-between; gap: 8px; font-weight: 600; }
+.ba-progress-bar { height: 10px; border-radius: 5px; background: #333845; overflow: hidden; margin: 8px 0 6px; }
+.ba-progress-bar > div { height: 100%; width: 0%; background: #7ed957; transition: width .15s linear; }
+.ba-progress-meta { display: flex; gap: 12px; align-items: center; font-size: 13px; color: var(--muted, #9aa0ae); flex-wrap: wrap; }
+
+/* Layout: viewport left, panels right (desktop); single column (mobile). */
+.ba-layout { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.15fr); gap: 14px; align-items: start; }
+.ba-view { position: sticky; top: 8px; }
+#ba-viewport { width: 100%; height: 420px; border: 1px solid var(--border, #333845); border-radius: 8px; overflow: hidden; background: #1a1d24; }
+#ba-viewport canvas { display: block; width: 100% !important; height: 100% !important; }
+.playback { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; margin: 8px 0; }
+.playback select { min-width: 0; flex: 1 1 160px; }
+.muted { color: var(--muted, #9aa0ae); font-size: 13px; line-height: 1.45; }
+
+/* Panels + rows. */
+.panel { border: 1px solid var(--border, #333845); border-radius: 8px; padding: 12px; margin-bottom: 12px; background: var(--panel, #1e2128); }
+.panel h2 { margin: 0 0 8px; font-size: 17px; }
+.panel h3 { margin: 14px 0 6px; font-size: 15px; }
+.panel h3:first-of-type { margin-top: 4px; }
+.panel.locked { opacity: .55; }
+.panel.locked::after { content: "🔒 Chỉ có ở bản ARP Full $50 — chọn bản Full ở trên để mở."; display: block; margin-top: 8px; font-size: 13px; color: #f08c00; }
+.ba-panels h3.locked { color: #f08c00; }
+.ba-panels h3.locked::after { content: " — 🔒 chỉ có ở bản Full $50"; font-size: 12px; }
+.row { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; margin: 8px 0; }
+.row label { display: flex; gap: 6px; align-items: center; font-size: 14px; }
+.row input[type="range"] { width: 140px; }
+.result { font-size: 13px; line-height: 1.55; background: var(--panel2, #262a33); border-radius: 6px; padding: 8px 10px; margin: 6px 0; overflow-x: auto; }
+.result table { border-collapse: collapse; width: 100%; font-size: 13px; }
+.result th, .result td { border: 1px solid #444a58; padding: 4px 6px; text-align: left; }
+.result th { background: #333845; }
+.ba-panels .ba-pillar { margin-bottom: 14px; }
+.ba-panels .ba-pillar > h2 { font-size: 18px; border-bottom: 1px solid var(--border, #333845); padding-bottom: 6px; }
+.badge-full { background: #7ed957; color: #111; border-radius: 4px; padding: 1px 6px; font-size: 11px; font-weight: 700; }
+.badge-lite { background: #4f8cff; color: #fff; border-radius: 4px; padding: 1px 6px; font-size: 11px; font-weight: 700; }
+.badge-free { background: #37b24d; color: #fff; border-radius: 4px; padding: 1px 6px; font-size: 11px; font-weight: 700; }
+.badge-puppet { background: #9775fa; color: #fff; border-radius: 4px; padding: 1px 6px; font-size: 11px; font-weight: 700; }
+.goal-pick { outline: 2px solid #7ed957; }
+
+/* Manager lock: khóa bởi Trình quản lý Add-ons (khác khóa bản Lite). */
+.mgr-locked { opacity: .55; }
+.mgr-locked::after { content: "🔒 Đã tắt trong Trình quản lý Add-ons (mục 4) — bật lại để dùng."; display: block; margin-top: 8px; font-size: 13px; color: #f08c00; }
+div[data-addon].mgr-locked::after { content: "🔒 Đã tắt trong Trình quản lý Add-ons (mục 4) — bật lại để dùng."; display: block; margin-top: 8px; font-size: 13px; color: #f08c00; }
+
+/* Add-on Manager cards. */
+#ba-mgr-list { display: grid; grid-template-columns: repeat(auto-fill, minmax(320px, 1fr)); gap: 10px; margin: 8px 0; }
+.addon-card { border: 1px solid var(--border, #333845); border-radius: 8px; padding: 10px 12px; background: var(--panel2, #262a33); }
+.addon-card.off { opacity: .6; }
+.addon-card h4 { margin: 0 0 4px; font-size: 15px; }
+.addon-card .meta { font-size: 12px; color: var(--muted, #9aa0ae); line-height: 1.5; }
+.addon-card p { font-size: 13px; line-height: 1.5; margin: 6px 0; }
+.addon-card .row { margin: 6px 0 0; }
+
+/* Edition toggle. */
+.ba-edition { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+.ba-edition button[aria-pressed="true"] { background: #7ed957; color: #111; border-color: #7ed957; font-weight: 700; }
+
+/* Inputs / selects / buttons. */
+.ba-main input[type="text"], .ba-main select { padding: 6px 8px; border: 1px solid var(--border, #333845); border-radius: 6px; font-size: 14px; background: var(--panel2, #262a33); color: var(--text, #e8eaf0); }
+.ba-main button { padding: 6px 12px; border-radius: 6px; border: 1px solid var(--border, #333845); background: var(--panel2, #262a33); color: var(--text, #e8eaf0); font-size: 14px; cursor: pointer; }
+.ba-main button.primary { background: #4f8cff; border-color: #4f8cff; color: #fff; }
+.ba-main button.buy { background: #7ed957; border-color: #7ed957; color: #111; font-weight: 700; }
+.ba-main button:disabled { opacity: .45; cursor: not-allowed; }
+.ba-main button:not(:disabled):hover { filter: brightness(1.08); }
+.ba-main a { color: #7fb3ff; }
+
+@media (max-width: 900px) {
+  .ba-layout { grid-template-columns: minmax(0, 1fr); }
+  .ba-view { position: static; }
+  #ba-viewport { height: 320px; }
+  .row input[type="range"] { width: 110px; }
+}

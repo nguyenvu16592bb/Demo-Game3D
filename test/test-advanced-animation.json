@@ -1,0 +1,108 @@
+{
+  "pass": 60,
+  "fail": 0,
+  "failed": [],
+  "measured": {
+    "mmQueryMs": {
+      "median": 0.020309999999994943,
+      "p95": 0.49819700000000466
+    },
+    "mmSim": {
+      "seams": 17,
+      "slideMax": 3.1086244689504383e-15,
+      "slideP95": 1.9984014443252818e-15,
+      "slideMaxSeam": 2.68313458262351,
+      "seamFrames": 5,
+      "jerkMax": 363474.0865087416,
+      "duration": 6.099999999999986
+    },
+    "smSim": {
+      "seams": 3,
+      "slideMax": 1.9984014443252818e-15,
+      "slideMaxSeam": 64.80000000000017,
+      "jerkMax": 270384.2589315266
+    },
+    "retarget2Map": {
+      "mapped": 35,
+      "total": 35,
+      "coverage": 1
+    },
+    "retarget2TimeMs": 4.712084000000004,
+    "warpReachM": 0.0014959105962084813,
+    "inertialIdleRun": [
+      {
+        "method": "crossfade",
+        "T": 0.3,
+        "velocityGap": 0.8441148643158123,
+        "startGap": 2.2648851899929614,
+        "jerkMax": 238765.23729526447,
+        "poseJump": 3.576697120937169
+      },
+      {
+        "method": "inertial",
+        "T": 0.3,
+        "velocityGap": 0.40101882270322375,
+        "startGap": 37.45803007792666,
+        "jerkMax": 238765.23729526447,
+        "poseJump": 5.165096875426211
+      },
+      {
+        "method": "dead",
+        "T": 0.3,
+        "velocityGap": 0.015456469021929889,
+        "startGap": 4.8534745672008635,
+        "jerkMax": 214841.4612591464,
+        "poseJump": 4.0655518854043535
+      }
+    ],
+    "ragdollActive": {
+      "maxLeanDeg": 6.9527270519138,
+      "recoveryTimeS": 0.029166666666666667,
+      "fell": false
+    },
+    "ragdollPassive": {
+      "maxLeanDeg": 247.8958419875048,
+      "fell": true,
+      "getupDone": true
+    },
+    "locoTerrain": {
+      "placementErrM": 1.1102230246251565e-16,
+      "slideMax": 0.0036288496268044442
+    },
+    "compressMedium": [
+      {
+        "id": "basic_idle",
+        "reductionPct": 94.38775510204081,
+        "maxErrDeg": 0.6300600208737057
+      },
+      {
+        "id": "basic_walk",
+        "reductionPct": 81.75,
+        "maxErrDeg": 0.6880493375663601
+      },
+      {
+        "id": "basic_run",
+        "reductionPct": 71.64855072463769,
+        "maxErrDeg": 0.6847288868178545
+      },
+      {
+        "id": "basic_attack",
+        "reductionPct": 82.02380952380952,
+        "maxErrDeg": 0.6087936309485666
+      },
+      {
+        "id": "basic_wave",
+        "reductionPct": 75.38265306122449,
+        "maxErrDeg": 0.6922732595434553
+      }
+    ],
+    "crowd50": {
+      "collisionsEnd": 0,
+      "steps": 150
+    },
+    "crowd50Foveated": {
+      "collisionsEnd": 0,
+      "avgUpdatedPct": 32.519999999999996
+    }
+  }
+}
