@@ -5,6 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title data-i18n="animPageTitle">Hoạt ảnh — Demo-Game3D Animation Tool</title>
 <link rel="stylesheet" href="../css/main.css">
+<link rel="stylesheet" href="../css/animation-layout.css">
 <script type="importmap">
 { "imports": {
   "three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js",
@@ -30,15 +31,15 @@
 </header>
 <div class="layout anim-layout">
   <nav class="side">
-    <a href="3d-viewer.html"><span data-i18n="navViewerFull">Trình xem 3D</span> <span class="tag">Viewer</span></a>
-    <a href="analyzer.html" data-i18n="navAnalyzerFull">Phân tích mô hình 3D</a>
-    <a href="mesh-cleaner.html" data-i18n="navCleaner">Mesh Cleaner</a>
-    <a href="retopology.html" data-i18n="navRetopo">Auto Retopology</a>
-    <a href="lod.html" data-i18n="navLod">LOD Generator</a>
-    <a href="texture.html" data-i18n="navTexture">Texture Optimizer</a>
-    <a href="animation.html" class="active"><span data-i18n="navAnimation">Hoạt ảnh</span> <span class="tag">●</span></a>
-    <a href="landscape.html" data-i18n="navLandscape">Landscape Studio</a>
-    <a href="../index.html" data-i18n="allTools">← Tất cả công cụ</a>
+    <a href="3d-viewer.html" data-rail="3D" title="Trình xem 3D"><span data-i18n="navViewerFull">Trình xem 3D</span> <span class="tag">Viewer</span></a>
+    <a href="analyzer.html" data-rail="PT" title="Phân tích mô hình 3D" data-i18n="navAnalyzerFull">Phân tích mô hình 3D</a>
+    <a href="mesh-cleaner.html" data-rail="MC" title="Mesh Cleaner" data-i18n="navCleaner">Mesh Cleaner</a>
+    <a href="retopology.html" data-rail="RT" title="Auto Retopology" data-i18n="navRetopo">Auto Retopology</a>
+    <a href="lod.html" data-rail="LOD" title="LOD Generator" data-i18n="navLod">LOD Generator</a>
+    <a href="texture.html" data-rail="TX" title="Texture Optimizer" data-i18n="navTexture">Texture Optimizer</a>
+    <a href="animation.html" data-rail="HA" title="Hoạt ảnh" class="active"><span data-i18n="navAnimation">Hoạt ảnh</span> <span class="tag">●</span></a>
+    <a href="landscape.html" data-rail="LS" title="Landscape Studio" data-i18n="navLandscape">Landscape Studio</a>
+    <a href="../index.html" data-rail="←" title="Tất cả công cụ" data-i18n="allTools">← Tất cả công cụ</a>
   </nav>
   <aside class="packs">
     <div style="display:flex;align-items:center;justify-content:space-between;gap:8px">

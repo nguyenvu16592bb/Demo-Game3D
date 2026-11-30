@@ -1,0 +1,93 @@
+/* animation-layout.css — redesign of tools/animation.html (2026-11-30).
+   Loaded AFTER css/main.css; overrides ONLY body.anim-page rules.
+   main.css is shared with every other tool and is NOT touched.
+   The mobile tab system (body[data-mtab], js/anim-mobile-tabs.js) is
+   preserved exactly: portrait <=900px shows one panel at a time via the
+   bottom tab bar; short landscape shows tab + 2 columns (main.css rules).
+
+   What was wrong in the old layout (measured in a real browser, baseline
+   probe 2026-11-30, before this file existed):
+   - 1280px: the fixed side columns (240+300+340=880px) left only ~400px for
+     the viewer, so the 3D canvas was a 376x320 slit and clip cards stacked
+     in a single 862px-tall column.
+   - 1919px: the sticky "Các bước quy trình" panel permanently covered the
+     bottom of the workspace column, hiding the playback row (Phát/Dừng).
+   - 390/768px: the header was a single horizontally scrollable row
+     (scrollWidth 1208 vs 390 viewport) — "Nhập nhân vật" and the other
+     header buttons were hidden until you swiped the header sideways.
+   - 390px: the viewport toolbar wrapped to 3 rows and covered ~1/3 of the
+     3D view, including the character's head.
+   This file fixes those four, and nothing else. No button, id or handler
+   is removed or renamed; no JS is changed. */
+
+body.anim-page .layout.anim-layout .workflow-sticky {
+  /* Was position:sticky bottom:0 — it floated over the playback row.
+     Now it is an ordinary panel at the end of the workspace column, so
+     scrolling shows every control in order and nothing is covered. */
+  position: static;
+  z-index: auto;
+  margin-top: 10px;
+}
+
+/* ---------- Desktop: proportional 4-column shell ---------- */
+@media (min-width: 1400px) and (min-height: 501px) {
+  body.anim-page .layout.anim-layout {
+    grid-template-columns: minmax(200px, 240px) minmax(260px, 300px) minmax(0, 1fr) minmax(300px, 340px);
+  }
+  /* Taller viewer: the old 320px flex-basis made a 1015x320 slit (aspect
+     3.17) at 1919px. 440px matches the mockup's viewer proportions. */
+  body.anim-page .layout.anim-layout #viewport { flex: 1 1 440px; min-height: 440px; }
+}
+
+/* ---------- 901–1399px: narrow icon-rail nav ---------- */
+/* At 1280px the old fixed columns left only ~400px for the viewer. The nav
+   becomes a 60px rail of monogram chips (data-rail, shown via ::before);
+   the full labels stay in the DOM (font-size:0, still read by screen
+   readers) and return as tooltips via title="". Workspace at 1280px:
+   1280 - 60 - 280 - 320 = ~620px. */
+@media (min-width: 901px) and (max-width: 1399px) and (min-height: 501px) {
+  body.anim-page .layout.anim-layout {
+    grid-template-columns: 60px minmax(240px, 280px) minmax(0, 1fr) minmax(280px, 320px);
+  }
+  body.anim-page .layout.anim-layout #viewport { flex: 1 1 400px; min-height: 400px; }
+  body.anim-page .layout.anim-layout > nav.side { padding: 8px 6px; gap: 6px; }
+  body.anim-page .layout.anim-layout > nav.side a {
+    font-size: 0; line-height: 1; padding: 0; height: 44px;
+    display: flex; align-items: center; justify-content: center;
+    min-width: 0; overflow: hidden;
+  }
+  body.anim-page .layout.anim-layout > nav.side a::before {
+    content: attr(data-rail); font-size: 13px; font-weight: 700;
+    color: var(--text); letter-spacing: 0;
+  }
+  body.anim-page .layout.anim-layout > nav.side a.active::before { color: #fff; }
+  body.anim-page .layout.anim-layout > nav.side a .tag { display: none; }
+  /* Compact toolbar so it wraps to at most 2 rows in the narrower viewer;
+     the "Navigation: Orbit" label (not a control) is hidden here. */
+  body.anim-page .layout.anim-layout #viewport .toolbar button {
+    font-size: 12px; padding: 5px 7px; min-height: 32px;
+  }
+  body.anim-page .layout.anim-layout #viewport .toolbar .muted { display: none; }
+}
+
+/* ---------- Mobile (<=900px): header wraps, toolbar is one row ---------- */
+@media (max-width: 900px) {
+  /* Old: flex-wrap:nowrap + overflow-x:auto — the header was a 1208px-wide
+     scrollable row at 390px, hiding "Nhập nhân vật" etc. Now it wraps
+     into 2 rows so every header control is visible without swiping. */
+  body.anim-page header.top { flex-wrap: wrap; overflow-x: visible; }
+  body.anim-page header.top .logo,
+  body.anim-page header.top h1 { flex: none; }
+  /* The "what does this do" box was position:fixed top:56px (one-row
+     header). With a wrapped header it would float over the content, so
+     it now takes its own full-width row inside the header. */
+  body.anim-page #what-box.open { position: static; width: 100%; }
+  /* Old: the toolbar wrapped to 3 rows and covered ~1/3 of the 320px
+     viewport. Now it is a single horizontally scrollable row (~40px). */
+  body.anim-page .layout.anim-layout #viewport .toolbar {
+    flex-wrap: nowrap; overflow-x: auto; overflow-y: hidden;
+    scrollbar-width: none; padding-bottom: 2px;
+  }
+  body.anim-page .layout.anim-layout #viewport .toolbar::-webkit-scrollbar { display: none; }
+  body.anim-page .layout.anim-layout #viewport .toolbar > * { flex: none; }
+}
