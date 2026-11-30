@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-11-30T03:16:44.086Z",
+  "generatedAt": "2026-11-30T04:45:30.482Z",
   "note": "Read-only test on real nv2 GLBs in ~/workspace/nhanvat23 (no files copied into the repo). LOD levels are decimated from the original per primitive; totals are summed across primitives. Tolerance: +/-5 percentage points of the file total triangles. Rigged files (nhanvat2_Rigged.glb: 1 skin / 21 joints) are ACCEPTED: LOD levels are generated from geometry like a static file, with the clone warning that skin weights + skeleton binding are NOT kept in the exported (static) GLB. This deliberately goes beyond the real 3DLabTools LOD Generator, which refuses skinned meshes.",
   "results": {
     "file1": {
@@ -30,7 +30,7 @@
           "estBytes": 197652
         }
       },
-      "ms": 6560
+      "ms": 1568
     },
     "file2": {
       "file": "nhanvat2_Rigged.glb",
@@ -60,7 +60,7 @@
           "estBytes": 320884
         }
       },
-      "ms": 5125,
+      "ms": 1161,
       "rigged": {
         "accepted": true,
         "skins": 1,
@@ -96,7 +96,7 @@
           "estBytes": 213424
         }
       },
-      "ms": 4236
+      "ms": 1160
     }
   }
 }

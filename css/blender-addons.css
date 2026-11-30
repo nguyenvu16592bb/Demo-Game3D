@@ -1,5 +1,5 @@
 /* blender-addons.css — Blender Addons: Auto-Rig Pro / Rigify / CloudRig. Scoped .ba-* only. */
-.ba-main { max-width: 1400px; margin: 0 auto; padding: 0 12px 40px; }
+.ba-main { max-width: none; width: 100%; margin: 0 auto; padding: 0 12px 40px; box-sizing: border-box; }
 .ba-main .navlinks { display: flex; gap: 16px; flex-wrap: wrap; margin: 10px 0; }
 .ba-main .note { background: var(--panel2, #262a33); border: 1px solid var(--border, #333845); border-radius: 8px; padding: 10px 12px; margin-bottom: 12px; font-size: 14px; line-height: 1.5; }
 .ba-main .note.warn { border-color: #f08c00; }
@@ -12,10 +12,13 @@
 .ba-progress-bar > div { height: 100%; width: 0%; background: #7ed957; transition: width .15s linear; }
 .ba-progress-meta { display: flex; gap: 12px; align-items: center; font-size: 13px; color: var(--muted, #9aa0ae); flex-wrap: wrap; }
 
-/* Layout: viewport left, panels right (desktop); single column (mobile). */
-.ba-layout { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.15fr); gap: 14px; align-items: start; }
-.ba-view { position: sticky; top: 8px; }
-#ba-viewport { width: 100%; height: 420px; border: 1px solid var(--border, #333845); border-radius: 8px; overflow: hidden; background: #1a1d24; }
+/* Layout (redesign 2026-11-30): 3-col dashboard — viewer left, ARP middle,
+   Comparison + Puppet + RealMotion + Manager right. Viewer in-flow, no sticky
+   overlay, every column minmax(0,1fr) so nothing overflows. */
+.ba-layout { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px; align-items: start; width: 100%; min-width: 0; }
+.ba-view { position: static; min-width: 0; }
+.ba-col-mid, .ba-col-right { min-width: 0; }
+#ba-viewport { width: 100%; height: auto; aspect-ratio: 4 / 3; border: 1px solid var(--border, #333845); border-radius: 8px; overflow: hidden; background: #1a1d24; }
 #ba-viewport canvas { display: block; width: 100% !important; height: 100% !important; }
 .playback { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; margin: 8px 0; }
 .playback select { min-width: 0; flex: 1 1 160px; }
@@ -30,14 +33,15 @@
 .panel.locked::after { content: "🔒 Chỉ có ở bản ARP Full $50 — chọn bản Full ở trên để mở."; display: block; margin-top: 8px; font-size: 13px; color: #f08c00; }
 .ba-panels h3.locked { color: #f08c00; }
 .ba-panels h3.locked::after { content: " — 🔒 chỉ có ở bản Full $50"; font-size: 12px; }
-.row { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; margin: 8px 0; }
-.row label { display: flex; gap: 6px; align-items: center; font-size: 14px; }
-.row input[type="range"] { width: 140px; }
+.row { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; margin: 8px 0; min-width: 0; }
+.row label { display: flex; gap: 6px; align-items: center; font-size: 14px; min-width: 0; }
+.row input[type="range"] { flex: 1 1 120px; width: auto; max-width: 180px; min-width: 0; }
+.row select, .row input[type="text"], .row input[type="number"] { min-width: 0; max-width: 100%; }
 .result { font-size: 13px; line-height: 1.55; background: var(--panel2, #262a33); border-radius: 6px; padding: 8px 10px; margin: 6px 0; overflow-x: auto; }
 .result table { border-collapse: collapse; width: 100%; font-size: 13px; }
 .result th, .result td { border: 1px solid #444a58; padding: 4px 6px; text-align: left; }
 .result th { background: #333845; }
-.ba-panels .ba-pillar { margin-bottom: 14px; }
+.ba-col-mid .ba-pillar, .ba-col-right .ba-pillar { margin-bottom: 14px; }
 .ba-panels .ba-pillar > h2 { font-size: 18px; border-bottom: 1px solid var(--border, #333845); padding-bottom: 6px; }
 .badge-full { background: #7ed957; color: #111; border-radius: 4px; padding: 1px 6px; font-size: 11px; font-weight: 700; }
 .badge-lite { background: #4f8cff; color: #fff; border-radius: 4px; padding: 1px 6px; font-size: 11px; font-weight: 700; }
@@ -74,9 +78,23 @@ div[data-addon].mgr-locked::after { content: "🔒 Đã tắt trong Trình quả
 .ba-main button:not(:disabled):hover { filter: brightness(1.08); }
 .ba-main a { color: #7fb3ff; }
 
-@media (max-width: 900px) {
+@media (max-width: 1399px) {
+  .ba-page header.top h1 { font-size: 16px; }
+  /* 2 cols: viewer spans the full row on top (16/9), panels in 2 cols below. */
+  .ba-layout { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .ba-view { grid-column: 1 / -1; }
+  #ba-viewport { aspect-ratio: 16 / 9; }
+}
+
+@media (max-width: 767px) {
+  /* 1 col stacked: viewer in-flow after the header/note. */
   .ba-layout { grid-template-columns: minmax(0, 1fr); }
-  .ba-view { position: static; }
-  #ba-viewport { height: 320px; }
-  .row input[type="range"] { width: 110px; }
+  .ba-view { grid-column: auto; }
+  #ba-viewport { aspect-ratio: 4 / 3; }
+  .row input[type="range"] { flex-basis: 100px; }
+  /* Compact header so it stops eating ~30% of a phone screen. */
+  .ba-page header.top { padding: 8px 10px; gap: 8px; }
+  .ba-page header.top .logo { font-size: 18px; }
+  .ba-page header.top h1 { font-size: 15px; margin: 0; }
+  .ba-page header.top .status { font-size: 12px; padding: 4px 8px; }
 }

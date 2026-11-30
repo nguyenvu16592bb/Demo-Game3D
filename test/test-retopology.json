@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-11-30T03:20:13.154Z",
+  "generatedAt": "2026-11-30T04:46:34.801Z",
   "note": "Read-only test on real nv2 GLBs in ~/workspace/nhanvat23 (no files copied into the repo). Retopology is an edge-collapse decimation APPROXIMATION (Alpha), not QuadriFlow: output is a decimated triangle mesh with tris ≈ 2x target quads. Deviation is a sampled point-to-triangle Hausdorff-ish measure in mm (forward = new verts to original surface; reverse = original verts to new surface — reverse is larger because removed detail no longer has a surface to sit on). Skin weights / bones are dropped (static geometry only). Rigged files (nhanvat2_Rigged.glb: 1 skin / 21 joints) are ACCEPTED with the real site warning verbatim (\"Phát hiện mô hình có bộ xương...\") and status \"Ready to optimize.\" — the Optimize button stays enabled.",
   "cube": {
     "inputTris": 768,
@@ -31,7 +31,7 @@
       "blockedEdges": 298,
       "degenerateRemoved": 0,
       "reachedTarget": true,
-      "ms": 7807,
+      "ms": 2005,
       "deviationMm": {
         "mean": 0.336,
         "p95": 1.588,
@@ -66,7 +66,7 @@
       "blockedEdges": 286,
       "degenerateRemoved": 0,
       "reachedTarget": true,
-      "ms": 5185,
+      "ms": 1348,
       "deviationMm": {
         "mean": 0.27,
         "p95": 1.338,
@@ -91,7 +91,7 @@
       "blockedEdges": 289,
       "degenerateRemoved": 0,
       "reachedTarget": true,
-      "ms": 5794,
+      "ms": 1483,
       "deviationMm": {
         "mean": 0.248,
         "p95": 1.298,

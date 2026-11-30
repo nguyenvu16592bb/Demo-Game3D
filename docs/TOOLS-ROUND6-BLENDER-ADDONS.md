@@ -106,3 +106,53 @@ Xem chi tiết đầy đủ: `docs/TOOLS-ROUND6-REALMOTION.md`.
   (snap lệch 848,53 mm → 0 mm), smooth làm jerk tăng (co cửa sổ ở biên →
   làm mịn vòng tròn), Foot Lock stance sai chân + hông sai cao độ (gối bù 0°
   + toàn bộ frame không với tới → walk 375 mm → 0 mm, gối bù 67,52°).
+
+## 9. Thiết kế lại bố cục (2026-11-30) — dashboard 3 cột
+
+- Bố cục mới theo mockup user gửi: desktop ≥1400px grid 3 cột (trái: Edition
+  Bar + viewer + player + So sánh nhanh; giữa: trụ cột 1 ARP 1.1–1.10;
+  phải: trụ cột 2 So sánh + trụ cột 3 Puppet + trụ cột 5 RealMotion + trụ
+  cột 4 Trình quản lý Add-ons — đủ 5 trụ, không giấu trụ nào). 768–1399px:
+  2 cột, viewer chiếm trọn hàng trên (16/9), panel xếp 2 cột dưới. ≤767px:
+  1 cột xếp chồng, viewer trong luồng sau header. Bỏ cap 1400px (trang
+  width 100%), viewer dùng aspect-ratio 4/3 (16/9 ở 2 cột) thay cho height
+  cố định 420px, bỏ sticky (viewer không đè panel nào). Header gọn lại ở
+  mobile (390px: 246px → 174px).
+- Chỉ sửa `tools/blender-addons.html` + `css/blender-addons.css` (thêm class
+  `ba-page` cho body để scope CSS header). KHÔNG sửa file JS nào (JS chỉ
+  dùng getElementById / querySelectorAll document-wide nên đổi thứ tự DOM
+  không ảnh hưởng); mọi id/handler/nút giữ nguyên, không xóa nút nào.
+- Kiểm chứng trình duyệt thật (headless Chromium, driver ở
+  `~/workspace/blender-addons-redesign-test/driver.mjs`): **35/35 PASS** ở
+  390/768/1280/1919 — 0 tràn ngang, 0 nút chồng trong 109 nút (kiểm toàn
+  tài liệu, kể cả nút disabled), 5 trụ + edition + viewport đúng ×1, viewer
+  trong luồng + canvas lấp đầy, 0 console error. Import thật
+  nhanvat2_NeckFix.glb ở 1280px: 52.016 tris / 39.753 verts, cao 1,00 m,
+  canvas 1254×705. Test Node giữ nguyên: 146/0 + 79/0.
+- Baseline trang cũ (đo trước khi sửa, 27/27 PASS về cấu trúc nhưng bố cục
+  chưa giống dashboard): 2 cột, cột panel phải cao ~9.000px trong khi viewer
+  chỉ 633×420; header 390px cao 246px (~29% màn hình); viewer cao cố định
+  320px ở mobile (aspect 2,33, rất bẹt).
+- Lỗi thật tìm ra khi kiểm chứng: (1) driver lần đầu timeout vì route
+  intercept CDN thiếu `.split('/').pop()` nên `three.module.js` +
+  `GLTFExporter.js` bị abort — đã sửa driver, không phải lỗi trang;
+  (2) **note đầu trang bị hỏng chữ trong file local**: cuối note ghi
+  "theo hư/div>" thay vì "theo hướng dẫn.</div>" — đã sửa; bản trên GitHub
+  (commit c08a2a39) vẫn đúng, nên lần đẩy tới PHẢI gồm file này nếu không
+  sẽ đẩy bản hỏng lên thay bản đúng. Đã quét các file tools/*.html khác,
+  không còn chỗ hỏng tương tự.
+- Ảnh mockup user gửi là do Gemini tạo, KHÔNG phải chụp trang thật. Đã grep
+  từng chuỗi trong html/css/js của trang: **KHÔNG tồn tại trong code**
+  (0 kết quả, không sửa gì): "Gratvite Fioe Rig", nhãn "ACTIVE", "Quick
+  Comparison", "ARP Edition Bar", "Comparison & Free", "Goal Selector",
+  "4-Step Pipeline", số mục nhảy 2.1/2.2 rồi 2.4–2.7 (code có đủ 2.3 "Hai
+  hướng tích hợp cloud + ARP"), "2. Puppet Studio Beta" (code là "Trụ cột 3
+  — Puppet Studio (Beta)"). **Có thật trong code, giữ nguyên:** "Kilt"
+  (1.6 Spline IK · Kilt · Wings + checkbox Modular), "Smart Rig (ARP Full)",
+  đủ 5 trụ cột 1–5. Bản làm lại lấy đúng ý đồ dashboard 3 cột trong mockup
+  với chữ thật trong code.
+- Giới hạn: trang 1 cột ở 390px rất dài (~18.800px full-page, 5 trụ cột
+  chiếm phần lớn) — xem hết được bằng cuộn trang; cột giữa ngắn hơn 2 cột
+  bên nên có khoảng trống dưới panel ARP ở desktop (cố ý, align-items:
+  start); viewer ở 1280px cao 707px (16/9 toàn hàng) nên phải cuộn mới tới
+  panel; chỉ kiểm chứng bằng headless Chromium, chưa thử điện thoại thật.

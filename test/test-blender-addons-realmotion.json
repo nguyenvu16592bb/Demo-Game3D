@@ -6,7 +6,7 @@
     "library": {
       "total": 81,
       "walkFrames": 29,
-      "applyMs": 0.21
+      "applyMs": 0.16
     },
     "viewport": {
       "blendDevA": 19.26,

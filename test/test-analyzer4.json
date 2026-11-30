@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-11-30T02:03:17.766Z",
+  "generatedAt": "2026-11-30T04:43:36.179Z",
   "note": "H4 (vòng 4): bảng điểm hạng mục Analyzer — công thức TỰ ĐỊNH NGHĨA của clone (xem js/analyzer.js + docs/TOOLS-ROUND4-H4.md), KHÔNG phải công thức chính thức của 3DLabTools. Số thật đối chiếu (Analyzer Web trên nhanvat2_Rigged.glb, 2026-11-29): Geometry 90, Materials 100, Textures 100, Performance 100, Normals 100, UV 75, Transforms 100, Hierarchy 100, Animation 100; 38 kiểm tra đạt, 0 lỗi, 2 cảnh báo. Clone (Web): Geometry 90, UV 74, 7 hạng mục còn lại 100; counts của clone là 16 đạt · 0 lỗi · 5 cảnh báo — đếm theo định nghĩa khác (readiness checks + hạng mục + issues), KHÔNG phải 38 của tool thật. UV overflow đo thật = 0 trên cả 3 file; normals đo thật = 0 thiếu / 0 không hợp lệ trên cả 3 file. Lệch còn lại: thật cho DCC Geometry 100 trên cùng file, clone cho 90 ở mọi profile.",
   "real": {
     "file": "nhanvat2_Rigged.glb",

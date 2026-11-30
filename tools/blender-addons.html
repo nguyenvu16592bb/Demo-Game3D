@@ -13,7 +13,7 @@
 } }
 </script>
 </head>
-<body>
+<body class="ba-page">
 <header class="top">
   <div class="logo">Demo<span>-Game3D</span></div>
   <h1>Blender Addons — Auto-Rig Pro · Rigify · CloudRig · Puppet Studio · RealMotion Pro</h1>
@@ -30,21 +30,21 @@
     <a href="meshy-pipeline.html">Meshy Pipeline</a>
   </div>
   <div class="note"><b>MÔ PHỎNG VIẾT LẠI TỪ ĐẦU trong trình duyệt</b> theo danh sách tính năng công khai của Auto-Rig Pro, Puppet Studio và RealMotion Pro — <b>KHÔNG phải code gốc</b> của các add-on này (code đóng/trả phí, không lấy được và không được sao chép). Các add-on thật chạy trong Blender; muốn dùng thật thì mua/ủng hộ chính thức trên Superhive — không dùng bản lậu. Giá kiểm tra ngày <b>2026-11-30</b> trên Superhive: <b>ARP Lite $25 / Full $50</b> (một lần, cập nhật trọn đời; sale Black Friday 27/11/2026: Full $32.50 / Lite $16.25 — giá sale thay đổi theo đợt); <b>Puppet Studio (Beta): $21 (giảm từ $30), miễn phí trên Discord khi còn Beta</b>; <b>RealMotion Pro: $22.75 (Cyber Sale 35%; gốc $35)</b>, 5 sao từ 20 đánh giá (xem mục 5.9 — số “800+ lượt mua” chưa kiểm chứng được). <b>KHÔNG có bản ARP miễn phí</b> — nhân vật demo "Mike" miễn phí để thử rig mẫu; các bản "free" khác là lậu (rủi ro malware + vi phạm bản quyền). Chạy local trong trình duyệt — file không tải lên máy chủ. <b>Xuất FBX trong trình duyệt KHÔNG làm được</b> — trang sinh script Python để chạy export thật trong Blender. <b>Trình quản lý Add-ons (mục 4) KHÔNG tự cài được gì vào Blender thật của bạn</b> — việc cài diễn ra bằng script .py sinh ra chạy trong Blender hoặc cài tay theo hướng dẫn.</div>
-
-  <div class="panel" id="ba-edition-panel">
-    <h2>Phiên bản ARP — chọn để xem tính năng</h2>
-    <div class="row ba-edition">
-      <button id="btn-ba-lite" aria-pressed="false">Lite — $25 (core)</button>
-      <button id="btn-ba-full" aria-pressed="true">Full — $50 (đủ tính năng)</button>
-      <a href="https://superhivemarket.com/products/auto-rig-pro" target="_blank" rel="noopener"><button class="buy" type="button">Mua ARP Full chính thức — Superhive</button></a>
-    </div>
-    <div class="result" id="ba-edition-result">Đang chọn bản <b>Full $50</b> — mở hết mọi panel. Chọn Lite để xem panel nào bị khóa (Smart, Remap, Export).</div>
   </div>
 
   <div id="ba-progress-host"></div>
 
   <div class="ba-layout">
     <section class="ba-view">
+      <div class="panel" id="ba-edition-panel">
+        <h2>Phiên bản ARP — chọn để xem tính năng</h2>
+        <div class="row ba-edition">
+          <button id="btn-ba-lite" aria-pressed="false">Lite — $25 (core)</button>
+          <button id="btn-ba-full" aria-pressed="true">Full — $50 (đủ tính năng)</button>
+          <a href="https://superhivemarket.com/products/auto-rig-pro" target="_blank" rel="noopener"><button class="buy" type="button">Mua ARP Full chính thức — Superhive</button></a>
+        </div>
+        <div class="result" id="ba-edition-result">Đang chọn bản <b>Full $50</b> — mở hết mọi panel. Chọn Lite để xem panel nào bị khóa (Smart, Remap, Export).</div>
+      </div>
       <div id="ba-viewport"></div>
       <div class="playback">
         <button id="btn-ba-play">▶ Phát</button>
@@ -62,7 +62,7 @@
       </section>
     </section>
 
-    <section class="ba-panels">
+    <div class="ba-col-mid">
       <section class="ba-pillar panel" id="ba-p1" data-addon="arp">
         <h2>Trụ cột 1 — Auto-Rig Pro Full ($50) <span class="badge-full">FULL</span></h2>
 
@@ -315,7 +315,8 @@
         </div>
         <div class="result" id="ba-export-result">Chưa chạy.</div>
       </section>
-
+    </div>
+    <div class="ba-col-right">
       <section class="ba-pillar panel" id="ba-p2">
         <h2>Trụ cột 2 — So sánh · Thay thế miễn phí · Quy trình</h2>
 
@@ -383,7 +384,6 @@
         </div>
         <div class="result" id="ba-goal-result">Chưa chọn mục đích.</div>
       </section>
-
       <section class="ba-pillar panel" id="ba-p3" data-addon="puppet">
         <h2>Trụ cột 3 — Puppet Studio (Beta) <span class="badge-puppet">BETA</span></h2>
         <p class="muted">Marcin Cieśla (Mortus) — nghệ sĩ 3D/hoạt hình chuyên nghiệp, tác phẩm “Death to Squishies” tái hiện Ratchet &amp; Clank 3 (2 năm). Triết lý: <b>“công cụ dễ dùng đến mức người dùng không bao giờ phải hỏi ‘nút này dùng để làm gì?’”</b> — nút tối giản, cửa sổ trợ giúp thân thiện phản hồi theo từng thao tác, hướng dẫn từng bước. Đang <b>Beta</b>: miễn phí trên Discord, hoặc ủng hộ $21 trên Superhive (giảm từ $30; Gumroad $30) — kiểm tra 2026-11-30. <b>Mô phỏng viết lại trong trình duyệt</b> — Puppet Studio thật là add-on Blender, không chạy được ở đây. <a href="https://superhivemarket.com/products/puppet-studio" target="_blank" rel="noopener">Mua/ủng hộ chính thức — Superhive</a> · <a href="https://superhivemarket.com/products/puppet-studio/docs" target="_blank" rel="noopener">Docs</a></p>
@@ -519,49 +519,6 @@
         </div>
         <div class="result" id="ba-puppet-cmp-result">Chưa chạy.</div>
       </section>
-    </section>
-  </div>
-
-  <section class="panel" id="ba-addonmgr-panel">
-    <h2>Trụ cột 4 — Trình quản lý Add-ons</h2>
-    <p class="muted">Bật/tắt add-on <b>có tác dụng thật trên trang</b>: tắt ARP → toàn bộ trụ cột 1 bị khóa; tắt Rigify → mục 2.4 bị khóa; tắt CloudRig → mục 2.5 bị khóa; tắt Puppet Studio → trụ cột 3 bị khóa; tắt RealMotion Pro → trụ cột 5 bị khóa; tắt AccuRIG-to-Rigify / Mixaify → nút Bước 2 / Bước 4 của quy trình miễn phí bị khóa. Trạng thái lưu vào <b>localStorage (chỉ trang này)</b>. <b>Trang KHÔNG tự cài được gì vào Blender thật</b> — nút “Cài đặt” chỉ mở hướng dẫn từng bước; nút “Tải script cài đặt” sinh file .py để bạn chạy trong Blender (Scripting workspace) với file .zip chính thức đã tự tải về. Không tự tải hay đóng gói add-on của người khác vào trang.</p>
-    <div class="row">
-      <label>Tìm <input type="text" id="ba-mgr-q" placeholder="tên, tác giả, mô tả…" style="width:200px"></label>
-      <label>Danh mục
-        <select id="ba-mgr-cat">
-          <option value="all" selected>Tất cả</option>
-          <option value="rigging">Rigging</option>
-          <option value="animation">Animation</option>
-          <option value="retarget">Retarget</option>
-          <option value="export">Export</option>
-        </select>
-      </label>
-      <label>Giá
-        <select id="ba-mgr-price">
-          <option value="all" selected>Mọi giá</option>
-          <option value="free">Miễn phí</option>
-          <option value="paid">Trả phí</option>
-          <option value="builtin">Tích hợp sẵn</option>
-        </select>
-      </label>
-      <span class="muted" id="ba-mgr-count"></span>
-    </div>
-    <div id="ba-mgr-list"></div>
-    <div id="ba-mgr-custom"></div>
-    <div id="ba-mgr-progress-host"></div>
-    <div class="row">
-      <button id="btn-ba-mgr-script" class="primary">Tải script cài đặt Blender (.py)</button>
-      <button id="btn-ba-mgr-manifest">Xuất manifest JSON</button>
-      <button id="btn-ba-mgr-import">Nhập manifest JSON</button>
-      <input type="file" id="ba-mgr-manifest-file" accept=".json,application/json" hidden>
-      <button id="btn-ba-mgr-add" class="primary">Thêm add-on của bạn (.zip / .py)</button>
-      <input type="file" id="ba-mgr-file" accept=".zip,.py" hidden>
-      <button id="btn-ba-mgr-cancel" disabled>Hủy đọc file</button>
-    </div>
-    <div class="result" id="ba-mgr-result">Chưa thao tác. Bật/tắt add-on ở danh sách trên — số panel khóa/mở sẽ hiện ở đây.</div>
-    <div class="result" id="ba-mgr-guide-result">Hướng dẫn cài đặt: bấm “Cài đặt” ở từng add-on để xem từng bước (tải file chính thức → Blender → Edit &gt; Preferences &gt; Add-ons → Install → chọn file .zip → bật checkbox).</div>
-  </section>
-
   <section class="ba-pillar panel" id="ba-p5" data-addon="realmotion">
     <h2>Trụ cột 5 — RealMotion Pro <span class="badge-rm">Animation</span> <span class="badge-paid">Trả phí</span></h2>
     <p class="muted">Add-on Blender chuyên <b>animation &amp; thư viện chuyển động</b>: 450+ preset built-in + 1.700+ mocap retarget được (RealMotion Pro thật, trả phí — xem mục 5.9). Trang này là <b>mô phỏng viết lại từ đầu</b> theo danh sách tính năng công khai, KHÔNG phải code gốc RealMotion. Thư viện dưới đây dùng <b>81 clip procedural của clone</b> (data/packs.json) thay cho thư viện thật — ghi rõ ở từng mục. Tác giả: <b>Alhassan Suabiru</b>. Phiên bản: <b>v2.0.2</b> (v1.57.8.1 cho Blender 3.6–4.5; v1.60.1 cho Blender 5.0x). <a href="https://superhivemarket.com/products/realmotion-pro-blender-addon-for-animation-" target="_blank" rel="noopener">Mua chính thức — Superhive</a>. <b>Trình duyệt KHÔNG xuất được FBX</b> — xuất thật cần Blender + script Python (mục 1.4 / 2.2).</p>
@@ -715,6 +672,48 @@
     </div>
     <div class="result" id="ba-rm-pipe-result">Chưa chạy.</div>
   </section>
+  <section class="panel" id="ba-addonmgr-panel">
+    <h2>Trụ cột 4 — Trình quản lý Add-ons</h2>
+    <p class="muted">Bật/tắt add-on <b>có tác dụng thật trên trang</b>: tắt ARP → toàn bộ trụ cột 1 bị khóa; tắt Rigify → mục 2.4 bị khóa; tắt CloudRig → mục 2.5 bị khóa; tắt Puppet Studio → trụ cột 3 bị khóa; tắt RealMotion Pro → trụ cột 5 bị khóa; tắt AccuRIG-to-Rigify / Mixaify → nút Bước 2 / Bước 4 của quy trình miễn phí bị khóa. Trạng thái lưu vào <b>localStorage (chỉ trang này)</b>. <b>Trang KHÔNG tự cài được gì vào Blender thật</b> — nút “Cài đặt” chỉ mở hướng dẫn từng bước; nút “Tải script cài đặt” sinh file .py để bạn chạy trong Blender (Scripting workspace) với file .zip chính thức đã tự tải về. Không tự tải hay đóng gói add-on của người khác vào trang.</p>
+    <div class="row">
+      <label>Tìm <input type="text" id="ba-mgr-q" placeholder="tên, tác giả, mô tả…" style="width:200px"></label>
+      <label>Danh mục
+        <select id="ba-mgr-cat">
+          <option value="all" selected>Tất cả</option>
+          <option value="rigging">Rigging</option>
+          <option value="animation">Animation</option>
+          <option value="retarget">Retarget</option>
+          <option value="export">Export</option>
+        </select>
+      </label>
+      <label>Giá
+        <select id="ba-mgr-price">
+          <option value="all" selected>Mọi giá</option>
+          <option value="free">Miễn phí</option>
+          <option value="paid">Trả phí</option>
+          <option value="builtin">Tích hợp sẵn</option>
+        </select>
+      </label>
+      <span class="muted" id="ba-mgr-count"></span>
+    </div>
+    <div id="ba-mgr-list"></div>
+    <div id="ba-mgr-custom"></div>
+    <div id="ba-mgr-progress-host"></div>
+    <div class="row">
+      <button id="btn-ba-mgr-script" class="primary">Tải script cài đặt Blender (.py)</button>
+      <button id="btn-ba-mgr-manifest">Xuất manifest JSON</button>
+      <button id="btn-ba-mgr-import">Nhập manifest JSON</button>
+      <input type="file" id="ba-mgr-manifest-file" accept=".json,application/json" hidden>
+      <button id="btn-ba-mgr-add" class="primary">Thêm add-on của bạn (.zip / .py)</button>
+      <input type="file" id="ba-mgr-file" accept=".zip,.py" hidden>
+      <button id="btn-ba-mgr-cancel" disabled>Hủy đọc file</button>
+    </div>
+    <div class="result" id="ba-mgr-result">Chưa thao tác. Bật/tắt add-on ở danh sách trên — số panel khóa/mở sẽ hiện ở đây.</div>
+    <div class="result" id="ba-mgr-guide-result">Hướng dẫn cài đặt: bấm “Cài đặt” ở từng add-on để xem từng bước (tải file chính thức → Blender → Edit &gt; Preferences &gt; Add-ons → Install → chọn file .zip → bật checkbox).</div>
+  </section>
+    </div>
+  </div>
+
 </main>
 <script type="module" src="../js/blender-addons.js"></script>
 </body>
