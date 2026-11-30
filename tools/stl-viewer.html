@@ -16,6 +16,15 @@
 .stat-grid div { background: var(--panel2); border-radius: 8px; padding: 8px 10px; }
 .stat-grid b { display: block; font-size: 18px; }
 .stat-grid span { color: var(--muted); font-size: 12px; }
+/* D2 (wave 2): ở màn hẹp, cột workspace của .layout (240px + 1fr + 320px, tràn
+   634px — phần tràn thuộc builder D1) bị co về ~2px bề rộng nên .toolbar tuyệt đối
+   trong #viewport wrap các nút thành cột dọc cao 180px, đè lên nút Import của
+   #empty-state. Giữ toolbar 1 hàng không wrap ở màn hẹp để rect của nó không chạm
+   nút Import; desktop (>900px) không đổi. */
+@media (max-width: 900px) {
+  #viewport .toolbar { flex-wrap: nowrap; }
+  #viewport .toolbar button { white-space: nowrap; }
+}
 </style>
 </head>
 <body>

@@ -1329,6 +1329,24 @@ async function runAutoGen() {
     S.autogenRunning = false; updateButtons();
     return out;
   };
+  // Rigbiendang (tích "Tích vào Auto Gen" ở hộp Rigbiendang): sửa biến
+  // dạng bằng engine Auto AI TRƯỚC khi chuẩn bị/bind — pose-bake từ clip
+  // cũ không được "nướng" vào rig mới. mount.run() là bản engine sau khi
+  // tools/basicrig.html gắn attachAutoAi (chưa gắn thì là fix thường của
+  // mount). Không có model / chưa mount / chưa tích: bỏ qua, Auto Gen
+  // chạy như cũ. LƯU Ý: lần sửa này chưa hủy được giữa chừng (trang chưa
+  // có nút Hủy cho lần chạy tay) — Hủy chỉ dừng Auto Gen SAU bước này.
+  if (window.__rigbiendangPage && window.__rigbiendangPage.mount
+    && window.__rigbiendangPage.mount.autoGenEnabled) {
+    try {
+      const fix = await window.__rigbiendangPage.mount.run();
+      const fixed = fix && (fix.fixed === true || fix.status === 'clean' || fix.status === 'fixed');
+      log(`Rigbiendang (Auto Gen): ${fixed ? `đã sửa xong${typeof fix.rounds === 'number' ? ` sau ${fix.rounds} vòng` : ''}` : 'chưa sửa xong — xem báo cáo ở hộp Rigbiendang'} (Test Rig/Mapping/Neck xem ở hộp Rigbiendang).`);
+    } catch (e) {
+      log(`Rigbiendang (Auto Gen): lỗi ${e && e.message ? e.message : e} — tiếp tục Auto Gen.`);
+    }
+    if (Prog.isCancelled()) return stop(0, 'đang sửa biến dạng');
+  }
   // Bind reports sub-progress into the Auto Gen bar (step 3's range, or step
   // 4's range for the Basic-35 retry, so % never goes backwards).
   const bindProgress = (stepIndex) => (frac, detail, etaSec) => {

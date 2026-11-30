@@ -96,6 +96,49 @@ body.light #viewport { background: #e8e8e8; }
 
 /* 3D Viewer layout */
 .viewer-layout { grid-template-columns: 290px 1fr 320px; }
+
+/* D1 (wave 2): stack the 3-column viewer grid at <=900px.
+   The earlier @media (max-width: 900px) block only sets .layout to 1fr,
+   but the .viewer-layout rule above sits AFTER it and re-imposes
+   290px 1fr 320px (= 634px scrollWidth at a 390px viewport). This later
+   media query wins at narrow widths (same breakpoint, higher specificity
+   .layout.viewer-layout, later in the file). Desktop keeps 290px 1fr 320px.
+   minmax(0, 1fr) + min-width: 0 on the grid children also stop any single
+   wide child (e.g. a table in aside.state) from re-stretching the track.
+   The 7 wave-1 per-page <style> overrides (.layout.viewer-layout { 1fr })
+   stay valid and agree with this rule. */
+@media (max-width: 900px) {
+  .layout.viewer-layout { grid-template-columns: minmax(0, 1fr); }
+  .layout.viewer-layout > * { min-width: 0; }
+  /* D1: basicrig select#br-bodyform (336px intrinsic, long JS-populated
+     options) sits in an inline-flex label that does not wrap, so it
+     overflowed to 404px. Let the label wrap and the select shrink. */
+  #br-step2 .row label { flex-wrap: wrap; }
+  #br-bodyform { min-width: 0; }
+  /* D1: #rigbiendang-box (JS-mounted widget) intermittently widened its
+     page to 437px; allow the flex item to shrink and wrap long report
+     text (same overflow-wrap the animation pages already use inline). */
+  #rigbiendang-box { min-width: 0; max-width: 100%; }
+  #rigbiendang-box .rigbiendang-report { overflow-wrap: anywhere; }
+  /* D1: rig-algorithms - main.ral-main is a grid whose 1fr track is
+     minmax(auto, 1fr): the THREE canvas (419px intrinsic) inside
+     .ral-viewport forces the track to 420.8px, so the page scrolls to
+     437px. minmax(0, 1fr) caps the track at the viewport (the viewport
+     has overflow: hidden, so the canvas is clipped, not the page).
+     main.ral-main (0,1,1) beats .ral-main (0,1,0) in rig-algorithms.css. */
+  main.ral-main { grid-template-columns: minmax(0, 1fr); }
+  /* D1: rig-algorithms - same long-options bodyform select: after the
+     grid fix the page still scrolled to 424px via a 395px .ral-row label
+     (select#ral-bodyform). Let the label wrap and shrink. */
+  .ral-main .ral-row label { flex-wrap: wrap; min-width: 0; }
+  #ral-bodyform { min-width: 0; max-width: 100%; }
+  /* D1: testrig - select#tr3d-bodyform (same long JS-populated options,
+     364px intrinsic) in a plain label inside .row forced the panel to
+     378px / page to 395px. Make the label a wrapping flex container so
+     the select drops below the text and shrinks. */
+  .tr3d-main .row label { display: inline-flex; flex-wrap: wrap; min-width: 0; }
+  #tr3d-bodyform { min-width: 0; }
+}
 .left-col { display: flex; flex-direction: column; border-right: 1px solid var(--border); min-width: 0; }
 .left-col nav.side { border-right: 0; border-bottom: 1px solid var(--border); }
 #scene-panel { padding: 12px; overflow-y: auto; }

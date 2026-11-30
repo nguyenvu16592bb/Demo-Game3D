@@ -14,6 +14,12 @@
   }
 }
 </script>
+<style>
+/* Rigbiendang (js/rigbiendang.js mount): nut + chu thich + cong tac Auto Gen + bao cao. */
+.rigbiendang-note { font-size: 12px; color: var(--muted, #888); margin-left: 6px; }
+.rigbiendang-autogen { display: block; margin-top: 4px; font-size: 13px; }
+.rigbiendang-report { margin-top: 6px; font-size: 13px; white-space: pre-wrap; overflow-wrap: anywhere; }
+</style>
 </head>
 <body class="mp-page">
 <header class="mp-header">
@@ -26,6 +32,7 @@
 </header>
 
 <main class="mp-main">
+  <div id="rigbiendang-box" style="margin-bottom:8px"><!-- Rigbiendang: js/rigbiendang.js mount nut "Rigbiendang" + cong tac Auto Gen + bao cao vao day --></div>
   <div class="mp-grid">
     <div class="mp-col mp-col-left">
       <!-- ============ BƯỚC 1 — TẠO / UPLOAD ============ -->
@@ -692,5 +699,126 @@
 </main>
 
 <script type="module" src="../js/meshy-pipeline.js"></script>
+<script type="module">
+// Rigbiendang — nut CHO adapter (khong sua js/*.js).
+// Trang nay chua lo state/viewer ra window de module inline doc duoc
+// (xem bao cao Rigbiendang: muc "can builder chu quan"). Script nay chi
+// thu noi window.__HOOK__; chua du thi nut bao ro thieu gi, khong gia vo
+// da sua. Khi builder chu quan them dong lo state, nut tu mount that
+// (bam lai la chay) ma khong can sua lai HTML nay.
+import { mountRigbiendangButton } from '../js/rigbiendang.js';
+
+const PAGE = 'meshy-pipeline';
+const SLOT = document.getElementById('rigbiendang-box');
+const MISSING = ['window.__meshypipe chua co — can builder chu quan them 1 dong vao cuoi js/meshy-pipeline.js: window.__meshypipe = { S }'];
+
+function renderPending(missing) {
+  SLOT.innerHTML = '';
+  const root = document.createElement('div');
+  root.className = 'rigbiendang';
+  root.setAttribute('data-rigbiendang', 'pending');
+  const btn = document.createElement('button');
+  btn.type = 'button';
+  btn.id = 'btn-rigbiendang';
+  btn.textContent = 'Rigbiendang';
+  const note = document.createElement('span');
+  note.className = 'rigbiendang-note';
+  note.textContent = 'Sửa biến dạng';
+  const report = document.createElement('div');
+  report.className = 'rigbiendang-report';
+  report.id = 'rigbiendang-report';
+  const showMissing = (list) => {
+    report.textContent = 'Chưa nối được adapter — ' + list.join('; ') + '.';
+  };
+  showMissing(missing);
+  btn.addEventListener('click', async () => {
+    const again = buildAdapter();
+    if (again && again.complete) {
+      SLOT.innerHTML = '';
+      const mount = mountRigbiendangButton(SLOT, again.adapter);
+      window.__rigbiendangPage = { page: PAGE, adapters: again.adapter, mount };
+      await mount.run();
+    } else {
+      showMissing(again ? again.missing : missing);
+    }
+  });
+  root.appendChild(btn);
+  root.appendChild(note);
+  root.appendChild(report);
+  SLOT.appendChild(root);
+}
+
+// meshy-pipeline: S module-scope (co userData.rest luc Bind, da import
+// san measureTestRig/autoMap/checkNeckHeadGeometry). Chi can builder chu
+// quan them vao cuoi js/meshy-pipeline.js:
+//   window.__meshypipe = { S };
+// Neu co, adapter duoi mount that ngay, khong can sua HTML.
+import * as THREE from 'three';
+import { measureTestRig } from '../js/testrig-measure.js';
+import { checkNeckHeadGeometry } from '../js/neck-autofix.js';
+import { autoMap } from '../js/mapping.js';
+
+function buildAdapter() {
+  const h = window.__meshypipe;
+  if (!h || !h.S) {
+    return { complete: false, missing: ['window.__meshypipe chua co — can builder chu quan them 1 dong vao cuoi js/meshy-pipeline.js: window.__meshypipe = { S } (S da co userData.rest + cac ham do that)'] };
+  }
+  const S = h.S;
+  const quatArr = (q) => [q.x, q.y, q.z, q.w];
+  const adapters = {
+    getPose: () => {
+      const out = {};
+      for (const [n, b] of Object.entries(S.bones || {})) if (b && b.quaternion) out[n] = quatArr(b.quaternion);
+      return out;
+    },
+    getRestPose: () => {
+      const out = {};
+      for (const [n, b] of Object.entries(S.bones || {})) {
+        const r = b && b.userData && b.userData.rest;
+        if (r && r.quat) out[n] = quatArr(r.quat);
+      }
+      return out;
+    },
+    resetPose: () => {
+      for (const b of Object.values(S.bones || {})) {
+        const r = b && b.userData && b.userData.rest;
+        if (!r) continue;
+        b.position.copy(r.pos);
+        b.quaternion.copy(r.quat);
+      }
+      if (S.object && S.object.updateMatrixWorld) S.object.updateMatrixWorld(true);
+    },
+    setJointPose: (name, restValue) => {
+      const b = (S.bones || {})[name];
+      if (!b) return false;
+      if (Array.isArray(restValue) && restValue.length === 4) b.quaternion.set(restValue[0], restValue[1], restValue[2], restValue[3]);
+      else if (Array.isArray(restValue) && restValue.length === 3) b.quaternion.setFromEuler(new THREE.Euler(restValue[0] * Math.PI / 180, restValue[1] * Math.PI / 180, restValue[2] * Math.PI / 180));
+      else return false;
+      return true;
+    },
+    runMapping: () => (Array.isArray(S.boneOrder) && S.boneOrder.length ? autoMap(S.boneOrder) : null),
+    runNeckCheck: () => {
+      if (!Array.isArray(S.sampled) || !S.sampled.length || !S.height) return null;
+      return checkNeckHeadGeometry(S.sampled, S.height);
+    },
+    runTestRig: () => null, // can owner lo ham do Test Rig cua trang (file da co measureTestRig)
+    getForm: () => (S.rig && (S.rig.profile || S.rig.label)) || null,
+    onAutoGenChange: (enabled) => { window.__rigbiendangAutoGen = enabled; },
+  };
+  const rest = adapters.getRestPose();
+  if (!Object.keys(rest).length && !S.object) {
+    return { complete: false, missing: ['window.__meshypipe da co nhung chua co model (S.object rong) — nhap model truoc'] };
+  }
+  return { complete: true, adapter: adapters };
+}
+
+const first = buildAdapter();
+if (first && first.complete) {
+  const mount = mountRigbiendangButton(SLOT, first.adapter);
+  window.__rigbiendangPage = { page: PAGE, adapters: first.adapter, mount };
+} else {
+  renderPending(first ? first.missing : MISSING);
+}
+</script>
 </body>
 </html>

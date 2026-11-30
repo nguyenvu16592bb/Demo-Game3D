@@ -29,7 +29,7 @@ import { measureWeightsFix } from './autogen-weights.js';
 import { chooseLODLevelAsync, chooseTextureSetting } from './autogen-budget.js';
 import { locomotionParams, generateLocomotionClip, measureFootSlide } from './autogen-locomotion.js';
 import { autoGenFaceAndFingers } from './autogen-face.js';
-import { MASTER_STEPS, autoApplyDecision, createMasterPipeline } from './autogen-master.js';
+import { MASTER_STEPS, DEFORM_STEP, masterSteps, runRigbiendangStep, autoApplyDecision, createMasterPipeline } from './autogen-master.js';
 import { ProgressBar } from './progress-bar.js';
 import { scoreVideoSimilarity, fixRigWithMocap } from './video-similarity.js';
 import * as THREE from 'three';
@@ -52,6 +52,12 @@ import { extractRootMotion, bakeRootMotionOff } from './rig-rootmotion.js';
 
 const $ = (id) => document.getElementById(id);
 const state = freshState();
+// Rigbiendang — công tắc "Tích vào Auto Gen" (js/rigbiendang.js mount ghi
+// vào đây qua onAutoGenChange). Không có trong freshState() (js/state.js
+// không thuộc phạm vi vòng này) nên gắn trực tiếp lên object state của
+// trang; resetForNewCharacter không xóa nó (đây là tùy chọn của trang,
+// không phải trạng thái của nhân vật).
+state.rigbiendangInAutoGen = false;
 let viewer = null;
 let characterObj = null;      // THREE object
 let lastOverlayJoints = null; // generated-rig joints the overlay was built from (rebuild only on change)
@@ -1642,6 +1648,9 @@ function renderInspector() {
       <p>Meshes: ${c.meshes} · Skinned meshes: ${c.skinnedMeshes} · Tris: ${c.tris.toLocaleString()} · Verts: ${c.verts.toLocaleString()}</p>
       <p>Height: ${c.height.toFixed(2)} m · Feet min Y: ${c.feetMinY.toFixed(3)} m · Joints: ${c.jointCount}</p>
       <p>${t(lang(), 'inspectorRigStatus', { status: `<b>${state.rigStatus}</b>${state.rigProfile ? ` · profile ${state.rigProfile}` : ''}` })}</p>
+      ${state.neckCheck
+        ? `<p>Kiểm tra cổ: <b>${state.neckCheck.usable ? 'PASS' : 'FAIL'}</b> — đỉnh quanh cổ ${state.neckCheck.neck ? Math.max(...state.neckCheck.neck.counts) : '—'} (các điểm ${state.neckCheck.neck ? state.neckCheck.neck.counts.join('/') : '—'}), quanh đầu ${state.neckCheck.head ? Math.max(...state.neckCheck.head.counts) : '—'} (các điểm ${state.neckCheck.head ? state.neckCheck.head.counts.join('/') : '—'})${state.neckCheck.usable ? '' : ` — ${escHtml(state.neckCheck.error || '')}`}</p>`
+        : `<p class="muted">Kiểm tra cổ: chưa kiểm tra.</p>`}
       <p class="muted">${t(lang(), 'inspectorLocalNote')}</p>`;
   }
   // Rig (dynamic area only — search/profile/buttons stay static in the HTML)
@@ -1774,13 +1783,20 @@ function retargetOpts() {
 // is loosened), with a per-clip progress line. A failing clip keeps its
 // reason in its result row (batchRetargetSummary counts them).
 async function onBatchRetarget() {
+  const status = $('batch-retarget-status');
+  // Reset dòng trạng thái TRƯỚC khi chạy: kết quả "Ready x / REVIEW y"
+  // của lần chạy trước không được ở lại trong lúc chạy mới.
+  if (status) status.textContent = '';
   const clips = state.mocapClips.filter((c) => c.mappable);
-  if (!clips.length) { toast(t(lang(), 'batchRetargetNone')); return; }
+  if (!clips.length) {
+    toast(t(lang(), 'batchRetargetNone'));
+    if (status) status.textContent = t(lang(), 'batchRetargetNone');
+    return;
+  }
   if (state.testRig && !state.testRig.passed && !state.rigAccepted) {
     toast(t(lang(), 'testRigAcceptFirst', { score: state.testRig.score }));
     return;
   }
-  const status = $('batch-retarget-status');
   reviewConfirmed = false;
   for (let i = 0; i < clips.length; i++) {
     status.textContent = t(lang(), 'batchRetargetProgress', { i: i + 1, n: clips.length, name: clips[i].name });
@@ -1838,6 +1854,7 @@ async function onImportFile(file) {
     const { object, stats } = await loadCharacterFile(file);
     if (state.character) toast(t(lang(), 'importResets'));
     resetForNewCharacter(state);
+    rigbiendangResetForNewCharacter();
     characterObj = object;
     state.character = stats;
     viewer.setObject(object);
@@ -2598,6 +2615,14 @@ function agsStatus(text) {
   const el = $('ags-status');
   if (el) el.textContent = text || '';
 }
+// Reset trạng thái Auto Gen TRƯỚC mỗi lần chạy mới: báo cáo + dòng trạng
+// thái của lần chạy trước KHÔNG được ở lại trong lúc chạy mới — số cũ gây
+// hiểu nhầm là kết quả mới (lỗi "trạng thái kẹt/cũ": #ags-report giữ
+// nguyên bảng lần trước trong suốt lần chạy mới vì không ai xóa nó).
+function agsResetRun() {
+  agsReport('');
+  agsStatus('');
+}
 function agsEsc(s) {
   return String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 }
@@ -2660,14 +2685,44 @@ async function runMappingFix({ signal = null, onCandidate = null } = {}) {
 let agsMasterPipeline = null; // current master pipeline (for retry-from-failed-step)
 let agsMasterFailedStep = null;
 let agsMasterController = null;
+let agsMasterRunning = false; // chống bấm đúp: 2 pipeline chạy chồng nhau
+// sẽ giành cùng 1 thanh tiến độ + 1 controller Hủy + cùng #ags-report.
 
-function masterApi(bar) {
-  const stepIdx = (id) => MASTER_STEPS.indexOf(id);
-  const frac = (id, f, label) => { bar.setProgress(stepIdx(id) + Math.max(0, Math.min(1, f)), MASTER_STEPS.length, label); };
+function masterApi(bar, steps) {
+  const stepIdx = (id) => steps.indexOf(id);
+  const totalSteps = steps.length;
+  const frac = (id, f, label) => { bar.setProgress(stepIdx(id) + Math.max(0, Math.min(1, f)), totalSteps, label); };
   const yieldStep = () => new Promise((r) => setTimeout(r, 0));
   const ctx = { bestResult: null, bestClipId: null };
   return {
     log() { /* pipeline log entries are rendered into #ags-report at the end */ },
+    // Bước 'deform' — ĐI QUA runRigbiendangStep DUY NHẤT (AUTO-AI hook,
+    // js/autogen-master.js). Không gọi fixDeformation của module trực tiếp
+    // ở đây. Module chưa tải được -> bước được BỎ QUA (pipeline chạy như
+    // cũ, báo cáo ghi rõ); lỗi thật trong lúc sửa -> throw để bước FAIL.
+    async fixDeformation() {
+      try { await loadRigbiendang(); }
+      catch (e) {
+        return { ok: true, skipped: true, reason: t(lang(), 'rbdModuleMissingSkip') };
+      }
+      // Đặt dòng trạng thái về đang-chạy TRƯỚC khi sửa (không để số cũ của
+      // lần chạy trước) + cờ để guard phát clip không ghi đè dòng này.
+      rigbiendangRunActive = true;
+      const rbdStatusEl = $('rigbiendang-status');
+      if (rbdStatusEl) rbdStatusEl.textContent = t(lang(), 'rbdAutoGenRunning');
+      let res;
+      try {
+        res = await runRigbiendangStep(rigbiendangCtx(), {
+          signal: agsMasterController ? agsMasterController.signal : null,
+          onProgress: (f, label) => frac('deform', f, label),
+        });
+      } finally {
+        rigbiendangRunActive = false;
+      }
+      rigbiendangLastFix = res;
+      rigbiendangRefreshStatus(res);
+      return res;
+    },
     async runAutoRig() {
       frac('rig', 0, t(lang(), 'autoRigBtn'));
       const report = await runAutoRigPipeline(autoRigApi());
@@ -2764,14 +2819,35 @@ function masterApi(bar) {
 // Master step names shown in the report/retry bar — through the dictionary
 // (the module's MASTER_STEP_LABELS are English fallbacks, not displayed).
 const AGS_STEP_KEYS = { rig: 'agsStepRig', testrig: 'agsStepTestRig', autogen: 'agsStepAutogen', mapping: 'agsStepMapping', retarget: 'agsStepRetarget', apply: 'agsStepApply', export: 'agsStepExport' };
-function agsStepLabel(id) { return AGS_STEP_KEYS[id] ? t(lang(), AGS_STEP_KEYS[id]) : id; }
+function agsStepLabel(id) {
+  if (id === 'deform') return t(lang(), 'rbdStepDeform');
+  return AGS_STEP_KEYS[id] ? t(lang(), AGS_STEP_KEYS[id]) : id;
+}
 
 function agsMasterReport(pipeline, result) {
   const st = pipeline.state;
-  const rows = MASTER_STEPS.map((id, i) => {
+  // Iterate THIS run's steps (7, or 8 with the leading 'deform' step) —
+  // never the fixed MASTER_STEPS, or the deform row would be missing.
+  const steps = st.steps || MASTER_STEPS;
+  const rows = steps.map((id, i) => {
     const s = st.stepStatus[id];
     const d = st.stepDetail[id] || {};
     let detail = '';
+    // Bước chưa chạy (pending — pipeline dừng ở bước trước): KHÔNG hiện
+    // số mặc định của bước đó ("0% → 0%", "đã ≥ 70, bỏ qua"...) vì số đó
+    // không phải kết quả đo — chỉ hiện dấu chờ.
+    if (s === 'pending') {
+      return [`${i + 1}. ${agsStepLabel(id)}`, '·'];
+    }
+    if (id === 'deform') {
+      if (d.skipped) detail = d.reason || '';
+      else if (Array.isArray(d.steps)) detail = d.fixed ? t(lang(), 'rbdDeformDoneRounds', { rounds: d.rounds }) : t(lang(), 'rbdDeformUnfixedRounds', { rounds: d.rounds, count: (d.unfixable || []).length });
+      else if (d.jointsBefore && d.jointsBefore.length) detail = t(lang(), 'rbdDeformBefore', { joints: d.jointsBefore.map((j) => `${j.name} ${j.deg}°`).join(', '), result: d.fixed ? t(lang(), 'rbdDeformBeforeFixed') : t(lang(), 'rbdDeformBeforeUnfixed') });
+      // Bước deform FAIL mà không có số đo nào (vd. chưa có model — catch
+      // của runStep ghi đè stepDetail thành {error}): không được ghi
+      // "Không biến dạng" (chưa đo thì không biết) — để hậu tố lỗi nói rõ.
+      else detail = s === 'failed' ? t(lang(), 'rbdNotMeasured') : t(lang(), 'rbdNoDeform');
+    }
     if (id === 'rig') detail = d.joints ? t(lang(), 'agsBones', { n: d.joints }) : '';
     if (id === 'testrig') detail = d.score != null ? t(lang(), 'agsTestRigDetail', { score: d.score, poses: d.posesPassed, total: d.posesTotal }) : '';
     if (id === 'autogen') detail = d.after ? `${d.before?.score ?? '?'} → ${d.after.score}/100` : (d.reason || t(lang(), 'agsAutogenSkipped'));
@@ -2797,14 +2873,19 @@ function agsMasterReport(pipeline, result) {
 
 async function onAgsMaster() {
   if (!state.character) { toast(t(lang(), 'agsNoCharacter')); return; }
+  if (agsMasterRunning) { toast(t(lang(), 'rbdAutoGenBusy')); return; }
+  agsMasterRunning = true;
   const bar = agsBar();
   agsMasterController = new AbortController();
   bar.onCancel = () => agsMasterController.abort();
   $('btn-ags-retry').hidden = true;
   agsMasterFailedStep = null;
-  bar.start(MASTER_STEPS.length, t(lang(), 'agsMasterBtn'));
-  agsStatus('');
-  const pipeline = createMasterPipeline(masterApi(bar), { signal: agsMasterController.signal });
+  // Bước deform đi ĐẦU khi công tắc Rigbiendang bật (8 bước thay vì 7).
+  const includeDeform = !!state.rigbiendangInAutoGen;
+  const steps = masterSteps(includeDeform);
+  bar.start(steps.length, t(lang(), 'agsMasterBtn'));
+  agsResetRun();
+  const pipeline = createMasterPipeline(masterApi(bar, steps), { signal: agsMasterController.signal, includeDeformFix: includeDeform });
   agsMasterPipeline = pipeline;
   const result = await pipeline.runAll();
   if (result.ok) bar.complete();
@@ -2815,18 +2896,24 @@ async function onAgsMaster() {
     $('btn-ags-retry').hidden = false;
   }
   agsMasterReport(pipeline, result);
+  agsMasterRunning = false;
   renderAll();
 }
 
 async function onAgsRetry() {
   if (!agsMasterPipeline || !agsMasterFailedStep) return;
+  if (agsMasterRunning) { toast(t(lang(), 'rbdAutoGenBusy')); return; }
+  agsMasterRunning = true;
   const bar = agsBar();
   agsMasterController = new AbortController();
   bar.onCancel = () => agsMasterController.abort();
   $('btn-ags-retry').hidden = true;
   const failedStep = agsMasterFailedStep;
   agsMasterFailedStep = null;
-  bar.start(MASTER_STEPS.length, `${t(lang(), 'agsRetryBtn')} — ${agsStepLabel(failedStep)}`);
+  // Retry chạy lại đúng danh sách bước của lần chạy gốc (kể cả deform).
+  const steps = agsMasterPipeline.state.steps || MASTER_STEPS;
+  bar.start(steps.length, `${t(lang(), 'agsRetryBtn')} — ${agsStepLabel(failedStep)}`);
+  agsResetRun();
   const result = await agsMasterPipeline.retryFrom(failedStep);
   if (result.ok) bar.complete();
   else if (result.cancelled) bar.cancel();
@@ -2836,7 +2923,800 @@ async function onAgsRetry() {
     $('btn-ags-retry').hidden = false;
   }
   agsMasterReport(agsMasterPipeline, result);
+  agsMasterRunning = false;
   renderAll();
+}
+
+// ---------- Rigbiendang — nút "Rigbiendang" + tích vào Auto Gen + guard phát clip ----------
+// Module lõi js/rigbiendang.js (builder lõi, test 69/0): detectDeformation
+// (SYNC), runGates/fixDeformation (ASYNC — phải await), mountRigbiendangButton.
+// Trang KHÔNG import tĩnh module này: load động trong loadRigbiendang()
+// để trang vẫn boot được nếu module chưa có/bị lỗi — khi đó nút fallback
+// báo rõ lý do thay vì crash, và bước deform của Auto Gen được bỏ qua
+// (xem masterApi.fixDeformation).
+// Adapter ctx truyền cho module (và sau này cho engine Auto AI
+// js/autogen-ai-fix.js — xem runRigbiendangStep) phải ĐỦ callback:
+// resetPose/getPose/getRestPose/setJointPose/runNeckCheck/runMapping/
+// runTestRig (trả MEASUREMENT ĐẦY ĐỦ có poseChecks — nếu chỉ trả {score}
+// thì cổng poses = unmeasured, gates pass=false giả) + rebind/
+// runNeckAutofix/fixPose/form/positions/height/boneNames. Callback nào
+// không lấy được thì adapter trả {ok:false, reason} để engine ghi
+// unfixable thay vì bịa (xem từng adapter dưới).
+let rigbiendangMod = null;
+let rigbiendangLoadError = null;
+let rigbiendangHandle = null;   // handle mountRigbiendangButton trả về
+let rigbiendangLastFix = null;  // kết quả fix gần nhất (button + Auto Gen)
+let rigbiendangLastReport = ''; // text báo cáo gần nhất (theo dõi #rigbiendang-report)
+let rigbiendangAutoAiMod = null;      // engine js/autogen-ai-fix.js (import động lúc mount)
+let rigbiendangAutoAiRunning = false; // lần chạy Auto AI bằng tay đang chạy (chống bấm đúp)
+let rigbiendangAutoAiController = null; // AbortController của lần chạy tay (nút Hủy)
+let rigbiendangRunActive = false;     // CÓ lần chạy Rigbiendang đang chạy
+// (tay / Auto Gen / guard-engine): guard phát clip không được ghi đè dòng
+// trạng thái hay resetPose chen ngang trong lúc đó.
+const RIGBIENDANG_DEG = 15;     // ngưỡng khớp lệch — module export DEFORM_DEG, đây là fallback khi module chưa load
+
+async function loadRigbiendang() {
+  if (rigbiendangMod) return rigbiendangMod;
+  if (rigbiendangLoadError) throw rigbiendangLoadError;
+  try {
+    rigbiendangMod = await import('./rigbiendang.js');
+    return rigbiendangMod;
+  } catch (e) {
+    rigbiendangLoadError = e;
+    throw e;
+  }
+}
+function rigbiendangDeg() { return (rigbiendangMod && rigbiendangMod.DEFORM_DEG) || RIGBIENDANG_DEG; }
+
+// Tư thế hiện tại: map tên xương -> [x, y, z] ĐỘ (THREE rotation là radian).
+function rigbiendangCurrentPose() {
+  if (!viewer || !viewer.model) return null;
+  const pose = {};
+  viewer.model.traverse((o) => {
+    if (!o.isBone) return;
+    pose[o.name] = [
+      THREE.MathUtils.radToDeg(o.rotation.x),
+      THREE.MathUtils.radToDeg(o.rotation.y),
+      THREE.MathUtils.radToDeg(o.rotation.z),
+    ];
+  });
+  return pose;
+}
+// Tư thế nghỉ: snapshot restPose của Viewer (position/quaternion lúc
+// load/bind — resetPose khôi phục đúng cái này, không zero bừa).
+function rigbiendangRestPose() {
+  if (!viewer || !viewer.model) return null;
+  const pose = {};
+  const e = new THREE.Euler();
+  viewer.model.traverse((o) => {
+    if (!o.isBone) return;
+    const rest = viewer.restPose.get(o);
+    const q = rest ? rest.quaternion : o.quaternion;
+    e.setFromQuaternion(q, 'XYZ');
+    pose[o.name] = [
+      THREE.MathUtils.radToDeg(e.x),
+      THREE.MathUtils.radToDeg(e.y),
+      THREE.MathUtils.radToDeg(e.z),
+    ];
+  });
+  return pose;
+}
+// setJointPose(name, restValue): restValue là giá trị pose gốc ĐÚNG DẠNG
+// như trong map rest (Euler độ [x,y,z] hoặc quaternion [x,y,z,w]/object)
+// — gán lại y nguyên vào xương (module fixDeformation truyền đúng giá trị
+// nó đọc từ rest). Vị trí cũng về đúng vị trí nghỉ.
+function rigbiendangSetJointPose(name, restValue) {
+  if (!viewer || !viewer.model || restValue == null) return false;
+  let bone = null;
+  viewer.model.traverse((o) => { if (!bone && o.isBone && o.name === name) bone = o; });
+  if (!bone) return false;
+  if (Array.isArray(restValue) && restValue.length === 4) {
+    bone.quaternion.set(restValue[0], restValue[1], restValue[2], restValue[3]);
+  } else if (restValue && typeof restValue === 'object' && 'w' in restValue && 'x' in restValue) {
+    bone.quaternion.set(restValue.x, restValue.y, restValue.z, restValue.w);
+  } else if (Array.isArray(restValue) && restValue.length === 3) {
+    bone.rotation.set(
+      THREE.MathUtils.degToRad(restValue[0]),
+      THREE.MathUtils.degToRad(restValue[1]),
+      THREE.MathUtils.degToRad(restValue[2]));
+  } else if (restValue && typeof restValue === 'object' && 'x' in restValue && 'y' in restValue && 'z' in restValue) {
+    bone.rotation.set(
+      THREE.MathUtils.degToRad(restValue.x),
+      THREE.MathUtils.degToRad(restValue.y),
+      THREE.MathUtils.degToRad(restValue.z));
+  } else return false;
+  const rest = viewer.restPose.get(bone);
+  if (rest) bone.position.copy(rest.position);
+  return true;
+}
+// Lệch mesh (mm, p95): vị trí đỉnh skinned mesh hiện tại so với lúc nghỉ.
+// Tính đúng skinning trên CPU (bindMatrix + boneMatrices + bindMatrixInverse
+// + matrixWorld — đúng công thức shader của three.js): lấy mẫu verts hiện
+// tại -> resetPose -> lấy mẫu verts nghỉ -> khôi phục tư thế (lưu
+// quaternion/position từng xương trước khi reset, gán lại sau — toàn bộ
+// trong 1 block đồng bộ nên không có khung hình nào render ở giữa, không
+// nháy hình). Không có skinned mesh -> null (không đo được, module chỉ
+// dùng khớp; KHÔNG bịa số 0).
+function rigbiendangSampleSkinnedPoints(mesh, maxPts) {
+  const g = mesh.geometry;
+  const pos = g.attributes.position;
+  const si = g.attributes.skinIndex, sw = g.attributes.skinWeight;
+  if (!pos || !si || !sw || !mesh.skeleton || !mesh.bindMatrix || !mesh.bindMatrixInverse) return null;
+  mesh.updateMatrixWorld(true);
+  mesh.skeleton.update();
+  const bm = new THREE.Matrix4(), tmp = new THREE.Vector3(), v = new THREE.Vector3(), acc = new THREE.Vector3();
+  const pts = [];
+  const step = Math.max(1, Math.floor(pos.count / Math.min(pos.count, maxPts)));
+  for (let i = 0; i < pos.count && pts.length < maxPts; i += step) {
+    v.fromBufferAttribute(pos, i).applyMatrix4(mesh.bindMatrix);
+    acc.set(0, 0, 0);
+    for (let k = 0; k < 4; k++) {
+      const w = sw.getComponent(i, k);
+      if (!w) continue;
+      bm.fromArray(mesh.skeleton.boneMatrices, si.getComponent(i, k) * 16);
+      tmp.copy(v).applyMatrix4(bm).multiplyScalar(w);
+      acc.add(tmp);
+    }
+    acc.applyMatrix4(mesh.bindMatrixInverse).applyMatrix4(mesh.matrixWorld);
+    pts.push([acc.x, acc.y, acc.z]);
+  }
+  return pts;
+}
+function rigbiendangMeshDeviationMm() {
+  if (!viewer || !viewer.model || !characterObj) return null;
+  const saved = [];
+  viewer.model.traverse((o) => { if (o.isBone) saved.push([o, o.quaternion.clone(), o.position.clone()]); });
+  const sample = () => {
+    const pts = [];
+    characterObj.traverse((o) => {
+      if (pts.length >= 2000) return;
+      if (!o.isSkinnedMesh) return;
+      const p = rigbiendangSampleSkinnedPoints(o, 2000 - pts.length);
+      if (p) pts.push(...p);
+    });
+    return pts;
+  };
+  const cur = sample();
+  viewer.resetPose();
+  const rest = sample();
+  for (const [o, q, p] of saved) { o.quaternion.copy(q); o.position.copy(p); }
+  viewer.model.updateMatrixWorld(true);
+  if (!cur.length || cur.length !== rest.length) return null;
+  const ds = [];
+  for (let i = 0; i < cur.length; i++) {
+    ds.push(Math.hypot(cur[i][0] - rest[i][0], cur[i][1] - rest[i][1], cur[i][2] - rest[i][2]) * 1000);
+  }
+  ds.sort((a, b) => a - b);
+  return Math.round(ds[Math.floor(ds.length * 0.95)] * 10) / 10; // p95, mm
+}
+
+// Cổng Test Rig — TRẢ MEASUREMENT ĐẦY ĐỦ (measureTestRigAsync: có
+// poseChecks) để cổng poses của runGates đo được thật. Đồng thời refresh
+// panel Validation + Details bằng số mới (không xóa rigAccepted: đo lại
+// sau khi sửa tư thế không làm mất việc user đã chấp nhận skeleton).
+let rigbiendangLastMeasure = null;
+async function rigbiendangMeasureTestRig() {
+  const m = await measureTestRigAsync(collectTestRigInput(), {});
+  rigbiendangLastMeasure = m;
+  state.testRig = scoreTestRig(m);
+  state.poseChecks = m.poseChecks;
+  state.testRigUnmeasured = m.unmeasured;
+  state.testRigSkinSource = m.skinSource;
+  renderAll();
+  return m;
+}
+function rigbiendangMappingResult() {
+  return retargetMapping();
+}
+function rigbiendangNeckResult() {
+  if (!state.character) return null;
+  const neck = checkNeckHeadGeometry(state.character.positionsFull || state.character.positions, state.character.height);
+  state.neckCheck = neck; // làm mới dòng "Kiểm tra cổ" ở panel Details
+  return neck;
+}
+// rebind — chỉ làm được trên rig đã generate + bind (recomputeSkinAndRebind
+// cần state.generatedRig.joints). Rig import sẵn (Mixamo/UniRig) không có
+// generatedRig -> {ok:false} để engine ghi unfixable.
+async function rigbiendangRebind() {
+  if (!state.generatedRig || !state.autoRigBound || !characterObj) {
+    return { ok: false, reason: t(lang(), 'rbdRebindOnlyGenerated') };
+  }
+  try {
+    const r = await recomputeSkinAndRebind({ state, characterObj });
+    return { ok: true, unweighted: r.unweighted, bones: r.bones };
+  } catch (e) {
+    return { ok: false, reason: e.message || String(e) };
+  }
+}
+// runNeckAutofix — tính + áp fix cổ thật (computeNeckAutofix +
+// applyNeckAutofixToViewer, y hệt nút neck-autofix) rồi đo lại. Fix bị từ
+// chối (không giấu được geometry) -> {ok:false, reason} để engine báo rõ.
+async function rigbiendangNeckAutofix() {
+  if (!state.character || !characterObj) return { ok: false, reason: t(lang(), 'rbdNoModel') };
+  const neckPos = state.character.positionsFull || state.character.positions;
+  const res = computeNeckAutofix(neckPos, state.character.height, {
+    check: state.neckCheck || undefined,
+    hasRig: (state.character.skinnedMeshes || 0) > 0,
+  });
+  if (!res.ok) return { ok: false, status: res.status, reason: res.reason };
+  const before = res.countsBefore;
+  applyNeckAutofixToViewer(res);
+  const neck = checkNeckHeadGeometry(state.character.positionsFull || state.character.positions, state.character.height);
+  state.neckCheck = neck;
+  renderAll();
+  return {
+    ok: neck.usable, status: res.status, reason: res.reason,
+    countsBefore: before, countsAfter: { neck: neck.neck.counts, head: neck.head.counts },
+  };
+}
+// fixPose(poseId) — engine Auto AI gọi khi 1 pose trong 14 pose Test Rig
+// fail (poseId vd 'squat', 'armL-raise-120'). Cách sửa thật duy nhất trên
+// trang này là Auto Gen refit (autoGenRig): chỉnh khớp + skin lại tới khi
+// pose đạt — cùng máy với bước autogen của master (xem
+// masterApi.autoGenRefit; bản sao logic áp kết quả ở đây vì adapter không
+// gọi được closure masterApi). Rig import sẵn không có khớp generate để
+// chỉnh -> {ok:false} để engine ghi unfixable thay vì bịa.
+async function rigbiendangFixPose(poseId) {
+  if (!poseId) return { ok: false, reason: t(lang(), 'rbdFixPoseNoId') };
+  const joints = currentRigJoints();
+  if (!joints || !joints.length) return { ok: false, reason: t(lang(), 'rbdFixPoseNoRig', { pose: poseId }) };
+  if (!state.generatedRig) {
+    return { ok: false, reason: t(lang(), 'rbdFixPoseImported', { pose: poseId }) };
+  }
+  const before = measureTestRig(collectTestRigInput());
+  const beforePose = before.poseChecks.results.find((r) => r.id === poseId);
+  if (beforePose && beforePose.passed) return { ok: true, detail: t(lang(), 'rbdFixPosePassed', { pose: poseId }) };
+  try {
+    const input = collectTestRigInput();
+    const res = await autoGenRigChunked(input, joints, {});
+    state.autogenOriginal = { joints: res.originalJoints, skinJoints: input.skinJoints ? [...input.skinJoints] : null, skinWeights: input.skinWeights ? [...input.skinWeights] : null };
+    state.autogen = res;
+    applyRigToViewer(res.joints, res.skinJoints, res.skinWeights);
+    state.similarityResults = {};
+    state.testRig = res.afterFull.tr;
+    state.poseChecks = res.afterFull.m.poseChecks;
+    state.testRigUnmeasured = res.afterFull.m.unmeasured;
+    state.testRigSkinSource = res.afterFull.m.skinSource;
+    state.rigAccepted = false;
+    renderAll();
+    const after = measureTestRig(collectTestRigInput());
+    const afterPose = after.poseChecks.results.find((r) => r.id === poseId);
+    if (afterPose && afterPose.passed) {
+      return { ok: true, detail: t(lang(), 'rbdFixPoseRefitDone', { pose: poseId, before: res.before.score, after: res.after.score }) };
+    }
+    return { ok: false, reason: t(lang(), 'rbdFixPoseStillFail', { pose: poseId, p95: afterPose ? afterPose.p95 : '?', max: afterPose ? afterPose.max : '?' }) };
+  } catch (e) {
+    return { ok: false, reason: t(lang(), 'rbdFixPoseRefitError', { pose: poseId, error: e.message || e }) };
+  }
+}
+// form — dạng cơ thể cho engine (string: 'human' | 'quadruped' |
+// 'monster-biped' | ...). Ưu tiên kết quả guard đã đo
+// (window.__quadGuard.rigForm, inline script animation.html), không thì đo
+// lại từ bbox + verts bằng detectQuadruped (y hệt guard).
+function rigbiendangBodyForm() {
+  const rf = window.__quadGuard && window.__quadGuard.rigForm;
+  if (rf && rf.form && rf.form !== 'unknown') return rf.form;
+  if (!characterObj) return 'unknown';
+  try {
+    const box = characterWorldBBox(characterObj);
+    const bbox = { min: box.min, max: box.max };
+    const positions = [];
+    characterObj.updateMatrixWorld(true);
+    const v = new THREE.Vector3();
+    characterObj.traverse((o) => {
+      if (positions.length >= 4000) return;
+      const attr = (o.isMesh || o.isSkinnedMesh) && o.geometry && o.geometry.attributes
+        ? o.geometry.attributes.position : null;
+      if (!attr) return;
+      const step = Math.max(1, Math.floor(attr.count / 1000));
+      for (let i = 0; i < attr.count && positions.length < 4000; i += step) {
+        v.fromBufferAttribute(attr, i).applyMatrix4(o.matrixWorld);
+        positions.push([v.x, v.y, v.z]);
+      }
+    });
+    const det = detectQuadruped(bbox, positions);
+    return det.isQuadruped ? 'quadruped' : 'human';
+  } catch (e) { return 'unknown'; }
+}
+
+// Bộ adapter đầy đủ truyền cho fixDeformation (module) và sau này cho
+// engine Auto AI (autoFix). Dữ liệu thô positions/height/boneNames để
+// engine có fallback khi callback thiếu. Xây mới mỗi lần gọi (form +
+// mapping + neck luôn là số mới nhất, không dùng ctx cũ).
+function rigbiendangCtx() {
+  return {
+    getPose: () => rigbiendangCurrentPose(),
+    getRestPose: () => rigbiendangRestPose(),
+    // Nút bấm / Auto Gen sửa tư thế TĨNH: stop() = resetPose + dừng phát.
+    // (Guard phát clip dùng resetPose trực tiếp, xem repairPlaybackPose.)
+    resetPose: () => { viewer.stop(); },
+    setJointPose: (name, restValue) => rigbiendangSetJointPose(name, restValue),
+    getMeshDeviationMm: () => rigbiendangMeshDeviationMm(),
+    runTestRig: () => rigbiendangMeasureTestRig(),
+    runMapping: () => rigbiendangMappingResult(),
+    runNeckCheck: () => rigbiendangNeckResult(),
+    rebind: () => rigbiendangRebind(),
+    runNeckAutofix: () => rigbiendangNeckAutofix(),
+    fixPose: (poseId) => rigbiendangFixPose(poseId),
+    form: rigbiendangBodyForm(),
+    positions: state.character ? (state.character.positionsFull || state.character.positions) : null,
+    height: state.character ? state.character.height : null,
+    boneNames: state.character ? state.character.bones : null,
+    onAutoGenChange: (enabled) => { state.rigbiendangInAutoGen = !!enabled; },
+  };
+}
+
+// Dòng trạng thái biến dạng (#rigbiendang-status): sau mỗi lần fix, cập
+// nhật PASS/FAIL THẬT từ gates trả về — không để text cũ ("Đang kiểm
+// tra…") hay text của lần fix trước. Chịu cả hai dạng kết quả: dạng cũ
+// fixDeformation ({fixed, deformedAfter, gates, reason}) và dạng mới
+// autoFix ({fixed, rounds, steps, gates, unfixable, cancelled}).
+function rigbiendangRefreshStatus(res) {
+  const el = $('rigbiendang-status');
+  if (!el || !res) return;
+  if (res.cancelled) {
+    el.textContent = t(lang(), 'rbdCancelled');
+    return;
+  }
+  if (res.gates) {
+    const g = res.gates;
+    el.textContent = `Rigbiendang: ${res.fixed ? t(lang(), 'rbdStatusFixed') : t(lang(), 'rbdStatusUnfixed')} — `
+      + `Test Rig ${g.testRig.score ?? '?'} ${g.testRig.pass ? 'PASS' : 'FAIL'} · `
+      + `Mapping ${g.mapping.pct ?? '?'}% ${g.mapping.pass ? 'PASS' : 'FAIL'} · `
+      + `Neck ${g.neck.pass ? 'PASS' : 'FAIL'} · `
+      + `Poses ${g.poses.passed}/${g.poses.total} ${g.poses.pass ? 'PASS' : 'FAIL'}`;
+  } else if (res.reason) {
+    el.textContent = `Rigbiendang: ${res.reason}`;
+  } else if (Array.isArray(res.unfixable) && res.unfixable.length) {
+    // autoFix không đo được gates (chưa có model): lý do thật nằm ở
+    // unfixable[0], không phải ở trường reason (không có).
+    el.textContent = `Rigbiendang: ${res.unfixable[0].reason || t(lang(), 'rbdStatusUnmeasured')}`;
+  }
+}
+
+// Cập nhật dòng trạng thái CHỈ từ gates (đường onStatusUpdate của engine:
+// attachAutoAi gọi sau mỗi lần sửa xong, gates là số đo thật mới nhất).
+// gates.pass=true (engine chỉ báo fixed khi gates PASS) -> "Đã sửa".
+function rigbiendangRefreshStatusFromGates(gates) {
+  const el = $('rigbiendang-status');
+  if (!el) return;
+  if (!gates) {
+    el.textContent = t(lang(), 'rbdGatesUnmeasured');
+    return;
+  }
+  rigbiendangRefreshStatus({ fixed: gates.pass === true, gates });
+}
+
+// Nhập nhân vật mới: trạng thái Rigbiendang của nhân vật cũ KHÔNG được ở
+// lại (số cũ gây hiểu nhầm là kết quả của nhân vật mới — lỗi "trạng thái
+// cũ": #rigbiendang-status + #rigbiendang-report giữ nguyên kết quả của
+// nhân vật trước sau khi nhập nhân vật mới).
+function rigbiendangResetForNewCharacter() {
+  rigbiendangLastFix = null;
+  rigbiendangLastMeasure = null;
+  rigbiendangLastReport = '';
+  rigbiendangPlaybackChecks.length = 0;
+  rigbiendangEngineRepairedClips.clear();
+  const statusEl = $('rigbiendang-status');
+  if (statusEl) statusEl.textContent = t(lang(), 'rbdNotCheckedYet');
+  const reportEl = $('rigbiendang-report');
+  if (reportEl) reportEl.textContent = t(lang(), 'rbdNotChecked');
+  const planEl = $('rigbiendang-plan');
+  if (planEl) planEl.textContent = '';
+  if (window.__rigbiendang) window.__rigbiendang.lastPlaybackCheck = null;
+}
+
+// Adapter cho ENGINE Auto AI (js/autogen-ai-fix.js): cùng callbacks với
+// rigbiendangCtx() nhưng form/positions/height/boneNames là GETTER —
+// attachAutoAi giữ MỘT ctx cho mọi lần bấm, nên giá trị tĩnh chụp lúc
+// mount sẽ cũ sau khi nhập nhân vật mới; getter đo lại mỗi lần engine
+// đọc. signal cũng là getter: mỗi lần bấm tạo AbortController mới, nút
+// Hủy abort đúng lần chạy đó. onStatusUpdate cập nhật #rigbiendang-status
+// bằng gates PASS/FAIL thật sau mỗi lần sửa.
+function rigbiendangAutoAiCtx() {
+  const ctx = rigbiendangCtx();
+  return {
+    ...ctx,
+    get form() { return rigbiendangBodyForm(); },
+    get positions() { return state.character ? (state.character.positionsFull || state.character.positions) : null; },
+    get height() { return state.character ? state.character.height : null; },
+    get boneNames() { return state.character ? state.character.bones : null; },
+    get signal() { return rigbiendangAutoAiController ? rigbiendangAutoAiController.signal : null; },
+    onStatusUpdate: (gates) => rigbiendangRefreshStatusFromGates(gates),
+    planContainer: $('rigbiendang-plan'),
+  };
+}
+
+// Chạy sửa bằng tay từ nút: ưu tiên engine Auto AI (attachAutoAi đã thay
+// handle.run bằng runAutoAi), fallback fixDeformation thường của mount khi
+// engine chưa gắn được. Chống bấm đúp (cờ + disable nút) vì runAutoAi của
+// engine không có guard chống chạy chồng nhau; Hủy qua AbortController.
+async function runRigbiendangAutoAi() {
+  if (rigbiendangAutoAiRunning) return;
+  if (!rigbiendangHandle || typeof rigbiendangHandle.run !== 'function') return;
+  const btn = rigbiendangHandle.button;
+  const cancelBtn = $('btn-rigbiendang-cancel');
+  const statusEl = $('rigbiendang-status');
+  rigbiendangAutoAiRunning = true;
+  rigbiendangRunActive = true;
+  if (btn) btn.disabled = true;
+  if (cancelBtn) cancelBtn.hidden = false;
+  if (statusEl) statusEl.textContent = t(lang(), 'rbdRunning');
+  rigbiendangAutoAiController = new AbortController();
+  try {
+    const run = (typeof rigbiendangHandle.runAutoAi === 'function')
+      ? rigbiendangHandle.runAutoAi : rigbiendangHandle.run;
+    const res = await run();
+    rigbiendangLastFix = res;
+    rigbiendangRefreshStatus(res);
+  } catch (e) {
+    if (statusEl) statusEl.textContent = t(lang(), 'rbdError', { error: e && e.message ? e.message : e });
+  } finally {
+    rigbiendangAutoAiRunning = false;
+    rigbiendangRunActive = false;
+    rigbiendangAutoAiController = null;
+    if (btn) btn.disabled = false;
+    if (cancelBtn) cancelBtn.hidden = true;
+  }
+}
+
+// Gắn nút bằng mount() của module (nút đúng tên "Rigbiendang", chú thích
+// "Sửa biến dạng", công tắc "Tích vào Auto Gen" — cả 3 đều do module tạo,
+// trang không tự vẽ lại để khỏi lệch contract). Sau mount, gắn engine
+// Auto AI (js/autogen-ai-fix.js) bằng attachAutoAi lên handle trả về:
+// nút bấm chạy autoFix (kế hoạch AI hiện ở #rigbiendang-plan + báo cáo),
+// trạng thái PASS/FAIL thật cập nhật qua onStatusUpdate.
+// LƯU Ý — vì sao KHÔNG dùng thẳng click handler của attachAutoAi:
+// (Việc clone-replace nút trước khi attach vẫn giữ: cloneNode không sao
+// chép listener nên nút mới chắc chắn không còn listener bubble của
+// mount — hành vi không phụ thuộc vào việc trình duyệt nào chạy capture
+// hay bubble trước ở target.)
+// Đo thật trên Chromium headless-shell (probe-animation.js §0): listener
+// capture đăng ký SAU vẫn chạy TRƯỚC listener bubble đăng ký trước ở
+// target — nên dùng thẳng handler của attach cũng không chạy chồng với
+// listener của mount. Lý do duy nhất dùng onclick guarded là runAutoAi
+// của engine không có guard chống BẤM ĐÚP (2 lần bấm nhanh = 2 lần
+// autoFix chồng nhau, cùng đo + cùng sửa một tư thế). Vì vậy lúc attach,
+// handle.button được tạm đặt null để attach KHÔNG đăng ký click handler
+// của nó; nút chạy qua runRigbiendangAutoAi() có cờ + disable + Hủy ở
+// trên. attachAutoAi vẫn được dùng đúng contract của nó: thay handle.run
+// bằng runAutoAi + hiện kế hoạch + onStatusUpdate.
+async function mountRigbiendang() {
+  const box = $('rigbiendang-box');
+  if (!box) return;
+  try {
+    const mod = await loadRigbiendang();
+    rigbiendangHandle = mod.mountRigbiendangButton(box, rigbiendangCtx());
+    // Nút chạy qua runRigbiendangAutoAi() (guarded) — gắn NGAY, trước khi
+    // import engine, để nút không bao giờ chết nếu import engine lỗi.
+    const oldBtn = rigbiendangHandle.button;
+    const newBtn = oldBtn.cloneNode(true);
+    oldBtn.replaceWith(newBtn);
+    rigbiendangHandle.button = newBtn;
+    newBtn.onclick = () => { void runRigbiendangAutoAi(); };
+    // Chỗ hiện kế hoạch AI (renderPlan vẽ vào đây, giữ lại sau khi chạy
+    // xong thay vì bị báo cáo cuối ghi đè) + nút Hủy lần chạy tay.
+    if (!$('rigbiendang-plan')) {
+      const planEl = document.createElement('div');
+      planEl.id = 'rigbiendang-plan';
+      planEl.className = 'rigbiendang-report';
+      box.appendChild(planEl);
+    }
+    if (!$('btn-rigbiendang-cancel')) {
+      const cancelBtn = document.createElement('button');
+      cancelBtn.id = 'btn-rigbiendang-cancel';
+      cancelBtn.textContent = t(lang(), 'cancel');
+      cancelBtn.hidden = true;
+      cancelBtn.style.marginLeft = '6px';
+      cancelBtn.onclick = () => { if (rigbiendangAutoAiController) rigbiendangAutoAiController.abort(); };
+      box.appendChild(cancelBtn);
+    }
+    try {
+      const engine = await import('./autogen-ai-fix.js');
+      const btn = rigbiendangHandle.button;
+      rigbiendangHandle.button = null; // bỏ qua click handler của attach (xem chú thích trên)
+      engine.attachAutoAi(rigbiendangHandle, rigbiendangAutoAiCtx());
+      rigbiendangHandle.button = btn;
+      rigbiendangAutoAiMod = engine;
+    } catch (e) {
+      // Engine lỗi: nút vẫn chạy fixDeformation thường của mount (handle.run
+      // gốc vẫn còn) — báo rõ trong dòng trạng thái thay vì im lặng.
+      const statusEl = $('rigbiendang-status');
+      if (statusEl) statusEl.textContent = t(lang(), 'rbdAutoAiNotAttached', { error: e.message || e });
+    }
+  } catch (e) {
+    const btn = document.createElement('button');
+    btn.id = 'btn-rigbiendang';
+    btn.textContent = 'Rigbiendang';
+    const note = document.createElement('span');
+    note.className = 'rigbiendang-note';
+    note.textContent = t(lang(), 'rbdNote');
+    const label = document.createElement('label');
+    label.className = 'rigbiendang-autogen';
+    const cb = document.createElement('input');
+    cb.type = 'checkbox';
+    cb.id = 'chk-rigbiendang-autogen';
+    cb.onchange = () => { state.rigbiendangInAutoGen = !!cb.checked; };
+    const cbText = document.createElement('span');
+    cbText.textContent = t(lang(), 'rbdAutoGenLabel');
+    label.append(cb, cbText);
+    const report = document.createElement('div');
+    report.className = 'rigbiendang-report';
+    report.id = 'rigbiendang-report';
+    report.textContent = t(lang(), 'rbdModuleMissing');
+    btn.onclick = () => { report.textContent = t(lang(), 'rbdModuleMissing'); };
+    box.append(btn, note, label, report);
+  }
+  const reportEl = $('rigbiendang-report');
+  if (reportEl && typeof MutationObserver !== 'undefined') {
+    new MutationObserver(() => { rigbiendangLastReport = reportEl.textContent || ''; }).observe(reportEl, { childList: true, characterData: true, subtree: true });
+  }
+}
+
+// ---------- Guard biến dạng TRONG LÚC phát clip ----------
+// Gắn vào ĐƯỜNG ĐỔI CLIP (mọi chỗ gọi viewer.play — kể cả clip ▶, ▶ Phát,
+// Phát lại, mocap preview, retarget play) bằng cách bọc
+// Viewer.prototype.play: sau khi phát, đo góc khớp thật so với góc clip ra
+// lệnh tại thời điểm đó. KHÔNG sửa js/viewer.js (cấm) và KHÔNG phá fix
+// resetPose đã có trong play() — guard chỉ ĐO + sửa phần còn lệch.
+// Cách đo (tránh báo giả): khớp có track so với track tại thời điểm u;
+// khớp không có track phải đứng ở tư thế nghỉ (play() đã resetPose).
+// Ngưỡng lệch > 15° (DEFORM_DEG). Nghi ngờ -> đo xác nhận lần 2 sau
+// 120ms (loại nhiễu lệch 1 khung hình ở clip nhanh) -> còn lệch mới sửa
+// -> đo kiểm lần 3 sau 400ms. Sửa KHÔNG dừng phát: resetPose + snapshot
+// lại base (baseRot/baseY) từ tư thế nghỉ — tick khung sau áp lại đúng
+// track của clip đang phát (viewer.playing giữ nguyên).
+// So sánh clip theo ID thay vì identity: tools/animation.html bọc
+// Viewer.prototype.play BẰNG SCRIPT INLINE (quad-guard + adaptClipToRig
+// trả về clip MỚI đã adapt) — script đó chạy trước khi app.js init()
+// (DOMContentLoaded) nên wrapper của guard nhận clip GỐC còn playing.clip
+// là bản ADAPT (cùng id, khác object). So identity làm guard return sớm
+// mãi mãi (lastPlaybackCheck luôn null) — đo thật 2026-11-30:
+// _rbdLastPlay.procClip === playing.clip là false dù cùng id basic_attack.
+// Đo thật theo playing.clip (bản đang phát) mới đúng.
+function rigbiendangSameClip(a, b) {
+  return a === b || (a != null && b != null && a.id != null && a.id === b.id);
+}
+let rigbiendangGuardInstalled = false;
+const rigbiendangPlaybackChecks = [];
+const rigbiendangEngineRepairedClips = new Set(); // clip id đã sửa bằng
+// engine 1 lần trong phiên (tránh lặp vô hạn sửa -> phát lại -> sửa…);
+// reset khi nhập nhân vật mới (rigbiendangResetForNewCharacter).
+function installPlaybackDeformGuard() {
+  if (rigbiendangGuardInstalled) return;
+  rigbiendangGuardInstalled = true;
+  const origPlay = Viewer.prototype.play;
+  // Kích hoạt kiểm tra theo KHUNG HÌNH (qua viewer.onTick) thay vì chỉ
+  // dựa vào setTimeout: đo thực tế 2026-11-30 trên headless VM — timer
+  // 500ms mất 9,5s mới chạy (throttle ~19x), rAF ~1fps, nên timer 400ms
+  // cũng chậm. Trên máy thật/điện thoại rAF ~60fps nên 6 khung ≈ 0,1s.
+  // tick() gọi onTick(dt) TRƯỚC khi áp track của khung đó, nên tư thế đo
+  // được và p.time đều thuộc cùng một khung — không lệch 1 khung.
+  // Timer 400ms giữ lại làm đường dự phòng; checkPlaybackDeformation
+  // attempt 1 chống ghi trùng theo số thế hệ phát (guardLastGen).
+  // QUAN TRỌNG (sửa 2026-11-30): mọi so sánh clip trong guard phải dùng
+  // rigbiendangSameClip (theo id) — xem ghi chú ở helper đó: playing.clip
+  // là bản adapt, khác object với procClip mà wrapper nhận.
+  let guardPending = null; // { clip, frames } — lần phát đang chờ đo
+  let guardLastGen = 0; // _rbdPlayGen đã đo attempt 1
+  // Ghi đè attempt-1 trùng: timer + onTick có thể cùng kích cho 1 lần phát.
+  const origCheck = checkPlaybackDeformation;
+  Viewer.prototype.play = function (procClip, boneMap, opts) {
+    const ret = origPlay.call(this, procClip, boneMap, opts);
+    const clip = procClip;
+    // Giữ lại tham số phát để lần sửa bằng engine có thể phát LẠI đúng
+    // clip/boneMap/opts sau khi sửa xong. Đếm thế hệ phát: engine dừng
+    // phát (viewer.stop) trong lúc sửa nên không thể dựa vào
+    // viewer.playing để biết user có đổi clip giữa chừng không — số này
+    // chỉ tăng khi có lần play() mới.
+    this._rbdLastPlay = { procClip, boneMap, opts };
+    this._rbdPlayGen = (this._rbdPlayGen || 0) + 1;
+    setTimeout(() => checkPlaybackDeformation(this, clip, 1), 400);
+    guardPending = { clip, frames: 0 };
+    return ret;
+  };
+  // Bọc checkPlaybackDeformation để attempt 1 chỉ ghi 1 lần mỗi thế hệ phát.
+  checkPlaybackDeformation = function (viewer, clip, attempt) {
+    if (attempt === 1) {
+      const gen = viewer._rbdPlayGen || 0;
+      if (gen === guardLastGen) return;
+      guardLastGen = gen;
+    }
+    return origCheck(viewer, clip, attempt);
+  };
+  // app.js không dùng viewer.onTick (chỉ advanced-animation/blender-addons
+  // mới dùng) nên nối an toàn; vẫn gọi lại handler cũ nếu có.
+  const prevOnTick = viewer.onTick;
+  viewer.onTick = (dt) => {
+    if (typeof prevOnTick === 'function') prevOnTick(dt);
+    if (!guardPending) return;
+    const p = viewer.playing;
+    if (!p || !rigbiendangSameClip(p.clip, guardPending.clip)) { guardPending = null; return; }
+    guardPending.frames++;
+    if (guardPending.frames >= 6 || (p.time && p.time > 0.05)) {
+      const clip = guardPending.clip;
+      guardPending = null;
+      checkPlaybackDeformation(viewer, clip, 1);
+    }
+  };
+}
+function rigbiendangPlaybackDeviations(viewer, clip) {
+  const p = viewer.playing;
+  if (!p || !rigbiendangSameClip(p.clip, clip) || !viewer.model) return null;
+  const R2D = 180 / Math.PI;
+  const devs = [];
+  const u = Math.min(1, Math.max(0, p.time / p.clip.duration));
+  // (a) Khớp có track: góc thật so với góc clip ra lệnh tại u.
+  for (const tr of p.clip.tracks || []) {
+    const bone = p.boneMap[tr.bone];
+    if (!bone || tr.unit === 'm' || !tr.times || !tr.times.length) continue;
+    const idx = Math.min(tr.times.length - 1, Math.floor(u * (tr.times.length - 1)));
+    const val = tr.values[idx];
+    const base = bone.userData.baseRot || [0, 0, 0];
+    const ai = tr.axis === 'x' ? 0 : tr.axis === 'y' ? 1 : 2;
+    const expected = base[ai] + val * (Math.PI / 180);
+    const actual = bone.rotation[tr.axis];
+    let dev = Math.abs(actual - expected) * R2D;
+    if (dev > 180) dev = 360 - dev;
+    if (dev > rigbiendangDeg()) devs.push({ bone: tr.bone, name: bone.name, dev: Math.round(dev * 10) / 10, kind: 'track' });
+  }
+  // (b) Khớp KHÔNG có track: phải đứng ở tư thế nghỉ.
+  // So theo XƯƠNG (object), không theo tên key: boneMap chứa cùng 1 xương
+  // dưới 2 key (armL + frontLegL, legL + hindLegL, foreArmL + frontForeL,
+  // calfL + hindCalfL — extendBoneMap gộp cả 2 bộ key, xem packs.js
+  // CLIP_BONE_KEY_CANDIDATES: "sharing the bone is safe"). So theo key thì
+  // chuyển động đúng của clip (tay/chân đung đưa 20–40° lúc chạy) bị tưởng
+  // là biến dạng của khớp "untracked" — đo thật 2026-11-30: basic_run
+  // attempt 1 = 24.3° (đúng đường cong swing 40° của clip), attempt 2 =
+  // 40.9°. Xương đã được track dưới BẤT KỲ key nào thì bỏ qua ở mục này
+  // (mục (a) đã so nó với lệnh clip); mỗi xương chỉ kiểm 1 lần.
+  const trackedBones = new Set();
+  for (const tr of p.clip.tracks || []) {
+    const b = p.boneMap[tr.bone];
+    if (b) trackedBones.add(b);
+  }
+  const checkedBones = new Set();
+  const e = new THREE.Euler();
+  for (const [key, bone] of Object.entries(p.boneMap || {})) {
+    if (!bone || trackedBones.has(bone) || checkedBones.has(bone)) continue;
+    checkedBones.add(bone);
+    const rest = viewer.restPose.get(bone);
+    if (!rest) continue;
+    e.setFromQuaternion(rest.quaternion, 'XYZ');
+    const dev = Math.hypot(
+      Math.abs(bone.rotation.x - e.x) * R2D,
+      Math.abs(bone.rotation.y - e.y) * R2D,
+      Math.abs(bone.rotation.z - e.z) * R2D);
+    if (dev > rigbiendangDeg()) devs.push({ bone: key, name: bone.name, dev: Math.round(dev * 10) / 10, kind: 'untracked' });
+  }
+  return { maxDev: devs.length ? Math.max(...devs.map((d) => d.dev)) : 0, joints: devs };
+}
+function repairPlaybackPose(viewer, playing) {
+  viewer.resetPose();
+  for (const b of Object.values(playing.boneMap || {})) {
+    if (!b) continue;
+    b.userData.baseY = b.position.y;
+    b.userData.baseRot = [b.rotation.x, b.rotation.y, b.rotation.z];
+  }
+}
+function checkPlaybackDeformation(viewer, clip, attempt) {
+  const p = viewer.playing;
+  if (!p || !rigbiendangSameClip(p.clip, clip) || !viewer.model) return;
+  const measured = rigbiendangPlaybackDeviations(viewer, clip);
+  if (!measured) return;
+  const rec = {
+    clip: clip.id || null, at: Date.now(), time: p.time,
+    maxDev: measured.maxDev, joints: measured.joints,
+    repaired: false, attempt,
+  };
+  rigbiendangPlaybackChecks.push(rec);
+  if (window.__rigbiendang) window.__rigbiendang.lastPlaybackCheck = rec;
+  // Đang có lần chạy Rigbiendang khác (nút tay / bước deform Auto Gen /
+  // sửa bằng engine): chỉ GHI SỐ ĐO, không sửa chen ngang, không ghi đè
+  // dòng trạng thái của lần chạy đó (lỗi "trạng thái bị giành": guard
+  // viết "Đang phát …" đè lên "đang chạy Auto AI…" giữa chừng).
+  if (rigbiendangRunActive) return;
+  const statusEl = $('rigbiendang-status');
+  if (!measured.joints.length) {
+    // Sạch: ghi số thật mới nhất (không để text lần kiểm trước).
+    if (statusEl) statusEl.textContent = t(lang(), 'rbdPlayingClean', { clip: clip.id || '', deg: measured.maxDev.toFixed(1) });
+    return;
+  }
+  if (attempt === 1) {
+    // Nghi ngờ — đo xác nhận lần 2 (loại nhiễu 1 khung hình ở clip nhanh).
+    rec.suspect = true;
+    setTimeout(() => checkPlaybackDeformation(viewer, clip, 2), 120);
+    return;
+  }
+  if (attempt === 2) {
+    repairPlaybackPose(viewer, p);
+    rec.repaired = true;
+    rec.repairedJoints = measured.joints.map((j) => j.name);
+    if (statusEl) statusEl.textContent = t(lang(), 'rbdPlayingDeformed', { clip: clip.id || '', joints: measured.joints.map((j) => `${j.name} ${j.dev}°`).join(', ') });
+    setTimeout(() => checkPlaybackDeformation(viewer, clip, 3), 400);
+    return;
+  }
+  // attempt 3: kiểm sau sửa.
+  if (!measured.joints.length) {
+    if (statusEl) statusEl.textContent = t(lang(), 'rbdPlayingCleanAfter', { clip: clip.id || '', deg: measured.maxDev.toFixed(1) });
+    return;
+  }
+  // Vẫn lệch sau sửa nhẹ: sửa bằng ENGINE (Auto AI) rồi phát lại — chỉ 1
+  // lần cho mỗi clip (tránh lặp vô hạn), và chỉ khi clip này vẫn đang phát
+  // (người dùng có thể đã đổi clip khác trong lúc chờ).
+  const clipKey = clip.id || clip.name;
+  if (!rigbiendangEngineRepairedClips.has(clipKey)) {
+    rigbiendangEngineRepairedClips.add(clipKey);
+    void repairPlaybackWithEngine(viewer, clip);
+    return;
+  }
+  if (statusEl) {
+    statusEl.textContent = t(lang(), 'rbdPlayingStillDeformed', { clip: clip.id || '', joints: measured.joints.map((j) => `${j.name} ${j.dev}°`).join(', ') });
+  }
+}
+
+// Sửa biến dạng DAI DẲNG lúc phát clip bằng ENGINE Auto AI rồi phát lại.
+// Vì sao không gọi engine ngay từ lần đo đầu: engine đo tư thế HIỆN TẠI
+// so với rest — tư thế clip đang chạy luôn lệch xa rest (đó là hoạt ảnh,
+// không phải biến dạng) — nên engine chỉ chạy khi sửa nhẹ (resetPose +
+// căn lại base) đã thất bại 2 lần đo. Bước resetPose của engine dừng phát
+// (viewer.stop) rồi đo lại; chỉ phát lại khi tư thế sau sửa đã sạch
+// (không còn unfixable 'Còn lệch…'), nếu không thì báo thật và dừng.
+// Lần chạy này KHÔNG có Hủy (chạy nền sau khi phát hiện lỗi) — ghi rõ ở
+// báo cáo; người dùng vẫn Hủy được lần chạy tay / bước deform Auto Gen.
+async function repairPlaybackWithEngine(viewer, clip) {
+  const p = viewer.playing;
+  if (!p || !rigbiendangSameClip(p.clip, clip)) return;
+  const lastPlay = viewer._rbdLastPlay;
+  if (!lastPlay || !rigbiendangSameClip(lastPlay.procClip, clip)) return;
+  const genAtStart = viewer._rbdPlayGen || 0;
+  const statusEl = $('rigbiendang-status');
+  rigbiendangRunActive = true;
+  if (statusEl) statusEl.textContent = t(lang(), 'rbdPlayingPersistent', { clip: clip.id || '' });
+  let engine = rigbiendangAutoAiMod;
+  try {
+    if (!engine) engine = await import('./autogen-ai-fix.js');
+  } catch (e) {
+    rigbiendangRunActive = false;
+    if (statusEl) statusEl.textContent = t(lang(), 'rbdAutoAiFailed', { error: e.message || e });
+    return;
+  }
+  rigbiendangAutoAiMod = engine;
+  const ctx = rigbiendangAutoAiCtx();
+  ctx.afterClipChange = true;
+  ctx.causeHint = 'pose-bake';
+  let res = null;
+  try {
+    res = await engine.autoFix(ctx, {});
+  } catch (e) {
+    res = { fixed: false, rounds: 0, steps: [], gates: null, unfixable: [{ cause: 'unknown', reason: t(lang(), 'rbdAutoAiError', { error: e && e.message ? e.message : e }) }], cancelled: false };
+  }
+  rigbiendangLastFix = res;
+  const stillDeformed = !!res && (res.deformedAfter === true
+    || (Array.isArray(res.unfixable) && res.unfixable.some((u) => /Còn lệch/.test(String(u.reason || '')))));
+  const rec = {
+    clip: clip.id || null, at: Date.now(), engineRepair: true,
+    engineFixed: !!(res && res.fixed), engineRounds: res ? res.rounds : null,
+    stillDeformed,
+  };
+  rigbiendangPlaybackChecks.push(rec);
+  if (window.__rigbiendang) window.__rigbiendang.lastPlaybackCheck = rec;
+  if (!stillDeformed && (viewer._rbdPlayGen || 0) === genAtStart && !(viewer.playing && !rigbiendangSameClip(viewer.playing.clip, clip))) {
+    // Chưa ai phát clip khác trong lúc engine chạy (engine dừng phát bằng
+    // viewer.stop nên viewer.playing là null — đó là bình thường, không
+    // phải user bấm Stop): phát lại clip từ đầu (play() resetPose lại —
+    // guard sẽ đo lại sau 400ms).
+    viewer.play(lastPlay.procClip, lastPlay.boneMap, lastPlay.opts || {});
+    if (statusEl) statusEl.textContent = t(lang(), 'rbdPlayingRefixed', { clip: clip.id || '' });
+  } else if (!stillDeformed) {
+    // Người dùng đã đổi clip khác trong lúc engine chạy — không phát lại
+    // clip cũ, chỉ cập nhật trạng thái bằng số thật.
+    rigbiendangRefreshStatus(res);
+  } else {
+    rigbiendangRefreshStatus(res);
+    if (statusEl) statusEl.textContent += t(lang(), 'rbdPressToFix');
+  }
+  rigbiendangRunActive = false;
 }
 
 // ---------- item 2 — Auto Gen — Chọn profile tốt nhất ----------
@@ -2846,6 +3726,7 @@ async function onAgsProfile() {
   const controller = new AbortController();
   bar.onCancel = () => controller.abort();
   bar.start(3, t(lang(), 'agsProfileBtn'));
+  agsResetRun();
   try {
     const input = collectTestRigInput();
     const profiles = ['basic35', 'standard64', 'advanced133'];
@@ -2913,6 +3794,7 @@ async function onAgsMapping() {
   const controller = new AbortController();
   bar.onCancel = () => controller.abort();
   bar.start(highCount * 3, t(lang(), 'agsMappingBtn'));
+  agsResetRun();
   try {
     const res = await runMappingFix({ signal: controller.signal, onCandidate: (done, total, label) => bar.setProgress(done, total, label) });
     bar.complete();
@@ -2955,6 +3837,7 @@ async function onAgsWeights() {
   const controller = new AbortController();
   bar.onCancel = () => controller.abort();
   bar.start(3, t(lang(), 'agsWeightsBtn'));
+  agsResetRun();
   try {
     const input = collectTestRigInput();
     // collectTestRigInput only builds segments for an UNBOUND generated
@@ -3039,6 +3922,7 @@ async function onAgsFace() {
   if (!state.character) { toast(t(lang(), 'agsNoCharacter')); return; }
   const bar = agsBar();
   bar.start(1, t(lang(), 'agsFaceBtn'));
+  agsResetRun();
   try {
     const input = collectTestRigInput();
     const joints = currentRigJoints() || [];
@@ -3084,6 +3968,7 @@ async function onAgsLocomotion() {
   const height = state.character.height || 1;
   const bar = agsBar();
   bar.start(1, t(lang(), 'agsLocomotionBtn'));
+  agsResetRun();
   try {
     const clip = generateLocomotionClip({ kind, speed, strideLength: stride, height });
     const slide = measureFootSlide(clip, { speed, strideLength: stride, height, kind });
@@ -3147,18 +4032,31 @@ function autoRigApi() {
       // is the pipeline's own rec() order; the skin detail carries real
       // "done/total verts" for intra-step %.
       const bar = ensureProgressBar('autorig', $('auto-rig-status'));
-      const order = ['check', 'neck', 'prebind', 'generate', 'bind', 'verify', 'testrig', 'autogen', 'mapping', 'smoke', 'done'];
+      // Thứ tự bước THẬT của runAutoRigPipeline (js/auto-rig.js): 'form'
+      // (dạng cơ thể) đứng giữa 'check' và 'neck'. Trước đây order thiếu
+      // 'form' nên bước đó fail (thú 4 chân chưa có module) rơi vào
+      // `idx < 0` và return sớm: thanh kẹt ở 1/11 ≈ 9% + đồng hồ vẫn
+      // chạy — đúng lỗi "thanh neck-check kẹt 9%" ở ảnh user gửi (thực ra
+      // là bước form chết, thanh dừng ở % của bước check vừa xong).
+      const order = ['check', 'form', 'neck', 'prebind', 'generate', 'bind', 'verify', 'testrig', 'autogen', 'mapping', 'smoke', 'done'];
       const idx = order.indexOf(s.id);
+      if (s.status === 'fail') {
+        // Fail luôn dừng thanh, kể cả id bước lạ chưa có trong order (đề
+        // phòng pipeline thêm bước mới) — không bao giờ để thanh kẹt ở %
+        // cũ với đồng hồ vẫn chạy.
+        bar.fail(s.detail || s.label);
+        return;
+      }
       if (idx < 0) return;
       if (s.status === 'run') {
         const m = /(\d+)\s*\/\s*(\d+)/.exec(s.detail || '');
         if (m && +m[2] > 0) bar.setProgress(idx + Math.min(1, +m[1] / +m[2]), order.length, `${s.label}: ${s.detail}`);
-        else bar.setLabel(`${s.label}: ${s.detail || ''}`);
+        // % về ĐẦU bước hiện tại để % luôn theo kịp tên bước, kể cả khi
+        // bước không đo được phần trăm con (bản sửa lỗi kẹt 9% trước đây).
+        else bar.setProgress(idx, order.length, `${s.label}: ${s.detail || ''}`);
       } else if (s.status === 'ok' || s.status === 'skip' || s.status === 'warn') {
         bar.setProgress(idx + 1, order.length, s.label);
         if (s.id === 'done') bar.complete();
-      } else if (s.status === 'fail') {
-        bar.fail(s.detail || s.label);
       }
     },
     collectTestRigInput,
@@ -3174,8 +4072,11 @@ async function onAutoRig() {
   lastAppliedOffsets = null;
   const btn = $('btn-auto-rig');
   btn.disabled = true;
-  // Progress-bar retrofit: start the 11-step bar before the pipeline runs.
-  ensureProgressBar('autorig', $('auto-rig-status')).start(11, t(lang(), 'autoRigBtn'));
+  // Progress-bar retrofit: start the 12-step bar before the pipeline runs
+  // (12 = đúng thứ tự rec() của runAutoRigPipeline, xem autoRigApi).
+  ensureProgressBar('autorig', $('auto-rig-status')).start(12, t(lang(), 'autoRigBtn'));
+  const autoRigStatusEl = $('auto-rig-status');
+  if (autoRigStatusEl) autoRigStatusEl.textContent = `${t(lang(), 'autoRigBtn')}…`;
   state.autoRigReport = null;
   state.bindReport = null;
   bindUndoSnapshot = null;
@@ -3186,7 +4087,17 @@ async function onAutoRig() {
     state.autoRigReport = report;
     if (report.ok) toast(t(lang(), 'autoRigDone', { score: state.testRig?.score ?? report.testRig?.score ?? '?', n: report.bones }));
     else toast(t(lang(), 'autoRigFailed', { reason: report.reason || '' }));
+    // Đai an toàn cho thanh: pipeline trả {ok:false} mà không rec() bước
+    // fail nào (id bước mới chưa có trong order) thì thanh vẫn kẹt ở %
+    // cũ — fail tường minh ở đây. Đã fail qua callback thì fail() là
+    // no-op; không truyền message để giữ nguyên nhãn bước lỗi đã ghi.
+    if (report && !report.ok) ensureProgressBar('autorig', $('auto-rig-status')).fail();
   } catch (e) {
+    // LỖI "thanh kẹt": trước đây catch chỉ toast — thanh tiến độ + dòng
+    // trạng thái ở lại đúng %/nhãn lúc pipeline chết (nhìn như đang chạy
+    // dở). Fail thanh + ghi rõ lỗi vào dòng trạng thái.
+    ensureProgressBar('autorig', $('auto-rig-status')).fail(e.message || String(e));
+    if (autoRigStatusEl) autoRigStatusEl.textContent = t(lang(), 'genericError', { error: e.message || e });
     toast(t(lang(), 'autoRigError', { error: e.message }));
   } finally {
     autoRigRunning = false;
@@ -3211,6 +4122,8 @@ async function onBindMesh() {
   btn.disabled = true;
   // Progress-bar retrofit: start the bar before the bind runs.
   ensureProgressBar('bind', $('bind-status')).start(1, t(lang(), 'bindBtn'));
+  const bindStatusEl = $('bind-status');
+  if (bindStatusEl) bindStatusEl.textContent = `${t(lang(), 'bindBtn')}…`;
   state.bindReport = null;
   let report = null;
   try {
@@ -3228,7 +4141,9 @@ async function onBindMesh() {
         if (s.status === 'run') {
           const m = /(\d+)\s*\/\s*(\d+)/.exec(s.detail || '');
           if (m && +m[2] > 0) bar.setProgress(Math.min(1, +m[1] / +m[2]), 1, `${s.label}: ${s.detail}`);
-          else bar.setLabel(`${s.label}: ${s.detail || ''}`);
+          // Như thanh Auto Rig: chỉ setLabel sẽ để % kẹt ở giá trị cũ
+          // trong khi tên bước đã đổi — vẽ 0% + nhãn bước hiện tại.
+          else bar.setProgress(0, 1, `${s.label}: ${s.detail || ''}`);
         } else if (s.status === 'ok' || s.status === 'skip' || s.status === 'warn') {
           bar.setProgress(1, 1, s.label);
           bar.complete();
@@ -3251,7 +4166,14 @@ async function onBindMesh() {
         mm: (report.verify.maxDisp * 1000).toFixed(1),
       }));
     } else toast(t(lang(), 'bindFailed', { reason: report.reason || '' }));
+    // Đai an toàn cho thanh (như onAutoRig): {ok:false} mà không có bước
+    // fail nào thì thanh kẹt — fail tường minh, đã fail thì là no-op.
+    if (report && !report.ok) ensureProgressBar('bind', $('bind-status')).fail();
   } catch (e) {
+    // Như onAutoRig: catch chỉ toast sẽ để thanh + dòng trạng thái kẹt ở
+    // %/nhãn lúc chết — fail thanh + ghi rõ lỗi.
+    ensureProgressBar('bind', $('bind-status')).fail(e.message || String(e));
+    if (bindStatusEl) bindStatusEl.textContent = t(lang(), 'genericError', { error: e.message || e });
     toast(t(lang(), 'bindError', { error: e.message }));
   } finally {
     bindRunning = false;
@@ -4097,6 +5019,25 @@ function onRigxRootMotionToggle() {
 function init() {
   viewer = new Viewer($('viewport'));
   window.__demo3dViewer = viewer; // debug/test hook (browser tests read the overlay state)
+  // Rigbiendang: guard biến dạng lúc phát clip (bọc Viewer.prototype.play)
+  // + mount nút (js/rigbiendang.js) vào #rigbiendang-box. Hook test cho
+  // browser tests: window.__rigbiendang (xem mountRigbiendang).
+  installPlaybackDeformGuard();
+  window.__rigbiendang = {
+    version: 1,
+    handle: () => rigbiendangHandle,
+    lastFix: () => rigbiendangLastFix,
+    lastReport: () => rigbiendangLastReport,
+    lastMeasure: () => rigbiendangLastMeasure,
+    playbackChecks: rigbiendangPlaybackChecks,
+    lastPlaybackCheck: null,
+    form: rigbiendangBodyForm,
+    autoGenEnabled: () => !!state.rigbiendangInAutoGen,
+    autoAi: () => !!rigbiendangAutoAiMod, // engine Auto AI đã gắn lên nút?
+    runAutoAi: () => runRigbiendangAutoAi(), // chạy sửa bằng tay (probe)
+    engineRepairedClips: rigbiendangEngineRepairedClips,
+  };
+  mountRigbiendang();
   $('file-input').addEventListener('change', (e) => { const f = e.target.files[0]; if (f) onImportFile(f); });
   $('btn-import').onclick = () => $('file-input').click();
   // Target character: its OWN hidden input (never the main #file-input) +

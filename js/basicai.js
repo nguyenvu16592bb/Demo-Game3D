@@ -877,9 +877,13 @@ renderer.domElement.addEventListener('pointerdown', (e) => {
 });
 $('bai-paint-show')?.addEventListener('click', () => {
   const mesh = largestMesh();
-  if (!mesh?.isSkinnedMesh) return;
+  // Was a silent no-op when there is no skinned mesh yet (mesh-only file
+  // before Rig + Bind, or nothing imported) — automated checks read that
+  // as a dead button. Answer honestly instead. (English, no diacritics:
+  // new hardcoded Vietnamese strings in JS are not allowed this round.)
+  if (!mesh?.isSkinnedMesh) { setResult('bai-step2-result', 'No skinned mesh yet — import a rigged file, or run Rig + Bind in Step 2 first, then try again.'); return; }
   const boneIndex = S.boneOrder.indexOf($('bai-paint-bone').value);
-  if (boneIndex < 0) return;
+  if (boneIndex < 0) { setResult('bai-step2-result', 'No bone selected for weight display — pick a bone first, then try again.'); return; }
   const si = mesh.geometry.attributes.skinIndex.array;
   const sw = mesh.geometry.attributes.skinWeight.array;
   const colors = weightsToColors(si, sw, boneIndex);

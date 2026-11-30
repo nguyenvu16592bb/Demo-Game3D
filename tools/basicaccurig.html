@@ -14,6 +14,12 @@
   }
 }
 </script>
+<style>
+/* Rigbiendang (js/rigbiendang.js mount): nut + chu thich + cong tac Auto Gen + bao cao. */
+.rigbiendang-note { font-size: 12px; color: var(--muted, #888); margin-left: 6px; }
+.rigbiendang-autogen { display: block; margin-top: 4px; font-size: 13px; }
+.rigbiendang-report { margin-top: 6px; font-size: 13px; white-space: pre-wrap; overflow-wrap: anywhere; }
+</style>
 </head>
 <body class="bac-page">
 <header class="bac-header">
@@ -26,6 +32,7 @@
 </header>
 
 <main class="bac-main">
+  <div id="rigbiendang-box" style="margin-bottom:8px"><!-- Rigbiendang: js/rigbiendang.js mount nut "Rigbiendang" + cong tac Auto Gen + bao cao vao day --></div>
   <!-- Viewport + playback + progress + log -->
   <section class="bac-stage">
     <div class="bac-viewport" id="bac-viewport"></div>
@@ -582,5 +589,249 @@
 </main>
 
 <script type="module" src="../js/basicaccurig.js"></script>
+<script type="module">
+// Rigbiendang — gan nut vao trang nay (chi sua HTML, khong sua js/*.js).
+// Adapter doc state that cua trang qua window.__basicaccurig (S/bones/rest).
+// Mount tra ve mountResult (mountRigbiendangButton) de bo tich hop cuoi
+// attachAutoAi(mountResult, engineCtx) — xem window.__rigbiendangPage.
+import * as THREE from 'three';
+import { mountRigbiendangButton } from '../js/rigbiendang.js';
+import { attachAutoAi } from '../js/autogen-ai-fix.js';
+import { measureTestRig } from '../js/testrig-measure.js';
+import { checkNeckHeadGeometry } from '../js/neck-autofix.js';
+import { autoMap } from '../js/mapping.js';
+
+const PAGE = 'basicaccurig';
+const HOOK_NAME = '__basicaccurig';
+const SLOT = document.getElementById('rigbiendang-box');
+
+function waitHook(name, timeoutMs = 20000) {
+  return new Promise((resolve) => {
+    const t0 = Date.now();
+    const tick = () => {
+      if (window[name]) return resolve(window[name]);
+      if (Date.now() - t0 > timeoutMs) return resolve(null);
+      setTimeout(tick, 200);
+    };
+    tick();
+  });
+}
+const quatArr = (q) => [q.x, q.y, q.z, q.w];
+
+// Xuong live: S.bones cua trang chi duoc nap o buoc Bind (basicrig:
+// onBind; voi file da rig, nut Bind lai bi khoa sau khi import nen
+// S.bones rong mai cho den khi chay Auto Gen). De nut chay duoc ngay sau
+// khi import, doc xuong truc tiep tu S.object khi S.bones rong.
+function liveBones(S) {
+  if (S.bones && Object.keys(S.bones).length) return S.bones;
+  const out = {};
+  if (S.object && S.object.traverse) {
+    S.object.traverse((o) => { if (o && o.isBone && !out[o.name]) out[o.name] = o; });
+  }
+  return out;
+}
+function boneNames(S) {
+  if (Array.isArray(S.boneOrder) && S.boneOrder.length) return S.boneOrder;
+  return Object.keys(liveBones(S));
+}
+
+// Memo rest cho file da rig san: trang CHI snapshot userData.rest luc Bind
+// (js/basicrig.js onBind, js/basicai.js bindRig, js/basicaccurig.js runBind);
+// luc import file rig san thi KHONG snapshot. Luc import, file GLB ve dung
+// bind pose (chua clip nao phat) nen tu the luc model moi xuat hien chinh
+// la rest that. Chup 1 lan duy nhat, memoize theo object, khong bao gio
+// ghi de — tranh "rest" bi nhiem tu the bien dang sau khi phat clip.
+// (Sua sach: builder chu quan snapshot rest luc import; xem bao cao.)
+const restMemo = new WeakMap();
+function captureRest(S) {
+  if (!S.object || restMemo.has(S.object) || S.playing === true) return;
+  const memo = {};
+  for (const [n, b] of Object.entries(liveBones(S))) {
+    if (b && b.quaternion) memo[n] = quatArr(b.quaternion);
+  }
+  if (Object.keys(memo).length) restMemo.set(S.object, memo);
+}
+function restQuatOf(S, name, bone) {
+  const r = bone && bone.userData && bone.userData.rest;
+  if (r && r.quat) return r.quat;
+  const memo = S.object && restMemo.get(S.object);
+  if (memo && memo[name]) {
+    const q = memo[name];
+    return { x: q[0], y: q[1], z: q[2], w: q[3] };
+  }
+  return null;
+}
+function getPose(S) {
+  const out = {};
+  for (const [n, b] of Object.entries(liveBones(S))) {
+    if (b && b.quaternion) out[n] = quatArr(b.quaternion);
+  }
+  return out;
+}
+function getRestPose(S) {
+  captureRest(S);
+  const out = {};
+  for (const [n, b] of Object.entries(liveBones(S))) {
+    const q = restQuatOf(S, n, b);
+    if (q) out[n] = quatArr(q);
+  }
+  return out;
+}
+function resetPose(S) {
+  getRestPose(S); // dam bao memo da chup truoc khi reset
+  for (const [n, b] of Object.entries(liveBones(S))) {
+    const q = restQuatOf(S, n, b);
+    const r = b && b.userData && b.userData.rest;
+    if (!q) continue;
+    if (r && r.pos) b.position.copy(r.pos);
+    b.quaternion.set(q.x, q.y, q.z, q.w);
+  }
+  if (S.object && S.object.updateMatrixWorld) S.object.updateMatrixWorld(true);
+}
+function setJointPose(S, name, restValue) {
+  const b = liveBones(S)[name];
+  if (!b) return false;
+  if (Array.isArray(restValue) && restValue.length === 4) {
+    b.quaternion.set(restValue[0], restValue[1], restValue[2], restValue[3]);
+  } else if (Array.isArray(restValue) && restValue.length === 3) {
+    b.quaternion.setFromEuler(new THREE.Euler(
+      restValue[0] * Math.PI / 180, restValue[1] * Math.PI / 180, restValue[2] * Math.PI / 180));
+  } else if (restValue && typeof restValue === 'object' && 'w' in restValue) {
+    b.quaternion.set(restValue.x, restValue.y, restValue.z, restValue.w);
+  } else if (restValue && typeof restValue === 'object' && 'x' in restValue) {
+    b.quaternion.setFromEuler(new THREE.Euler(
+      restValue.x * Math.PI / 180, restValue.y * Math.PI / 180, restValue.z * Math.PI / 180));
+  } else return false;
+  if (S.object && S.object.updateMatrixWorld) S.object.updateMatrixWorld(true);
+  return true;
+}
+function largestMesh(S) {
+  const meshes = [];
+  if (S.object && S.object.traverse) {
+    S.object.traverse((o) => { if (o && (o.isSkinnedMesh || o.isMesh)) meshes.push(o); });
+  }
+  if (!meshes.length && Array.isArray(S.skinnedMeshes)) meshes.push(...S.skinnedMeshes);
+  meshes.sort((a, b) => (
+    (b.geometry && b.geometry.attributes && b.geometry.attributes.position ? b.geometry.attributes.position.count : 0)
+    - (a.geometry && a.geometry.attributes && a.geometry.attributes.position ? a.geometry.attributes.position.count : 0)));
+  return meshes[0] || null;
+}
+// Do Test Rig DAY DU (measureTestRig — co poseChecks cho cong 14 pose),
+// y het testRigInput() cua trang: CHI do duoc khi da Bind (co SkinnedMesh
+// + skeleton). Truong hop chi co rig chua Bind: tra null (unmeasured) —
+/// can builder chu quan lo testRigInput/runTestRigOnBound.
+function runTestRigFull(S) {
+  const mesh = largestMesh(S);
+  if (!mesh || !mesh.isSkinnedMesh || !S.skeleton) return null;
+  // S.worldJoints chi co khi rig tao trong trang; file da rig nhap vao thi
+  // worldJoints rong — lay vi tri khop live tu xuong (y het nhanh rigged
+  // cua runTestRigFull ban full).
+  let jointPositions = S.worldJoints;
+  const jointNames = boneNames(S);
+  if (!jointPositions || !Object.keys(jointPositions).length) {
+    jointPositions = {};
+    const v = new THREE.Vector3();
+    const lb = liveBones(S);
+    for (const name of jointNames) {
+      const b = lb[name];
+      if (b) { b.getWorldPosition(v); jointPositions[name] = [v.x, v.y, v.z]; }
+    }
+    if (!Object.keys(jointPositions).length) return null;
+  }
+  const pos = mesh.geometry.attributes.position;
+  const n = pos.count;
+  const flat = new Float64Array(n * 3);
+  for (let i = 0; i < n; i++) {
+    flat[i * 3] = pos.getX(i); flat[i * 3 + 1] = pos.getY(i); flat[i * 3 + 2] = pos.getZ(i);
+  }
+  return measureTestRig({
+    positions: Array.from(flat),
+    indices: mesh.geometry.index ? Array.from(mesh.geometry.index.array) : null,
+    jointPositions, jointNames,
+    height: S.height, feetMinY: S.feetY,
+    skinJoints: mesh.geometry.attributes.skinIndex.array,
+    skinWeights: mesh.geometry.attributes.skinWeight.array,
+  });
+}
+function runNeckCheck(S) {
+  const pts = S.sampledWorld || S.sampledTriples;
+  if (!Array.isArray(pts) || !pts.length || !S.height) return null;
+  const rig = pts.map((p) => [p[0] - S.cx, p[1] - S.feetY, p[2] - S.cz]);
+  return checkNeckHeadGeometry(rig, S.height);
+}
+function runMapping(S) {
+  const names = boneNames(S);
+  if (!names.length) return null;
+  return autoMap(names);
+}
+
+const hook = await waitHook(HOOK_NAME);
+if (!hook || !hook.S) {
+  SLOT.innerHTML = '<div class="rigbiendang-report">Rigbiendang: chua noi duoc adapter — window.' + HOOK_NAME + ' chua xuat hien (kiem tra js cua trang). Nap lai trang de thu lai.</div>';
+} else {
+  const S = hook.S;
+  // Chup rest ngay khi model xuat hien (truoc khi clip nao phat duoc).
+  setInterval(() => { if (S.object) captureRest(S); }, 400);
+  const adapters = {
+    getPose: () => getPose(S),
+    getRestPose: () => getRestPose(S),
+    resetPose: () => resetPose(S),
+    setJointPose: (name, restValue) => setJointPose(S, name, restValue),
+    runNeckCheck: () => runNeckCheck(S),
+    runMapping: () => runMapping(S),
+    runTestRig: () => runTestRigFull(S),
+    // --- Them cho engine Auto AI (js/autogen-ai-fix.js): bo tich hop cuoi
+    // doc window.__rigbiendangPage.adapters lam engineCtx. mount() bo qua
+    // cac key la nay.
+    rebind: () => hook.runBind(),
+    getForm: () => (S.profile || (S.detect && S.detect.kind)) || null,
+    getPositions: () => {
+      const pts = S.sampledWorld || S.sampledTriples;
+      if (!Array.isArray(pts) || !pts.length) return null;
+      return pts.map((p) => [p[0] - S.cx, p[1] - S.feetY, p[2] - S.cz]);
+    },
+    getHeight: () => S.height,
+    onAutoGenChange: (enabled) => {
+      window.__rigbiendangAutoGen = enabled;
+      // Trung thuc: cong tac chi luu trang thai. Dua buoc sua vao luong
+      // Auto Gen cua trang can builder chu quan them 1 dong goi
+      // fixDeformation trong runAutoGen/runAIRig/runAutoRig (xem bao cao).
+    },
+  };
+  const mount = mountRigbiendangButton(SLOT, adapters);
+  // Gắn engine Auto AI (js/autogen-ai-fix.js) lên nút: bấm nút hiện kế
+  // hoạch AI (nguyên nhân + bước sửa) trong ô riêng + báo cáo PASS/FAIL
+  // thật sau sửa. engineCtx dùng getter để đo lại sau mỗi lần nhập model
+  // (attachAutoAi giữ MỘT ctx cho mọi lần bấm). Nút Hủy: trang này chưa
+  // có (xem báo cáo) nên signal để null — lần chạy tay chạy tới khi xong.
+  const planEl = document.createElement('div');
+  planEl.id = 'rigbiendang-plan';
+  planEl.className = 'rigbiendang-report';
+  SLOT.appendChild(planEl);
+  const engineCtx = {
+    getPose: adapters.getPose, getRestPose: adapters.getRestPose,
+    resetPose: adapters.resetPose, setJointPose: adapters.setJointPose,
+    runNeckCheck: adapters.runNeckCheck, runMapping: adapters.runMapping,
+    runTestRig: adapters.runTestRig, rebind: adapters.rebind,
+    get form() { return adapters.getForm ? adapters.getForm() : null; },
+    get positions() { return adapters.getPositions ? adapters.getPositions() : null; },
+    get height() { return adapters.getHeight ? adapters.getHeight() : null; },
+    get boneNames() { return boneNames(S); },
+    planContainer: planEl,
+  };
+  let autoAiAttached = false;
+  try {
+    attachAutoAi(mount, engineCtx);
+    autoAiAttached = true;
+  } catch (e) {
+    planEl.textContent = `Rigbiendang: Auto AI chưa gắn được (${e.message}) — nút vẫn sửa bằng fix thường.`;
+  }
+  window.__rigbiendangPage = {
+    page: PAGE, hook, adapters, mount,
+    get autoGenEnabled() { return mount.autoGenEnabled; },
+    autoAi: autoAiAttached,
+  };
+}
+</script>
 </body>
 </html>

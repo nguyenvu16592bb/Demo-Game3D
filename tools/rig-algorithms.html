@@ -14,6 +14,12 @@
   }
 }
 </script>
+<style>
+/* Rigbiendang (js/rigbiendang.js mount): nut + chu thich + cong tac Auto Gen + bao cao. */
+.rigbiendang-note { font-size: 12px; color: var(--muted, #888); margin-left: 6px; }
+.rigbiendang-autogen { display: block; margin-top: 4px; font-size: 13px; }
+.rigbiendang-report { margin-top: 6px; font-size: 13px; white-space: pre-wrap; overflow-wrap: anywhere; }
+</style>
 </head>
 <body class="ral-page">
 <header class="ral-header">
@@ -26,6 +32,7 @@
 </header>
 
 <main class="ral-main">
+  <div id="rigbiendang-box" style="margin-bottom:8px"><!-- Rigbiendang: js/rigbiendang.js mount nut "Rigbiendang" + cong tac Auto Gen + bao cao vao day --></div>
   <section class="ral-stage">
     <div class="ral-viewport" id="ral-viewport"></div>
     <div class="ral-playback">
@@ -51,6 +58,14 @@
         <button type="button" id="ral-rig-btn" class="ral-btn" disabled>Tạo rig Standard 64 + Bind Bone Heat</button>
       </div>
       <p class="ral-note">Rig Standard 64 + Bone Heat là nền chung cho mọi panel dưới. Nhân vật đã rig sẵn vẫn tạo rig mới từ mesh (khớp theo tỉ lệ chiều cao).</p>
+      <div class="ral-row">
+        <label>Dạng cơ thể
+          <select id="ral-bodyform">
+            <option value="auto" selected>Tự phát hiện</option>
+          </select>
+        </label>
+        <span class="ral-note" id="ral-bodyform-result">Chưa phát hiện — nhập file để tự phát hiện dạng.</span>
+      </div>
       <div class="ral-result" id="ral-step0-result">Chưa nhập file nào.</div>
     </section>
 
@@ -169,5 +184,152 @@
   </section>
 </main>
 <script type="module" src="../js/rig-algorithms.js"></script>
+<script type="module">
+// Rigbiendang — nut CHO adapter (khong sua js/*.js).
+// Trang nay chua lo state/viewer ra window de module inline doc duoc
+// (xem bao cao Rigbiendang: muc "can builder chu quan"). Script nay chi
+// thu noi window.__HOOK__; chua du thi nut bao ro thieu gi, khong gia vo
+// da sua. Khi builder chu quan them dong lo state, nut tu mount that
+// (bam lai la chay) ma khong can sua lai HTML nay.
+import { mountRigbiendangButton } from '../js/rigbiendang.js';
+
+const PAGE = 'rig-algorithms';
+const SLOT = document.getElementById('rigbiendang-box');
+const MISSING = ['window.__rigalgoState chua co — can builder chu quan lo S trong js/rig-algorithms.js (hien chi lo S.results)'];
+
+function renderPending(missing) {
+  SLOT.innerHTML = '';
+  const root = document.createElement('div');
+  root.className = 'rigbiendang';
+  root.setAttribute('data-rigbiendang', 'pending');
+  const btn = document.createElement('button');
+  btn.type = 'button';
+  btn.id = 'btn-rigbiendang';
+  btn.textContent = 'Rigbiendang';
+  const note = document.createElement('span');
+  note.className = 'rigbiendang-note';
+  note.textContent = 'Sửa biến dạng';
+  const report = document.createElement('div');
+  report.className = 'rigbiendang-report';
+  report.id = 'rigbiendang-report';
+  const showMissing = (list) => {
+    report.textContent = 'Chưa nối được adapter — ' + list.join('; ') + '.';
+  };
+  showMissing(missing);
+  btn.addEventListener('click', async () => {
+    const again = buildAdapter();
+    if (again && again.complete) {
+      SLOT.innerHTML = '';
+      const mount = mountRigbiendangButton(SLOT, again.adapter);
+      window.__rigbiendangPage = { page: PAGE, adapters: again.adapter, mount };
+      await mount.run();
+    } else {
+      showMissing(again ? again.missing : missing);
+    }
+  });
+  root.appendChild(btn);
+  root.appendChild(note);
+  root.appendChild(report);
+  SLOT.appendChild(root);
+}
+
+// rig-algorithms: S module-scope, chi lo window.__rigalgo = S.results
+// (ket qua so, khong co xuong/tu the). Can builder chu quan: (1) lo S
+// (window.__rigalgoState = { S }), (2) snapshot rest luc import,
+// (3) lo resetPose. File nay khong import measureTestRig/autoMap/
+// checkNeckHeadGeometry nen cac cong do cung can owner noi them.
+function buildAdapter() {
+  const h = window.__rigalgoState;
+  const missing = [];
+  if (!h || !h.S) {
+    missing.push('window.__rigalgoState chua co — can builder chu quan lo S trong js/rig-algorithms.js (hien chi lo window.__rigalgo = S.results, khong co xuong/tu the)');
+  } else {
+    if (typeof h.getPose !== 'function') missing.push('getPose chua co — S.rig chi la du lieu khop, chua co bone live');
+    if (typeof h.getRestPose !== 'function') missing.push('getRestPose chua co — file khong snapshot rest');
+    if (typeof h.resetPose !== 'function') missing.push('resetPose chua co');
+    if (typeof h.runTestRig !== 'function') missing.push('runTestRig chua co — file khong import measureTestRig');
+    if (typeof h.runMapping !== 'function') missing.push('runMapping chua co — file khong import autoMap');
+    if (typeof h.runNeckCheck !== 'function') missing.push('runNeckCheck chua co — file khong import checkNeckHeadGeometry');
+  }
+  if (missing.length) return { complete: false, missing };
+  return { complete: true, adapter: h };
+}
+
+const first = buildAdapter();
+if (first && first.complete) {
+  const mount = mountRigbiendangButton(SLOT, first.adapter);
+  window.__rigbiendangPage = { page: PAGE, adapters: first.adapter, mount };
+} else {
+  renderPending(first ? first.missing : MISSING);
+}
+</script>
+<script type="module">
+// Dạng cơ thể (multiform) — dropdown + tự phát hiện, KHÔNG sửa js/rig-algorithms.js.
+// Trang này không expose S.positions, nên tự phát hiện phải đọc lại file bằng
+// loadCharacterFile (1 lần parse thêm sau khi nhập; bỏ qua file > 50 MB).
+// Kết quả phát hiện được GHI vào override để nút "Tạo rig" (generateRig đọc
+// override) đặt khớp theo dạng đó. 'Thú 4 chân': nút rig có try/catch nên
+// chỉ báo lỗi hướng sang Basic AI, không crash.
+import * as THREE from 'three';
+import { BODY_FORM_OPTIONS, setBodyFormOverride } from '../js/body-forms.js';
+import { detectBodyForm } from '../js/rig.js';
+import { loadCharacterFile } from '../js/import.js';
+const sel = document.getElementById('ral-bodyform');
+const out = document.getElementById('ral-bodyform-result');
+for (const o of BODY_FORM_OPTIONS) {
+  if (o.value === 'auto') continue;
+  const el = document.createElement('option');
+  el.value = o.value; el.textContent = o.label;
+  sel.appendChild(el);
+}
+sel.addEventListener('change', () => {
+  const v = sel.value;
+  try {
+    setBodyFormOverride(v);
+    out.textContent = v === 'auto'
+      ? 'Tự phát hiện — nhập file để đo dạng.'
+      : v === 'quadruped'
+        ? 'Thú 4 chân — nút "Tạo rig" ở trang này chỉ làm người 2 chân; dùng trang Basic AI (AI Rig tự nhận diện 4 chân).'
+        : `Đã chọn: ${sel.options[sel.selectedIndex].textContent} — nút "Tạo rig" sẽ đặt khớp theo dạng này.`;
+  } catch (e) { out.textContent = 'Lỗi: ' + e.message; }
+});
+const fileInput = document.getElementById('ral-import-file');
+if (fileInput) fileInput.addEventListener('change', async (e) => {
+  const file = e.target.files[0];
+  if (!file || sel.value !== 'auto') return;
+  if (file.size > 50_000_000) {
+    out.textContent = 'File > 50 MB — không tự phát hiện (tránh parse 2 lần); chọn dạng tay ở trên.';
+    return;
+  }
+  out.textContent = 'Đang đo dạng cơ thể (đọc lại file 1 lần)…';
+  try {
+    const { object } = await loadCharacterFile(file);
+    object.updateMatrixWorld(true);
+    const triples = [];
+    const v = new THREE.Vector3();
+    object.traverse((o) => {
+      if (!o.isMesh && !o.isSkinnedMesh) return;
+      const pos = o.geometry && o.geometry.attributes && o.geometry.attributes.position;
+      if (!pos) return;
+      for (let i = 0; i < pos.count; i++) {
+        v.fromBufferAttribute(pos, i).applyMatrix4(o.matrixWorld);
+        triples.push([v.x, v.y, v.z]);
+      }
+    });
+    const d = detectBodyForm(triples);
+    if (d.form === 'quadruped') {
+      out.textContent = `Phát hiện: Thú 4 chân (${d.scores.lengthHeightRatio}x cao) — trang này không rig được; dùng Basic AI.`;
+      return;
+    }
+    if (d.variantId) {
+      setBodyFormOverride(d.variantId);
+      sel.value = d.variantId;
+    }
+    out.textContent = `Phát hiện: ${d.variantLabel || d.form} — cao ${d.height ? d.height.toFixed(2) + ' m' : '?'} (${d.form}, ${d.confidence}); đã đặt override để nút "Tạo rig" dùng dạng này. Chọn tay để sửa nếu sai.`;
+  } catch (err) {
+    out.textContent = 'Không đo được dạng: ' + err.message + ' — chọn dạng tay ở trên.';
+  }
+});
+</script>
 </body>
 </html>

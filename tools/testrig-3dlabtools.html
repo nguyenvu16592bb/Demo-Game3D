@@ -35,6 +35,12 @@ table.poses th { color: var(--muted); font-size: 12px; }
 .row { display: flex; gap: 10px; flex-wrap: wrap; align-items: center; }
 .navlinks { display: flex; gap: 14px; flex-wrap: wrap; font-size: 14px; }
 </style>
+<style>
+/* Rigbiendang (js/rigbiendang.js mount): nut + chu thich + cong tac Auto Gen + bao cao. */
+.rigbiendang-note { font-size: 12px; color: var(--muted, #888); margin-left: 6px; }
+.rigbiendang-autogen { display: block; margin-top: 4px; font-size: 13px; }
+.rigbiendang-report { margin-top: 6px; font-size: 13px; white-space: pre-wrap; overflow-wrap: anywhere; }
+</style>
 </head>
 <body>
 <header class="top">
@@ -46,6 +52,7 @@ table.poses th { color: var(--muted); font-size: 12px; }
   <input type="file" id="file-input" accept=".glb,.fbx" hidden>
 </header>
 <main class="tr3d-main">
+  <div id="rigbiendang-box" style="margin-bottom:8px"><!-- Rigbiendang: js/rigbiendang.js mount nut "Rigbiendang" + cong tac Auto Gen + bao cao vao day --></div>
   <div class="navlinks">
     <a href="animation.html">← Hoạt ảnh (nút Test Rig cũ)</a>
     <a href="../index.html">Tất cả công cụ</a>
@@ -58,6 +65,15 @@ table.poses th { color: var(--muted); font-size: 12px; }
       <button id="btn-run-testrig" class="primary" data-i18n="runBtn" disabled>Chạy Test Rig kiểu 3DLabTools</button>
       <button id="btn-accept-rig3d" data-i18n="acceptBtn" hidden>Vẫn chấp nhận bộ xương</button>
     </div>
+    <div class="row" style="margin-top:12px">
+      <label>Dạng cơ thể
+        <select id="tr3d-bodyform">
+          <option value="auto" selected>Tự phát hiện</option>
+        </select>
+      </label>
+      <span class="muted" id="tr3d-bodyform-result">Chưa phát hiện — nhập file để tự phát hiện dạng.</span>
+    </div>
+    <p class="muted" style="margin-top:8px">Lưu ý: trang này hiện đo cổ/đầu và 14 tư thế bằng điểm chuẩn (chưa theo dạng) — cần 1 dòng sửa trong js/testrig-3dlabtools-page.js để truyền proportions/bodyForm vào measureTestRig (xem báo cáo multiform). Dropdown trên chỉ hiển thị dạng phát hiện được.</p>
   </section>
 
   <section class="panel" id="results" hidden>
@@ -88,5 +104,142 @@ table.poses th { color: var(--muted); font-size: 12px; }
 </main>
 <div id="toast"></div>
 <script type="module" src="../js/testrig-3dlabtools-page.js"></script>
+<script type="module">
+// Rigbiendang — nut CHO adapter (khong sua js/*.js).
+// Trang nay chua lo state/viewer ra window de module inline doc duoc
+// (xem bao cao Rigbiendang: muc "can builder chu quan"). Script nay chi
+// thu noi window.__HOOK__; chua du thi nut bao ro thieu gi, khong gia vo
+// da sua. Khi builder chu quan them dong lo state, nut tu mount that
+// (bam lai la chay) ma khong can sua lai HTML nay.
+import { mountRigbiendangButton } from '../js/rigbiendang.js';
+
+const PAGE = 'testrig-3dlabtools';
+const SLOT = document.getElementById('rigbiendang-box');
+const MISSING = ['window.__testrig3d chua co — can builder chu quan lo measureInput + boneNames + characterObj + snapshot rest trong js/testrig-3dlabtools-page.js'];
+
+function renderPending(missing) {
+  SLOT.innerHTML = '';
+  const root = document.createElement('div');
+  root.className = 'rigbiendang';
+  root.setAttribute('data-rigbiendang', 'pending');
+  const btn = document.createElement('button');
+  btn.type = 'button';
+  btn.id = 'btn-rigbiendang';
+  btn.textContent = 'Rigbiendang';
+  const note = document.createElement('span');
+  note.className = 'rigbiendang-note';
+  note.textContent = 'Sửa biến dạng';
+  const report = document.createElement('div');
+  report.className = 'rigbiendang-report';
+  report.id = 'rigbiendang-report';
+  const showMissing = (list) => {
+    report.textContent = 'Chưa nối được adapter — ' + list.join('; ') + '.';
+  };
+  showMissing(missing);
+  btn.addEventListener('click', async () => {
+    const again = buildAdapter();
+    if (again && again.complete) {
+      SLOT.innerHTML = '';
+      const mount = mountRigbiendangButton(SLOT, again.adapter);
+      window.__rigbiendangPage = { page: PAGE, adapters: again.adapter, mount };
+      await mount.run();
+    } else {
+      showMissing(again ? again.missing : missing);
+    }
+  });
+  root.appendChild(btn);
+  root.appendChild(note);
+  root.appendChild(report);
+  SLOT.appendChild(root);
+}
+
+// testrig-3dlabtools: trang DO TINH, khong co viewport/tu the live.
+// Can builder chu quan: (1) lo measureInput + boneNames + characterObj,
+// (2) snapshot rest (quaternion xuong luc import) trong import handler,
+// (3) lo getPose/getRestPose/resetPose doc xuong cua characterObj.
+// Khi du 3 thu, adapter duoi mount that. Den luc do nut chi bao ro.
+function buildAdapter() {
+  const h = window.__testrig3d;
+  const missing = [];
+  if (!h) {
+    missing.push('window.__testrig3d chua co — can builder chu quan lo measureInput + boneNames + characterObj trong js/testrig-3dlabtools-page.js');
+  } else {
+    if (!h.measureInput) missing.push('measureInput chua lo (du lieu tho cho cong Test Rig/poses)');
+    if (!h.boneNames) missing.push('boneNames chua lo (cho cong mapping)');
+    if (typeof h.getPose !== 'function') missing.push('getPose chua co — trang khong co viewport/tu the live de doc');
+    if (typeof h.getRestPose !== 'function') missing.push('getRestPose chua co — can snapshot rest luc import');
+    if (typeof h.resetPose !== 'function') missing.push('resetPose chua co');
+  }
+  if (missing.length) return { complete: false, missing };
+  return { complete: true, adapter: h };
+}
+
+const first = buildAdapter();
+if (first && first.complete) {
+  const mount = mountRigbiendangButton(SLOT, first.adapter);
+  window.__rigbiendangPage = { page: PAGE, adapters: first.adapter, mount };
+} else {
+  renderPending(first ? first.missing : MISSING);
+}
+</script>
+<script type="module">
+// Dạng cơ thể (multiform) — dropdown + tự phát hiện (CHỈ HIỂN THỊ).
+// Trang này đo bằng js/testrig-3dlabtools-page.js (không thuộc vòng này);
+// dropdown ghi override để các trang rig khác dùng, và hiển thị dạng phát
+// hiện được. Muốn Test Rig chấm theo dạng (trục cổ thật, đảo chiều gối
+// digitigrade) cần truyền proportions/bodyForm vào measureTestRig trong
+// file trang đó — ghi chú 1 dòng trong báo cáo, không sửa ở đây.
+// Tự phát hiện: đọc lại file bằng loadCharacterFile (bỏ qua file > 50 MB).
+import * as THREE from 'three';
+import { BODY_FORM_OPTIONS, setBodyFormOverride } from '../js/body-forms.js';
+import { detectBodyForm } from '../js/rig.js';
+import { loadCharacterFile } from '../js/import.js';
+const sel = document.getElementById('tr3d-bodyform');
+const out = document.getElementById('tr3d-bodyform-result');
+for (const o of BODY_FORM_OPTIONS) {
+  if (o.value === 'auto') continue;
+  const el = document.createElement('option');
+  el.value = o.value; el.textContent = o.label;
+  sel.appendChild(el);
+}
+sel.addEventListener('change', () => {
+  const v = sel.value;
+  try {
+    setBodyFormOverride(v);
+    out.textContent = v === 'auto'
+      ? 'Tự phát hiện — nhập file để đo dạng.'
+      : `Đã chọn: ${sel.options[sel.selectedIndex].textContent} (ghi override cho các trang rig; Test Rig trang này chưa dùng dạng — xem ghi chú trên).`;
+  } catch (e) { out.textContent = 'Lỗi: ' + e.message; }
+});
+const fileInput = document.getElementById('file-input');
+if (fileInput) fileInput.addEventListener('change', async (e) => {
+  const file = e.target.files[0];
+  if (!file || sel.value !== 'auto') return;
+  if (file.size > 50_000_000) {
+    out.textContent = 'File > 50 MB — không tự phát hiện (tránh parse 2 lần); chọn dạng tay ở trên.';
+    return;
+  }
+  out.textContent = 'Đang đo dạng cơ thể (đọc lại file 1 lần)…';
+  try {
+    const { object } = await loadCharacterFile(file);
+    object.updateMatrixWorld(true);
+    const triples = [];
+    const v = new THREE.Vector3();
+    object.traverse((o) => {
+      if (!o.isMesh && !o.isSkinnedMesh) return;
+      const pos = o.geometry && o.geometry.attributes && o.geometry.attributes.position;
+      if (!pos) return;
+      for (let i = 0; i < pos.count; i++) {
+        v.fromBufferAttribute(pos, i).applyMatrix4(o.matrixWorld);
+        triples.push([v.x, v.y, v.z]);
+      }
+    });
+    const d = detectBodyForm(triples);
+    out.textContent = `Phát hiện: ${d.variantLabel || d.form} — cao ${d.height ? d.height.toFixed(2) + ' m' : '?'} (${d.form}, ${d.confidence}). Chọn dạng tay ở trên nếu phát hiện sai.`;
+  } catch (err) {
+    out.textContent = 'Không đo được dạng: ' + err.message + ' — chọn dạng tay ở trên.';
+  }
+});
+</script>
 </body>
 </html>

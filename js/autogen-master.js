@@ -5,8 +5,18 @@
 // step logic is unit-testable in Node with a fake api.
 // A step that fails STOPS the pipeline with its reason; the UI can re-run
 // that single step via runStep(stepId) and then resume.
+//
+// Deformation-fix step (2026-11-30, Rigbiendang): when the page's
+// "Tích vào Auto Gen" switch is on, the pipeline runs one extra step
+// FIRST — "deform" — before rig. It is opt-in (opts.includeDeformFix),
+// so MASTER_STEPS stays the pinned 7 steps and existing tests/behaviour
+// are unchanged when the switch is off.
+import { autoFix } from './autogen-ai-fix.js';
+
 export const MASTER_STEPS = ['rig', 'testrig', 'autogen', 'mapping', 'retarget', 'apply', 'export'];
+export const DEFORM_STEP = 'deform';
 export const MASTER_STEP_LABELS = {
+  deform: 'Detect + fix deformation',
   rig: 'Auto Rig (bones + skin)',
   testrig: 'Test Rig (scoring)',
   autogen: 'Auto Gen refit (if < 70)',
@@ -15,6 +25,45 @@ export const MASTER_STEP_LABELS = {
   apply: 'Auto-Apply (if 0 errors)',
   export: 'Export GLB',
 };
+
+// Effective step list for a run: the deform step goes FIRST (a deformed
+// pose must be fixed before rig/retarget measure it), only when the page
+// asked for it. MASTER_STEPS itself is never mutated (a test pins its
+// exact 7-step order).
+export function masterSteps(includeDeformFix) {
+  return includeDeformFix ? [DEFORM_STEP, ...MASTER_STEPS] : [...MASTER_STEPS];
+}
+
+// AUTO-AI ĐÃ NỐI (2026-11-30, builder tích hợp cuối): bước sửa biến dạng
+// của Auto Gen đi qua engine Auto AI (js/autogen-ai-fix.js) — fix mặc định
+// là autoFix, KHÔNG còn fixDeformation. `fix` vẫn inject được để Node test
+// stub nó mà không cần viewer. autoFix trả {fixed, rounds, steps, gates,
+// unfixable, cancelled} — fixed KHÔNG BAO GIỜ true khi gates còn FAIL —
+// và case 'deform' trong pipeline chịu được cả hai dạng kết quả
+// (fixDeformation: deformedAfter/jointsBefore; autoFix: unfixable với
+// reason 'Còn lệch…' khi tư thế vẫn biến dạng).
+// ctx is the page's Rigbiendang adapter set: getPose/getRestPose/
+// resetPose/setJointPose/runNeckCheck/runMapping/runTestRig (+ rebind,
+// runNeckAutofix, fixPose, form, positions, height, boneNames when the
+// page can provide them — the engine logs + marks unfixable any step whose
+// callback is missing, instead of inventing it).
+// onStep của autoFix (step, i, total, pct 0-100) được chuyển thành
+// onProgress(frac 0-1, label) để thanh Auto Gen hiện % thật từng bước AI.
+// fixDeformation (dạng cũ) bỏ qua tham số thứ 2 nên vẫn gọi được.
+export async function runRigbiendangStep(ctx, { signal = null, onProgress = null, fix = autoFix } = {}) {
+  if (signal && signal.aborted) throw new Error('cancelled');
+  if (onProgress) onProgress(0, 'Phát hiện biến dạng…');
+  const res = await fix(ctx, {
+    signal,
+    onStep: (step, _i, _total, pct) => {
+      if (onProgress) onProgress(Math.max(0, Math.min(1, (pct || 0) / 100)), step && step.label ? step.label : 'Đang tự sửa…');
+    },
+  });
+  if (onProgress) {
+    onProgress(1, res && res.fixed ? 'Đã sửa biến dạng' : 'Kiểm tra biến dạng xong');
+  }
+  return res;
+}
 
 // Item 4 — auto-apply rule (pure): apply only when the validation has
 // ZERO errors. Ready results apply; REVIEW results apply only when their
@@ -43,8 +92,12 @@ export function autoApplyDecision(results) {
 
 export function createMasterPipeline(api, opts = {}) {
   const signal = opts.signal || null;
+  // Effective steps for THIS run (7, or 8 with the leading 'deform' step
+  // when opts.includeDeformFix is set — see masterSteps()).
+  const steps = masterSteps(opts.includeDeformFix);
   const state = {
-    stepStatus: Object.fromEntries(MASTER_STEPS.map((s) => [s, 'pending'])),
+    steps,
+    stepStatus: Object.fromEntries(steps.map((s) => [s, 'pending'])),
     stepDetail: {},
     log: [],
     startedAt: null,
@@ -67,6 +120,65 @@ export function createMasterPipeline(api, opts = {}) {
     log(step, `Start: ${MASTER_STEP_LABELS[step]}`);
     try {
       switch (step) {
+        case 'deform': {
+          // Via runRigbiendangStep ONLY (AUTO-AI hook — see its comment):
+          // api.fixDeformation() is the page's wrapper around it (progress
+          // + ctx). The page returns {ok:false} when the module is missing
+          // and {skipped:true} when the step cannot run — both are handled
+          // here, never by re-checking the module in this file.
+          // SUCCESS RULE: the POSE is clean afterwards. Gates may still
+          // FAIL here — they measure the PRE-rig state (a mesh-only file
+          // scores low before Auto Rig runs), and the later rig/testrig
+          // steps measure properly. Only a pose that is STILL deformed
+          // after the fix stops the pipeline.
+          // TWO RESULT SHAPES (the 1-line AUTO-AI swap changes the shape):
+          //   fixDeformation: {fixed, deformedAfter, jointsBefore,
+          //     fixedJoints, joints, gates, reason, notes}
+          //   autoFix (js/autogen-ai-fix.js): {fixed, rounds, steps,
+          //     gates, unfixable, cancelled} — fixed is NEVER true while
+          //     gates still FAIL, and a still-deformed pose is reported as
+          //     an unfixable entry whose reason starts with "Còn lệch".
+          const r = await api.fixDeformation();
+          if (!r) throw new Error('fixDeformation returned nothing');
+          if (r.ok === false) throw new Error(r.reason || 'fixDeformation failed');
+          if (r.cancelled) throw new Error('cancelled');
+          if (r.skipped) {
+            setStep(step, 'skipped', r);
+            log(step, `Skipped: ${r.reason || 'deformation fix unavailable'}`);
+            return r;
+          }
+          if (!r.gates && r.fixed !== true) {
+            // No measurement at all (no model) — cannot verify anything.
+            const noModelReason = r.reason
+              || (Array.isArray(r.unfixable) && r.unfixable[0] && r.unfixable[0].reason)
+              || 'Không đo được biến dạng (chưa có model)';
+            throw new Error(noModelReason);
+          }
+          const stillDeformed = r.deformedAfter === true
+            || (Array.isArray(r.unfixable) && r.unfixable.some((u) => /Còn lệch/.test(String(u.reason || ''))));
+          if (stillDeformed) {
+            const detail = r.reason
+              || (Array.isArray(r.unfixable) ? r.unfixable.map((u) => u.reason).filter(Boolean).join('; ') : '')
+              || `Còn biến dạng sau sửa: ${(r.joints || []).map((j) => `${j.name} ${j.deg}°`).join(', ')}`;
+            throw new Error(detail);
+          }
+          setStep(step, 'done', r);
+          let logMsg;
+          if (Array.isArray(r.steps)) { // autoFix shape
+            const doneSteps = r.steps.filter((s) => s.ok).length;
+            logMsg = r.fixed
+              ? `Auto AI: sửa xong sau ${r.rounds} vòng (${doneSteps}/${r.steps.length} bước)`
+              : `Auto AI: ${r.rounds} vòng, tư thế đã sạch nhưng gates còn FAIL (đo lại ở bước Test Rig)`;
+          } else if (r.fixed) {
+            const beforeList = (r.jointsBefore || []).map((j) => `${j.name} ${j.deg}°`).join(', ');
+            const fixedList = (r.fixedJoints || []).join(', ');
+            logMsg = `Deformation fixed: ${beforeList}${fixedList ? ` — căn lại: ${fixedList}` : ''}`;
+          } else {
+            logMsg = `No deformation to fix${r.gates && !r.gates.pass ? ' (gates còn FAIL trước khi rig — đo lại ở bước Test Rig)' : ''}`;
+          }
+          log(step, logMsg, r);
+          return r;
+        }
         case 'rig': {
           const r = await api.runAutoRig();
           if (!r || r.ok === false) throw new Error(r?.reason || 'Auto Rig failed');
@@ -147,7 +259,7 @@ export function createMasterPipeline(api, opts = {}) {
 
   async function runAll() {
     state.startedAt = Date.now();
-    for (const step of MASTER_STEPS) {
+    for (const step of steps) {
       if (signal && signal.aborted) {
         state.finishedAt = Date.now();
         state.result = { ok: false, cancelled: true, failedStep: step, error: 'cancelled' };
@@ -179,21 +291,21 @@ export function createMasterPipeline(api, opts = {}) {
   // re-run alone. So retrying from 'apply' re-runs 'retarget' first to get
   // a fresh verdict under the current state, then apply + export.
   async function retryFrom(step) {
-    const idx = MASTER_STEPS.indexOf(step);
+    const idx = steps.indexOf(step);
     if (idx < 0) throw new Error(`unknown step ${step}`);
-    const start = step === 'apply' ? MASTER_STEPS.indexOf('retarget') : idx;
-    for (let i = start; i < MASTER_STEPS.length; i++) {
+    const start = step === 'apply' ? steps.indexOf('retarget') : idx;
+    for (let i = start; i < steps.length; i++) {
       if (signal && signal.aborted) {
         state.finishedAt = Date.now();
-        state.result = { ok: false, cancelled: true, failedStep: MASTER_STEPS[i], error: 'cancelled' };
+        state.result = { ok: false, cancelled: true, failedStep: steps[i], error: 'cancelled' };
         return state.result;
       }
       try {
-        await runStep(MASTER_STEPS[i]);
+        await runStep(steps[i]);
       } catch (err) {
         state.finishedAt = Date.now();
         const cancelled = (signal && signal.aborted) || String(err && err.message ? err.message : err) === 'cancelled';
-        state.result = { ok: false, cancelled, failedStep: MASTER_STEPS[i], error: String(err && err.message ? err.message : err) };
+        state.result = { ok: false, cancelled, failedStep: steps[i], error: String(err && err.message ? err.message : err) };
         return state.result;
       }
     }

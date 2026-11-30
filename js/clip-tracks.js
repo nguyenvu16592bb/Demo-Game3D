@@ -127,7 +127,206 @@ export function eulerToQuatOrdered(angles, order) {
   return q;
 }
 
-// Index of the time closest to t (times must be sorted ascending).
+// ---------- quadruped + multi-form helpers (2026-11-30) ----------
+// Pure, no THREE/DOM. Used by the play guard (via the pages) and by
+// test/test-quadruped-clips.js. All angles in degrees unless noted.
+
+// Linear sample of one axis track at time t (seconds). Tracks are dense
+// (24 fps) so linear interpolation is exact enough for measurement.
+export function sampleTrackAt(track, t) {
+  const { times, values } = track;
+  if (!times.length) return 0;
+  if (t <= times[0]) return values[0];
+  if (t >= times[times.length - 1]) return values[times.length - 1];
+  let i = 0;
+  while (i < times.length - 2 && times[i + 1] < t) i++;
+  const u = (t - times[i]) / (times[i + 1] - times[i] || 1);
+  return values[i] + (values[i + 1] - values[i]) * u;
+}
+
+// Diagonal-gait phase check for a quad KIND_TRACKS entry (walk/run).
+// Ideal trot: frontLegL and hindLegR share a phase, frontLegR and
+// hindLegL share a phase, and the two pairs are half a cycle apart.
+// Returns { pairAErr, pairBErr, separationErr, ok } in cycles (0 = perfect).
+export function quadDiagonalPhaseError(kindTracks) {
+  const phaseOf = (bone) => {
+    const tr = (kindTracks || []).find((t) => t.bone === bone && t.axis === 'x');
+    return tr ? ((tr.phase % 1) + 1) % 1 : null;
+  };
+  const fl = phaseOf('frontLegL'), hr = phaseOf('hindLegR');
+  const fr = phaseOf('frontLegR'), hl = phaseOf('hindLegL');
+  if (fl === null || hr === null || fr === null || hl === null) {
+    return { pairAErr: 1, pairBErr: 1, separationErr: 1, ok: false, reason: 'missing leg track' };
+  }
+  const circ = (a, b) => Math.min(Math.abs(a - b), 1 - Math.abs(a - b));
+  const pairAErr = circ(fl, hr);
+  const pairBErr = circ(fr, hl);
+  const separationErr = Math.abs(circ(fl, fr) - 0.5);
+  return { pairAErr, pairBErr, separationErr,
+    ok: pairAErr < 0.01 && pairBErr < 0.01 && separationErr < 0.01 };
+}
+
+// ---------- exotic-form gait checks (2026-11-30, other-forms pack) ----------
+// All take a KIND_TRACKS entry (array of {bone, axis, amp, cycles, phase})
+// and return { ok, ...errors } in cycles (0 = perfect). Phases are read
+// from the authored spec, not from sampled values.
+
+// Spider alternating tetrapod: legs 1+3 on one side step with legs 2+4 on
+// the other (phase 0); the other four legs step at phase 0.5.
+export function spiderGaitPhaseError(kindTracks) {
+  const phaseOf = (bone) => {
+    const tr = (kindTracks || []).find((t) => t.bone === bone && t.axis === 'x');
+    return tr ? ((tr.phase % 1) + 1) % 1 : null;
+  };
+  const groupA = ['leg1L', 'leg3L', 'leg2R', 'leg4R'].map(phaseOf);
+  const groupB = ['leg2L', 'leg4L', 'leg1R', 'leg3R'].map(phaseOf);
+  if (groupA.includes(null) || groupB.includes(null)) {
+    return { ok: false, reason: 'missing spider leg track' };
+  }
+  const circ = (a, b) => Math.min(Math.abs(a - b), 1 - Math.abs(a - b));
+  const withinA = Math.max(...groupA.map((p) => circ(p, groupA[0])));
+  const withinB = Math.max(...groupB.map((p) => circ(p, groupB[0])));
+  const separationErr = Math.abs(circ(groupA[0], groupB[0]) - 0.5);
+  return { withinAErr: withinA, withinBErr: withinB, separationErr,
+    ok: withinA < 0.01 && withinB < 0.01 && separationErr < 0.01 };
+}
+
+// Snake slither: spine1..4 phases must progress 0 / 0.25 / 0.5 / 0.75
+// (one full lateral wave along the body).
+export function snakeWavePhaseError(kindTracks) {
+  const phaseOf = (bone) => {
+    const tr = (kindTracks || []).find((t) => t.bone === bone && t.axis === 'y');
+    return tr ? ((tr.phase % 1) + 1) % 1 : null;
+  };
+  const want = [0, 0.25, 0.5, 0.75];
+  const got = ['spine1', 'spine2', 'spine3', 'spine4'].map(phaseOf);
+  if (got.includes(null)) return { ok: false, reason: 'missing snake spine track' };
+  const errs = got.map((p, i) => Math.min(Math.abs(p - want[i]), 1 - Math.abs(p - want[i])));
+  return { maxErr: Math.max(...errs), ok: Math.max(...errs) < 0.01 };
+}
+
+// Winged flap: left/right wings symmetric (same amp + phase on the flap
+// axis) and the tip trails the base (tip phase > base phase).
+export function wingFlapCheck(kindTracks) {
+  const find = (bone, axis) => (kindTracks || []).find((t) => t.bone === bone && t.axis === axis);
+  const baseL = find('wingL', 'z'), baseR = find('wingR', 'z');
+  const tipL = find('wingTipL', 'z'), tipR = find('wingTipR', 'z');
+  if (!baseL || !baseR) return { ok: false, reason: 'missing wing base track' };
+  const symmetric = baseL.amp === baseR.amp && baseL.phase === baseR.phase;
+  const tipTrails = tipL && tipR
+    ? (((tipL.phase - baseL.phase) % 1) + 1) % 1 > 0 && (((tipR.phase - baseR.phase) % 1) + 1) % 1 > 0
+    : false;
+  return { symmetric, tipTrails, ok: symmetric && tipTrails };
+}
+
+// Centaur: diagonal 4-leg gait (same rule as the quadruped) AND human arms
+// counter-swinging against the front legs (armL opposite frontLegL, armR
+// opposite frontLegR, both half a cycle apart).
+export function centaurGaitCheck(kindTracks) {
+  const diag = quadDiagonalPhaseError(kindTracks);
+  const phaseOf = (bone) => {
+    const tr = (kindTracks || []).find((t) => t.bone === bone && t.axis === 'x');
+    return tr ? ((tr.phase % 1) + 1) % 1 : null;
+  };
+  const circ = (a, b) => Math.min(Math.abs(a - b), 1 - Math.abs(a - b));
+  const fl = phaseOf('frontLegL'), fr = phaseOf('frontLegR');
+  const al = phaseOf('armL'), ar = phaseOf('armR');
+  if (fl === null || fr === null || al === null || ar === null) {
+    return { ...diag, ok: false, reason: 'missing centaur leg/arm track' };
+  }
+  const armCounterErr = Math.max(Math.abs(circ(al, fl) - 0.5), Math.abs(circ(ar, fr) - 0.5));
+  return { ...diag, armCounterErr, ok: diag.ok && armCounterErr < 0.01 };
+}
+
+// 2-link limb travel in the sagittal plane, from per-sample joint angles.
+// upperAnglesDeg / foreAnglesDeg: rotation deltas (deg) of the upper and
+// lower segment at the same sample times, measured from the straight-down
+// rest pose, about the lateral axis (the 'x' convention of the quad/human
+// kinds). L1/L2: segment lengths (m). Sign convention (measured on
+// soidown): a POSITIVE angle moves the end toward -Z (backward); forward
+// is +Z, so fwd displacement = -(L1*sin(a1) + L2*sin(a1+a2)).
+// Returns { fwdRange, vertRange, peakFwd } in metres over the samples.
+export function sampleLimbTravel(upperAnglesDeg, foreAnglesDeg, L1, L2) {
+  const n = Math.min(upperAnglesDeg.length, foreAnglesDeg.length);
+  let fwdMin = Infinity, fwdMax = -Infinity, vertMin = Infinity, vertMax = -Infinity;
+  for (let i = 0; i < n; i++) {
+    const a1 = upperAnglesDeg[i] * Math.PI / 180;
+    const a2 = foreAnglesDeg[i] * Math.PI / 180;
+    const fwd = -(L1 * Math.sin(a1) + L2 * Math.sin(a1 + a2));
+    const vert = -(L1 * Math.cos(a1) + L2 * Math.cos(a1 + a2));
+    if (fwd < fwdMin) fwdMin = fwd;
+    if (fwd > fwdMax) fwdMax = fwd;
+    if (vert < vertMin) vertMin = vert;
+    if (vert > vertMax) vertMax = vert;
+  }
+  if (!n) return { fwdRange: 0, vertRange: 0, peakFwd: 0, peakBack: 0 };
+  return { fwdRange: fwdMax - fwdMin, vertRange: vertMax - vertMin, peakFwd: fwdMax, peakBack: fwdMin };
+}
+
+// Max |spine twist| (spine 'y' track value) in a generated clip.
+// Quadruped clips must have none (0); human clips keep their authored twist.
+export function quadSpineTwistMax(procClip) {
+  let m = 0;
+  for (const tr of procClip.tracks || []) {
+    if (tr.bone === 'spine' && tr.axis === 'y') {
+      for (const v of tr.values) m = Math.max(m, Math.abs(v));
+    }
+  }
+  return m;
+}
+
+// Knee-bend injection for walk/run/locomotion kinds (human + monster
+// bipeds, incl. digitigrade legs): the authored kinds drive only the thigh,
+// so knees stayed straight. Same rule as the elbow injection in
+// js/ba-real.js adaptClipToRig (bend most when the limb is most forward,
+// bend = forwardAmount * 0.7, capped at 30 deg, never negative) applied to
+// calfL/calfR from the legL/legR tracks. Returns a NEW clip; the input is
+// never mutated. Idempotent via the _kneeBend flag (like _armAdapted).
+// The calf axis is left as 'x': on every measured rig the thigh/calf local
+// x is the sagittal axis (lateral dot >= 0.9 — Mixamo, Standard64,
+// UniRig 34/46, soidown hind legs), and the play guard re-runs the arm
+// adaptation for the upper limbs; calf tracks ride the same axis.
+// Effective gait kind of a procedural clip: the authored `kind` when
+// present, else the locomotion params' kind. Locomotion clips
+// (js/autogen-locomotion.js generateLocomotionClip) carry NO `kind` —
+// only `locomotion: true` + `params.kind` ('walk'/'run'). Without this,
+// addKneeBendTracks (below) and — in the page wrappers — the elbow-bend
+// injection in js/ba-real.js adaptClipToRig both skip locomotion clips,
+// so an Auto Gen — Locomotion Walk/Run plays with straight elbows and
+// straight knees while the pack Walk/Run bends both. Mocap clips from
+// files have neither field and return null (their baked motion is used
+// as-is — no gait can be inferred from them here).
+export function effectiveClipKind(procClip) {
+  if (!procClip) return null;
+  if (typeof procClip.kind === 'string' && procClip.kind) return procClip.kind;
+  if (procClip.locomotion && procClip.params && typeof procClip.params.kind === 'string') {
+    return procClip.params.kind;
+  }
+  return null;
+}
+
+export function addKneeBendTracks(procClip) {
+  if (!procClip || procClip._kneeBend) return procClip;
+  const kind = effectiveClipKind(procClip);
+  if (kind !== 'walk' && kind !== 'run' && kind !== 'locomotion'
+      && kind !== 'quad-walk' && kind !== 'quad-run') return procClip;
+  const legToCalf = [['legL', 'calfL'], ['legR', 'calfR'],
+    ['frontLegL', 'frontForeL'], ['frontLegR', 'frontForeR'],
+    ['hindLegL', 'hindCalfL'], ['hindLegR', 'hindCalfR']];
+  const tracks = procClip.tracks.map((tr) => ({ ...tr, times: [...tr.times], values: [...tr.values] }));
+  let added = 0;
+  for (const [legKey, calfKey] of legToCalf) {
+    const upTrack = tracks.find((t) => t.bone === legKey && t.axis === 'x' && t.unit !== 'm');
+    if (!upTrack || tracks.some((t) => t.bone === calfKey)) continue;
+    // Thigh x > 0 = backward (authored convention); forward amount is -v.
+    // Quad kinds use the same convention (attack reaches forward at -55).
+    const values = upTrack.values.map((v) => Math.max(0, Math.min(30, -v * 0.7)));
+    tracks.push({ bone: calfKey, axis: 'x', unit: 'deg', times: [...upTrack.times], values });
+    added++;
+  }
+  if (!added) return procClip;
+  return { ...procClip, tracks, _kneeBend: true };
+}
 export function nearestIndex(times, t) {
   if (!times.length) return -1;
   let lo = 0, hi = times.length - 1;

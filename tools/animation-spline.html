@@ -1,0 +1,160 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Animation Spline — Catmull-Rom + Bake + Secondary — Demo-Game3D</title>
+<link rel="stylesheet" href="../css/main.css">
+<script type="importmap">
+{ "imports": {
+  "three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js",
+  "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/"
+} }
+</script>
+<style>
+@media (max-width: 900px) { .viewer-layout { grid-template-columns: 1fr; } }
+.stat-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; font-size: 14px; }
+.stat-grid div { background: var(--panel2); border-radius: 8px; padding: 8px 10px; }
+.stat-grid b { display: block; font-size: 18px; }
+.stat-grid span { color: var(--muted); font-size: 12px; }
+.honesty { background: var(--panel2); border: 1px solid var(--border); border-radius: 8px; padding: 8px 10px; font-size: 13px; }
+.honesty b { color: var(--ok); }
+#dropzone { border: 2px dashed var(--border); border-radius: 10px; padding: 14px; text-align: center; color: var(--muted); font-size: 13px; }
+#dropzone.drag, #viewport.drag { border-color: var(--accent); background: rgba(79,140,255,.08); }
+.actions { display: flex; flex-wrap: wrap; gap: 8px; margin: 8px 0; }
+button.primary { background: var(--accent); color: #fff; border-color: var(--accent); }
+.pose-row { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; background: var(--panel2); border-radius: 8px; padding: 6px 8px; margin-bottom: 6px; font-size: 13px; }
+.pose-row .pose-name { flex: 1 1 100%; font-weight: 600; }
+.pose-row input[type="number"] { width: 76px; }
+.pose-row button { padding: 4px 8px; font-size: 12px; }
+.sec-part { background: var(--panel2); border-radius: 8px; padding: 8px 10px; margin-bottom: 8px; font-size: 13px; }
+.sec-part label.row { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin-top: 6px; }
+.sec-part label.row span { min-width: 86px; color: var(--muted); }
+.sec-part input[type="range"] { flex: 1 1 120px; min-width: 120px; }
+.sec-part output { min-width: 64px; text-align: right; }
+.field-row { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin: 6px 0; }
+.field-row label { color: var(--muted); font-size: 13px; }
+.field-row select, .field-row input[type="range"] { flex: 1 1 140px; min-width: 120px; }
+table.compare { width: 100%; border-collapse: collapse; font-size: 13px; }
+table.compare th, table.compare td { border: 1px solid var(--border); padding: 6px 8px; text-align: left; vertical-align: top; }
+table.compare th { background: var(--panel2); }
+pre.report, #measure-box, #bake-result, #export-result { white-space: pre-wrap; word-break: break-word; font-size: 13px; background: var(--panel2); border-radius: 8px; padding: 10px; margin: 6px 0; }
+#scrub { width: 100%; }
+</style>
+</head>
+<body>
+<header class="top">
+  <div class="logo">Demo<span>-Game3D</span></div>
+  <h1 data-i18n="splineHeading">Animation Spline</h1>
+  <button id="btn-what" data-i18n="whatDoes">Công cụ này làm gì</button>
+  <span id="char-status" class="status bad" data-i18n="notLoaded">Chưa tải nhân vật</span>
+  <button id="btn-import" class="primary" data-i18n="splineImport">Nhập GLB/FBX</button>
+  <input type="file" id="file-input" accept=".glb,.gltf,.fbx" hidden>
+  <div id="what-box">
+    <p data-i18n="splineWhat1">Nối các tư thế (pose) thành chuyển động mượt bằng đường cong Catmull-Rom + nội suy xoay SQUAD, rồi bake thành clip dense và thêm secondary motion (lò xo follow-through) cho đầu, tay, chân.</p>
+    <p class="muted" data-i18n="splineWhat2">Mọi thứ chạy cục bộ trong trình duyệt. Clip procedural trong bản clone là tự sinh, không phải file FBX gốc.</p>
+  </div>
+</header>
+<div class="layout viewer-layout">
+  <div class="left-col">
+    <nav class="side">
+      <a href="fbx-viewer.html">FBX Viewer</a>
+      <a href="fbx-animation-player.html">FBX Animation Player</a>
+      <a href="fbx-clip-library.html">FBX Clip Library</a>
+      <a href="animation-spline.html" class="active">Animation Spline <span class="tag">MỚI</span></a>
+      <a href="../index.html">← Tất cả công cụ</a>
+    </nav>
+    <aside class="packs">
+      <h2 data-i18n="splinePoses">DANH SÁCH POSE</h2>
+      <div id="dropzone" data-i18n="splineDropHint">Kéo-thả file .glb / .fbx vào đây hoặc bấm Nhập ở trên</div>
+      <section>
+        <h3 style="font-size:12px;color:var(--muted)" data-i18n="splineFromClip">Lấy pose từ clip</h3>
+        <div class="field-row"><label for="pose-pack" data-i18n="splinePack">Gói</label><select id="pose-pack"></select></div>
+        <div class="field-row"><label for="pose-clip" data-i18n="splineClip">Clip</label><select id="pose-clip"></select></div>
+        <div class="field-row"><label for="pose-clip-time" data-i18n="splineClipTime">Thời gian trong clip</label><input type="range" id="pose-clip-time" min="0" max="2" step="0.01" value="1"><output id="pose-clip-time-label">1.00s</output></div>
+        <div class="actions"><button id="btn-add-pose-clip" class="primary" data-i18n="splineAddPoseFromClip">Thêm pose từ clip</button></div>
+      </section>
+      <section>
+        <h3 style="font-size:12px;color:var(--muted)" data-i18n="splineCapturePose">Chụp pose hiện tại</h3>
+        <p class="muted" style="font-size:13px" data-i18n="splineCaptureHint">Chụp tư thế xương đang hiện trong viewport (trừ tư thế nghỉ).</p>
+        <div class="actions"><button id="btn-capture-pose" data-i18n="splineCapturePose">Chụp pose hiện tại</button></div>
+      </section>
+      <section>
+        <div id="pose-list"></div>
+        <div class="actions"><button id="btn-demo-poses" data-i18n="splineDemoPoses">Nạp lại chuỗi demo 5 pose</button></div>
+      </section>
+    </aside>
+  </div>
+  <main class="workspace">
+    <div id="viewport">
+      <div class="toolbar">
+        <button id="btn-fit" data-i18n="fitModel">Vừa khít mô hình</button>
+        <span style="flex:1"></span>
+        <button id="btn-import2" class="primary" data-i18n="splineImport">Nhập GLB/FBX</button>
+      </div>
+      <div id="empty-state">
+        <h2 data-i18n="emptyTitle">Chưa tải mô hình</h2>
+        <p class="muted" data-i18n="localFilesNote">GLB · glTF · FBX · Tệp cục bộ nằm lại trong trình duyệt của bạn.</p>
+      </div>
+    </div>
+    <div>
+      <h3 style="margin:4px 0" data-i18n="splinePreview">XEM TRƯỚC ĐƯỜNG CONG</h3>
+      <div class="actions">
+        <button id="btn-play-curve" class="primary" data-i18n="splinePlayCurve">▶ Phát đường cong</button>
+        <button id="btn-stop" data-i18n="splineStop">■ Dừng</button>
+      </div>
+      <div class="field-row"><label for="scrub" data-i18n="splineScrub">Timeline</label><input type="range" id="scrub" min="0" max="2.4" step="0.01" value="0"><output id="scrub-label">0.00s / 2.40s</output></div>
+      <div id="spline-bar-slot"></div>
+      <p class="muted" style="font-size:13px" data-i18n="splineBarNote">Nút Hủy trên thanh tiến độ dừng pipeline giữa các bước — các bước đã xong vẫn giữ nguyên.</p>
+    </div>
+    <div>
+      <h3 style="margin:4px 0" data-i18n="splineBake">BAKE THÀNH CLIP</h3>
+      <div class="field-row"><label for="bake-fps" data-i18n="splineFps">FPS khi bake</label>
+        <select id="bake-fps"><option value="24">24</option><option value="30" selected>30</option><option value="60">60</option></select>
+        <button id="btn-bake" class="primary" data-i18n="splineBakeBtn">Bake đường cong</button>
+      </div>
+      <div id="bake-result" class="muted" data-i18n="splineMeasureEmpty">Chưa có số đo — bake hoặc áp dụng secondary để xem.</div>
+    </div>
+    <div>
+      <h3 style="margin:4px 0" data-i18n="splineSecondary">SECONDARY MOTION</h3>
+      <p class="honesty"><b>!</b> <span data-i18n="splineSecondaryNote">Khóa chân chỉ dùng chiều cao: chân được khóa trong 60% thấp nhất của tầm cao (mở dần tới 75%) — secondary chân chỉ tác dụng khi bàn chân đang cao (giữa swing), không giữ nguyên mọi lúc.</span></p>
+      <div id="sec-parts"></div>
+      <div class="actions"><button id="btn-apply-secondary" class="primary" data-i18n="splineApplySecondary">Áp dụng secondary</button></div>
+      <div id="secondary-result" class="muted" data-i18n="splineMeasureEmpty">Chưa có số đo — bake hoặc áp dụng secondary để xem.</div>
+    </div>
+    <div>
+      <h3 style="margin:4px 0" data-i18n="splineCompare">SO SÁNH TRƯỚC / SAU</h3>
+      <div class="actions">
+        <button id="btn-play-original" data-i18n="splinePlayOriginal">▶ Gốc (curve)</button>
+        <button id="btn-play-baked" data-i18n="splinePlayBaked">▶ Đã bake</button>
+        <button id="btn-play-secondary" data-i18n="splinePlaySecondary">▶ Bake + secondary</button>
+      </div>
+      <table class="compare" id="compare-table">
+        <thead><tr><th data-i18n="splineMetric">Chỉ số</th><th data-i18n="splineCurveCol">Gốc (curve)</th><th data-i18n="splineBakedCol">Đã bake</th><th data-i18n="splineSecondaryCol">Bake + secondary</th></tr></thead>
+        <tbody></tbody>
+      </table>
+    </div>
+    <div>
+      <h3 style="margin:4px 0" data-i18n="splineExport">XUẤT FILE</h3>
+      <p class="muted" style="font-size:13px" data-i18n="splineExportNote">Xuất GLB kèm clip cuối (secondary nếu có, không thì clip đã bake). BVH dùng xương của rig đã tải.</p>
+      <div class="actions">
+        <button id="btn-export-glb" class="primary" data-i18n="splineExportGlb">Xuất GLB</button>
+        <button id="btn-export-bvh" data-i18n="splineExportBvh">Xuất BVH</button>
+      </div>
+      <div id="export-result" class="muted"></div>
+    </div>
+    <p class="muted" data-i18n="orbitHint">Kéo để xoay · Cuộn để thu phóng · Kéo chuột phải để di chuyển</p>
+  </main>
+  <aside class="state">
+    <h2 data-i18n="splineMeasures">SỐ ĐO</h2>
+    <div id="measure-box">
+      <p class="muted" data-i18n="splineMeasureEmpty">Chưa có số đo — bake hoặc áp dụng secondary để xem.</p>
+    </div>
+    <h2 style="margin-top:16px" data-i18n="splineSecondary">SECONDARY MOTION</h2>
+    <p class="muted" style="font-size:13px" data-i18n="splineSecondaryNote">Khóa chân chỉ dùng chiều cao: chân được khóa trong 60% thấp nhất của tầm cao (mở dần tới 75%) — secondary chân chỉ tác dụng khi bàn chân đang cao (giữa swing), không giữ nguyên mọi lúc.</p>
+  </aside>
+</div>
+<div id="toast"></div>
+<script type="module" src="../js/animspline-app.js"></script>
+</body>
+</html>

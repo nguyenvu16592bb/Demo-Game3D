@@ -45,10 +45,16 @@
 .bac-btn-primary:hover:not(:disabled) { background: #3a8663; }
 .bac-btn-danger { background: #6f2f2f; border-color: #a63a3a; }
 
-.bac-clip-list { display: flex; flex-direction: column; gap: 2px; max-height: 260px; overflow: auto; }
+/* D2 (wave 2): như .bai-clip-list — danh sách clip mở hết theo chiều cao trang thay
+   vì cuộn trong hộp 260px; trước đây các nút clip-play + Apply nằm ngoài cửa sổ 260px
+   vẫn có rect kéo dài qua đáy hộp và đè lên các nút đứng sau list (preset-table /
+   Xuất GLB / selective / decimate / symmetry / …) ở mọi cỡ màn hình. Nút trong hàng
+   clip thu nhỏ chiều cao để list 81 clip không làm trang dài quá mức. */
+.bac-clip-list { display: flex; flex-direction: column; gap: 2px; max-height: none; overflow: visible; }
 .bac-pack-head { font-size: 13px; margin: 8px 0 2px; color: #c9d4e6; }
 .bac-clip-row { display: flex; align-items: center; gap: 8px; padding: 2px 0; }
-.bac-clip-play { background: none; border: none; color: #8fb8ff; cursor: pointer; font-size: 13px; text-align: left; padding: 2px 0; }
+.bac-clip-play { background: none; border: none; color: #8fb8ff; cursor: pointer; font-size: 13px; text-align: left; padding: 4px 0; min-height: 28px; }
+.bac-clip-row .bac-btn { min-height: 28px; padding: 4px 10px; }
 .bac-clip-play:hover { text-decoration: underline; }
 
 /* Tables: prep checklist, detect confidence, bone maps, scores. */

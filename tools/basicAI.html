@@ -14,6 +14,12 @@
   }
 }
 </script>
+<style>
+/* Rigbiendang (js/rigbiendang.js mount): nut + chu thich + cong tac Auto Gen + bao cao. */
+.rigbiendang-note { font-size: 12px; color: var(--muted, #888); margin-left: 6px; }
+.rigbiendang-autogen { display: block; margin-top: 4px; font-size: 13px; }
+.rigbiendang-report { margin-top: 6px; font-size: 13px; white-space: pre-wrap; overflow-wrap: anywhere; }
+</style>
 </head>
 <body class="bai-page">
 <header class="bai-header">
@@ -26,6 +32,7 @@
 </header>
 
 <main class="bai-main">
+  <div id="rigbiendang-box" style="margin-bottom:8px"><!-- Rigbiendang: js/rigbiendang.js mount nut "Rigbiendang" + cong tac Auto Gen + bao cao vao day --></div>
   <!-- Viewport + playback + progress + log -->
   <section class="bai-stage">
     <div class="bai-viewport" id="bai-viewport"></div>
@@ -78,8 +85,14 @@
             <option value="advanced133">Advanced 133</option>
           </select>
         </label>
+        <label>Dạng cơ thể
+          <select id="bai-bodyform">
+            <option value="auto" selected>Tự phát hiện</option>
+          </select>
+        </label>
         <button type="button" id="bai-manual-rig-btn" class="bai-btn">Tạo rig (profile đã chọn)</button>
       </div>
+      <div class="bai-row"><span class="bai-note" id="bai-bodyform-result">Chưa phát hiện — nhập file để tự phát hiện dạng (AI Rig tự nhận diện 2 chân / 4 chân).</span></div>
       <div class="bai-row">
         <label>Chế độ Bind
           <select id="bai-weight-mode">
@@ -261,5 +274,302 @@
 </main>
 
 <script type="module" src="../js/basicai.js"></script>
+<script type="module">
+// Rigbiendang — gan nut vao trang nay (chi sua HTML, khong sua js/*.js).
+// Adapter doc state that cua trang qua window.__basicai (S/bones/rest).
+// Mount tra ve mountResult (mountRigbiendangButton) de bo tich hop cuoi
+// attachAutoAi(mountResult, engineCtx) — xem window.__rigbiendangPage.
+import * as THREE from 'three';
+import { mountRigbiendangButton } from '../js/rigbiendang.js';
+import { attachAutoAi } from '../js/autogen-ai-fix.js';
+import { measureTestRig } from '../js/testrig-measure.js';
+import { checkNeckHeadGeometry } from '../js/neck-autofix.js';
+import { autoMap } from '../js/mapping.js';
+
+const PAGE = 'basicAI';
+const HOOK_NAME = '__basicai';
+const SLOT = document.getElementById('rigbiendang-box');
+
+function waitHook(name, timeoutMs = 20000) {
+  return new Promise((resolve) => {
+    const t0 = Date.now();
+    const tick = () => {
+      if (window[name]) return resolve(window[name]);
+      if (Date.now() - t0 > timeoutMs) return resolve(null);
+      setTimeout(tick, 200);
+    };
+    tick();
+  });
+}
+const quatArr = (q) => [q.x, q.y, q.z, q.w];
+
+// Xuong live: S.bones cua trang chi duoc nap o buoc Bind (basicrig:
+// onBind; voi file da rig, nut Bind lai bi khoa sau khi import nen
+// S.bones rong mai cho den khi chay Auto Gen). De nut chay duoc ngay sau
+// khi import, doc xuong truc tiep tu S.object khi S.bones rong.
+function liveBones(S) {
+  if (S.bones && Object.keys(S.bones).length) return S.bones;
+  const out = {};
+  if (S.object && S.object.traverse) {
+    S.object.traverse((o) => { if (o && o.isBone && !out[o.name]) out[o.name] = o; });
+  }
+  return out;
+}
+function boneNames(S) {
+  if (Array.isArray(S.boneOrder) && S.boneOrder.length) return S.boneOrder;
+  return Object.keys(liveBones(S));
+}
+
+// Memo rest cho file da rig san: trang CHI snapshot userData.rest luc Bind
+// (js/basicrig.js onBind, js/basicai.js bindRig, js/basicaccurig.js runBind);
+// luc import file rig san thi KHONG snapshot. Luc import, file GLB ve dung
+// bind pose (chua clip nao phat) nen tu the luc model moi xuat hien chinh
+// la rest that. Chup 1 lan duy nhat, memoize theo object, khong bao gio
+// ghi de — tranh "rest" bi nhiem tu the bien dang sau khi phat clip.
+// (Sua sach: builder chu quan snapshot rest luc import; xem bao cao.)
+const restMemo = new WeakMap();
+function captureRest(S) {
+  if (!S.object || restMemo.has(S.object) || S.playing === true) return;
+  const memo = {};
+  for (const [n, b] of Object.entries(liveBones(S))) {
+    if (b && b.quaternion) memo[n] = quatArr(b.quaternion);
+  }
+  if (Object.keys(memo).length) restMemo.set(S.object, memo);
+}
+function restQuatOf(S, name, bone) {
+  const r = bone && bone.userData && bone.userData.rest;
+  if (r && r.quat) return r.quat;
+  const memo = S.object && restMemo.get(S.object);
+  if (memo && memo[name]) {
+    const q = memo[name];
+    return { x: q[0], y: q[1], z: q[2], w: q[3] };
+  }
+  return null;
+}
+function getPose(S) {
+  const out = {};
+  for (const [n, b] of Object.entries(liveBones(S))) {
+    if (b && b.quaternion) out[n] = quatArr(b.quaternion);
+  }
+  return out;
+}
+function getRestPose(S) {
+  captureRest(S);
+  const out = {};
+  for (const [n, b] of Object.entries(liveBones(S))) {
+    const q = restQuatOf(S, n, b);
+    if (q) out[n] = quatArr(q);
+  }
+  return out;
+}
+function resetPose(S) {
+  getRestPose(S); // dam bao memo da chup truoc khi reset
+  for (const [n, b] of Object.entries(liveBones(S))) {
+    const q = restQuatOf(S, n, b);
+    const r = b && b.userData && b.userData.rest;
+    if (!q) continue;
+    if (r && r.pos) b.position.copy(r.pos);
+    b.quaternion.set(q.x, q.y, q.z, q.w);
+  }
+  if (S.object && S.object.updateMatrixWorld) S.object.updateMatrixWorld(true);
+}
+function setJointPose(S, name, restValue) {
+  const b = liveBones(S)[name];
+  if (!b) return false;
+  if (Array.isArray(restValue) && restValue.length === 4) {
+    b.quaternion.set(restValue[0], restValue[1], restValue[2], restValue[3]);
+  } else if (Array.isArray(restValue) && restValue.length === 3) {
+    b.quaternion.setFromEuler(new THREE.Euler(
+      restValue[0] * Math.PI / 180, restValue[1] * Math.PI / 180, restValue[2] * Math.PI / 180));
+  } else if (restValue && typeof restValue === 'object' && 'w' in restValue) {
+    b.quaternion.set(restValue.x, restValue.y, restValue.z, restValue.w);
+  } else if (restValue && typeof restValue === 'object' && 'x' in restValue) {
+    b.quaternion.setFromEuler(new THREE.Euler(
+      restValue.x * Math.PI / 180, restValue.y * Math.PI / 180, restValue.z * Math.PI / 180));
+  } else return false;
+  if (S.object && S.object.updateMatrixWorld) S.object.updateMatrixWorld(true);
+  return true;
+}
+function largestMesh(S) {
+  const meshes = [];
+  if (S.object && S.object.traverse) {
+    S.object.traverse((o) => { if (o && (o.isSkinnedMesh || o.isMesh)) meshes.push(o); });
+  }
+  if (!meshes.length && Array.isArray(S.skinnedMeshes)) meshes.push(...S.skinnedMeshes);
+  meshes.sort((a, b) => (
+    (b.geometry && b.geometry.attributes && b.geometry.attributes.position ? b.geometry.attributes.position.count : 0)
+    - (a.geometry && a.geometry.attributes && a.geometry.attributes.position ? a.geometry.attributes.position.count : 0)));
+  return meshes[0] || null;
+}
+// Do Test Rig DAY DU (measureTestRig — co poseChecks cho cong 14 pose),
+// y het cach trang tu do trong runTestRig/runTestRigOnBound: tra ve
+// measurement tho, module tu cham bang scoreTestRig.
+function runTestRigFull(S) {
+  const mesh = largestMesh(S);
+  if (!mesh || !mesh.isSkinnedMesh) return null;
+  if (!S.rig && !S.rigged) return null;
+  let jointPositions = S.worldJoints;
+  const jointNames = boneNames(S);
+  if (!S.rig && S.rigged) {
+    jointPositions = {};
+    const v = new THREE.Vector3();
+    const lb = liveBones(S);
+    for (const name of jointNames) {
+      const b = lb[name];
+      if (b) { b.getWorldPosition(v); jointPositions[name] = [v.x, v.y, v.z]; }
+    }
+  }
+  const pos = mesh.geometry.attributes.position;
+  const n = pos.count;
+  const flat = new Float64Array(n * 3);
+  for (let i = 0; i < n; i++) {
+    flat[i * 3] = pos.getX(i); flat[i * 3 + 1] = pos.getY(i); flat[i * 3 + 2] = pos.getZ(i);
+  }
+  return measureTestRig({
+    positions: Array.from(flat),
+    indices: mesh.geometry.index ? Array.from(mesh.geometry.index.array) : null,
+    jointPositions, jointNames,
+    height: S.height, feetMinY: S.feetY,
+    skinJoints: mesh.geometry.attributes.skinIndex.array,
+    skinWeights: mesh.geometry.attributes.skinWeight.array,
+  });
+}
+function runNeckCheck(S) {
+  const pts = S.sampledWorld || S.sampledTriples;
+  if (!Array.isArray(pts) || !pts.length || !S.height) return null;
+  const rig = pts.map((p) => [p[0] - S.cx, p[1] - S.feetY, p[2] - S.cz]);
+  return checkNeckHeadGeometry(rig, S.height);
+}
+function runMapping(S) {
+  const names = boneNames(S);
+  if (!names.length) return null;
+  return autoMap(names);
+}
+
+const hook = await waitHook(HOOK_NAME);
+if (!hook || !hook.S) {
+  SLOT.innerHTML = '<div class="rigbiendang-report">Rigbiendang: chua noi duoc adapter — window.' + HOOK_NAME + ' chua xuat hien (kiem tra js cua trang). Nap lai trang de thu lai.</div>';
+} else {
+  const S = hook.S;
+  // Chup rest ngay khi model xuat hien (truoc khi clip nao phat duoc).
+  setInterval(() => { if (S.object) captureRest(S); }, 400);
+  const adapters = {
+    getPose: () => getPose(S),
+    getRestPose: () => getRestPose(S),
+    resetPose: () => resetPose(S),
+    setJointPose: (name, restValue) => setJointPose(S, name, restValue),
+    runNeckCheck: () => runNeckCheck(S),
+    runMapping: () => runMapping(S),
+    runTestRig: () => runTestRigFull(S),
+    // --- Them cho engine Auto AI (js/autogen-ai-fix.js): bo tich hop cuoi
+    // doc window.__rigbiendangPage.adapters lam engineCtx. mount() bo qua
+    // cac key la nay.
+    rebind: () => hook.bindRig(),
+    getForm: () => (S.bestProfile || (S.profileTable && S.profileTable[0] && S.profileTable[0].id)) || null,
+    getPositions: () => {
+      const pts = S.sampledWorld || S.sampledTriples;
+      if (!Array.isArray(pts) || !pts.length) return null;
+      return pts.map((p) => [p[0] - S.cx, p[1] - S.feetY, p[2] - S.cz]);
+    },
+    getHeight: () => S.height,
+    onAutoGenChange: (enabled) => {
+      window.__rigbiendangAutoGen = enabled;
+      // Trung thuc: cong tac chi luu trang thai. Dua buoc sua vao luong
+      // Auto Gen cua trang can builder chu quan them 1 dong goi
+      // fixDeformation trong runAutoGen/runAIRig/runAutoRig (xem bao cao).
+    },
+  };
+  const mount = mountRigbiendangButton(SLOT, adapters);
+  // Gắn engine Auto AI (js/autogen-ai-fix.js) lên nút: bấm nút hiện kế
+  // hoạch AI (nguyên nhân + bước sửa) trong ô riêng + báo cáo PASS/FAIL
+  // thật sau sửa. engineCtx dùng getter để đo lại sau mỗi lần nhập model
+  // (attachAutoAi giữ MỘT ctx cho mọi lần bấm). Nút Hủy: trang này chưa
+  // có (xem báo cáo) nên signal để null — lần chạy tay chạy tới khi xong.
+  const planEl = document.createElement('div');
+  planEl.id = 'rigbiendang-plan';
+  planEl.className = 'rigbiendang-report';
+  SLOT.appendChild(planEl);
+  const engineCtx = {
+    getPose: adapters.getPose, getRestPose: adapters.getRestPose,
+    resetPose: adapters.resetPose, setJointPose: adapters.setJointPose,
+    runNeckCheck: adapters.runNeckCheck, runMapping: adapters.runMapping,
+    runTestRig: adapters.runTestRig, rebind: adapters.rebind,
+    get form() { return adapters.getForm ? adapters.getForm() : null; },
+    get positions() { return adapters.getPositions ? adapters.getPositions() : null; },
+    get height() { return adapters.getHeight ? adapters.getHeight() : null; },
+    get boneNames() { return boneNames(S); },
+    planContainer: planEl,
+  };
+  let autoAiAttached = false;
+  try {
+    attachAutoAi(mount, engineCtx);
+    autoAiAttached = true;
+  } catch (e) {
+    planEl.textContent = `Rigbiendang: Auto AI chưa gắn được (${e.message}) — nút vẫn sửa bằng fix thường.`;
+  }
+  window.__rigbiendangPage = {
+    page: PAGE, hook, adapters, mount,
+    get autoGenEnabled() { return mount.autoGenEnabled; },
+    autoAi: autoAiAttached,
+  };
+}
+</script>
+<script type="module">
+// Dạng cơ thể (multiform) — dropdown + tự phát hiện, KHÔNG sửa js/basicai.js.
+// Trang này tự nhận diện 2 chân / 4 chân trong AI Rig (S.isQuadruped), nên
+// không cần chặn nút khi chọn 'Thú 4 chân'. Chọn tay ghi override cho
+// nút "Tạo rig (profile đã chọn)" (generateRig đọc override).
+// 'Tự phát hiện': đo từ S.sampledWorld sau khi nhập (poll, vì import async)
+// rồi GHI dạng phát hiện được vào override — nút "Tạo rig" sẽ đặt khớp
+// theo dạng đó luôn (adapted là mặc định); user vẫn sửa được bằng dropdown.
+import { BODY_FORM_OPTIONS, setBodyFormOverride, getBodyFormDefinition } from '../js/body-forms.js';
+import { detectBodyForm } from '../js/rig.js';
+const sel = document.getElementById('bai-bodyform');
+const out = document.getElementById('bai-bodyform-result');
+for (const o of BODY_FORM_OPTIONS) {
+  if (o.value === 'auto') continue;
+  const el = document.createElement('option');
+  el.value = o.value; el.textContent = o.label;
+  sel.appendChild(el);
+}
+sel.addEventListener('change', () => {
+  const v = sel.value;
+  lastAuto = false; // user chọn tay — lần nhập sau không tự ghi đè nữa
+  try {
+    setBodyFormOverride(v);
+    out.textContent = v === 'auto'
+      ? 'Tự phát hiện — AI Rig tự nhận diện 2 chân / 4 chân khi chạy.'
+      : `Đã chọn: ${sel.options[sel.selectedIndex].textContent} — nút "Tạo rig" sẽ đặt khớp theo dạng này.`;
+  } catch (e) { out.textContent = 'Lỗi: ' + e.message; }
+});
+let lastAuto = false;
+const fileInput = document.getElementById('bai-import-file');
+if (fileInput) fileInput.addEventListener('change', () => {
+  if (sel.value !== 'auto' && !lastAuto) return;
+  out.textContent = 'Đang đo dạng cơ thể…';
+  const t0 = Date.now();
+  const timer = setInterval(() => {
+    const S = window.__basicai && window.__basicai.S;
+    const sw = S && S.sampledWorld;
+    if (sw && sw.length >= 20) {
+      clearInterval(timer);
+      try {
+        const d = detectBodyForm(sw);
+        const overrideId = d.form === 'quadruped' ? 'quadruped'
+          : d.form === 'monster-biped'
+            ? (getBodyFormDefinition(d.variantId) ? d.variantId : 'human')
+            : (getBodyFormDefinition(d.variantId) ? d.variantId : (d.heightClass || 'human'));
+        try { setBodyFormOverride(overrideId); lastAuto = true; } catch (e) { /* giữ 'auto' */ }
+        const hasOpt = [...sel.options].some((o) => o.value === overrideId);
+        if (hasOpt) sel.value = overrideId;
+        out.textContent = `Phát hiện: ${d.variantLabel || d.form} — cao ${d.height ? d.height.toFixed(2) + ' m' : '?'} (${d.form}, ${d.confidence}). Đã ghi vào lựa chọn — nút "Tạo rig" sẽ đặt khớp theo dạng này; chọn dạng khác ở trên nếu phát hiện sai.`;
+      } catch (e) { out.textContent = 'Không đo được dạng: ' + e.message; }
+    } else if (Date.now() - t0 > 60000) {
+      clearInterval(timer);
+      out.textContent = 'Chưa đo được dạng (file chưa nhập xong?) — chọn dạng tay ở trên.';
+    }
+  }, 500);
+});
+</script>
 </body>
 </html>

@@ -46,10 +46,15 @@
 .bai-btn-primary:hover:not(:disabled) { background: #3a8663; }
 .bai-btn-danger { background: #6f2f2f; border-color: #a63a3a; }
 
-.bai-clip-list { display: flex; flex-direction: column; gap: 2px; max-height: 260px; overflow: auto; }
+/* D2 (wave 2): danh sách clip mở hết theo chiều cao trang thay vì cuộn trong hộp
+   260px — trước đây các nút clip nằm ngoài cửa sổ 260px vẫn có rect kéo dài qua đáy
+   hộp và đè lên các nút đứng sau list (Nhập mocap / Chọn video / Auto Gen / Layer /
+   Xuất GLB) ở mọi cỡ màn hình. Nút clip thu nhỏ chiều cao để list 81 clip không
+   làm trang dài quá mức; chức năng nút không đổi. */
+.bai-clip-list { display: flex; flex-direction: column; gap: 2px; max-height: none; overflow: visible; }
 .bai-pack-head { font-size: 13px; margin: 8px 0 2px; color: #c9d4e6; }
 .bai-clip-row { display: flex; align-items: center; gap: 8px; padding: 2px 0; }
-.bai-clip-play { background: none; border: none; color: #8fb8ff; cursor: pointer; font-size: 13px; text-align: left; padding: 2px 0; }
+.bai-clip-play { background: none; border: none; color: #8fb8ff; cursor: pointer; font-size: 13px; text-align: left; padding: 4px 0; min-height: 28px; }
 .bai-clip-play:hover { text-decoration: underline; }
 .bai-retarget-pick { font-size: 12px; color: #9aa7bd; cursor: pointer; display: inline-flex; align-items: center; gap: 4px; margin-left: auto; }
 .bai-chip { background: #232c3d; color: #e8ecf3; border: 1px solid #38445a; border-radius: 12px; padding: 4px 10px; font-size: 12px; cursor: pointer; }

@@ -234,16 +234,8 @@ thuộc builder loading (đã đẩy xong) nên wave 2 được sửa.
 - **animation.html 21 nút rig crash** — ĐÃ XONG (builder Hoạt ảnh, đẩy `73343c6a`, xem §6).
 
 ### Chưa sửa được / ngoài phạm vi wave 1
-- **Wave 2 — D (layout 390px):** tràn ngang 634px hệ thống trên 24 trang
-  (gốc: `.viewer-layout { 290px 1fr 320px }` trong `main.css` khai báo sau media
-  query ≤900px — nhóm A chỉ override 7 trang của mình); 3d-viewer tràn nặng nhất
-  1077px; basicAI/basicaccurig mỗi trang 8 nút chồng; `tools/glb-converter.html`
-  vẫn tràn 634px ở 390px. Chưa bắt đầu.
-- **Wave 2 — F (~60 nút chết, REPORT.md §5):** nút xuất file, tải preset/pose,
-  quản lý, đăng nhập giả, Quick Rig… — chưa bắt đầu. Lưu ý: ~669 lần bấm "chết"
-  trong báo cáo gốc phần lớn là false positive (~406 nút chỉ vẽ canvas,
-  file-picker không bấm được bằng synthetic click); ~60 nút nghi ngờ thật mới
-  là phạm vi F.
+- **Wave 2 — D (layout 390px): ĐÃ XONG — xem §9.** Tràn ngang 634px hệ thống trên 24 trang đã sửa tận gốc ở `css/main.css`; 3d-viewer còn 1 nút chồng (`vx-btn-what <> vx-btn-scene-settings`) thuộc file của builder viewport — xem §9.
+- **Wave 2 — F (~60 nút chết, REPORT.md §5): ĐÃ XONG — xem §9.** Triage 29 nút, 3 sửa thật, còn lại là false positive / chậm (không chết) / thuộc file cấm hoặc file builder khác đang sửa dở.
 - **3 lần stack overflow blender-addons:** chưa kết luận (chờ probe-sweep nhóm E).
 - **meshy BVH trên 2 FBX + bac BVH trên GLB mesh:** xem §3.
 - **Nhập file quái boss/monster + hỗ trợ nhiều dạng cơ thể:** điều phối viên riêng
@@ -298,3 +290,112 @@ checkpoint". Nhóm C/E phải giao lại 3 lần. Bài học áp dụng từ l�
 chạy probe theo từng trang ngắn, không chạy một phiên trình duyệt dài duy nhất.
 Probe của điều phối viên cũng bị restart giết 1 lần (không mất gì vì script
 `flush()` sau mỗi trang).
+
+## 9. Wave 2 — D (layout 390px) + F (nút chết) — ĐÃ XONG, CHƯA ĐẨY
+
+Điều phối viên Wave 2 (3 builder con D1/D2/F + 1 builder nối tiếp F2 sau khi
+daemon restart giết F). Bằng chứng: `~/workspace/demo-game3d-fixall-test/wave2/`
+(D1-REPORT.md, D2-REPORT.md, F-REPORT.md, probe-*.mjs, before/after JSON +
+ảnh). Điều phối viên kiểm lại độc lập: chạy lại test layout 95/0 +
+deadbuttons 39/0, đọc diff 3 file F sửa với remote cdbc6b78, xem ảnh sau sửa.
+
+### D1 — tràn ngang 634px hệ thống (chỉ `css/main.css`)
+- Nguyên nhân đúng chẩn đoán wave 1: `.viewer-layout { 290px 1fr 320px }`
+  (dòng 98, sau media query ≤900px) — đo thật computed `290px 24px 320px` =
+  đúng 634px scrollWidth trên 17 trang tràn.
+- Sửa: block `@media (max-width: 900px)` mới ngay sau rule 3 cột,
+  `.layout.viewer-layout { grid-template-columns: minmax(0, 1fr); }` +
+  `> * { min-width: 0; }`. Desktop giữ nguyên 3 cột.
+- Kết quả đo thật: **24/24 trang 634 → 390 ở 390px; cả 30 trang (24 + 6
+  kiểm chứng) sạch ở 390/768/1280/1919, 0 tràn, 0 pageerror** (after-*.json).
+- Phát hiện thêm: 3/6 trang "đã sạch" thực ra tràn — basicrig 404→390
+  (select bodyform 336px), rig-algorithms 437→390 (canvas THREE 419px kéo
+  track grid + label bodyform), testrig 395→390 — sửa bằng rule page-scoped
+  trong cùng block main.css. Lưu ý: meshy-pipeline có thead 854px nhưng
+  trong container overflow ẩn nên scrollWidth vẫn 390 — không phải tràn.
+- Test mới `test/test-fullsite-layout.js`: **83/0** (sau gộp mục D2: **95/0**).
+
+### D2 — nút chồng (chỉ CSS/HTML 4 file)
+- **0 cặp chồng trên cả 5 trang ở cả 4 cỡ** (sau nhập GLB thật cũng 0):
+  basicAI 3 → 0 (94 nút), basicaccurig 41/42/45/53 → 0 (242 nút),
+  obj-viewer 1 → 0, stl-viewer 2 → 0, retopology 0 (không cần sửa).
+- Nguyên nhân gốc: list 81 clip nhốt trong hộp `max-height:260px;
+  overflow:auto`, mỗi hàng 44px → nút clip ngoài cửa sổ đè lên nút sau
+  list. Sửa (`css/basicai.css`, `css/basicaccurig.css`): list mở hết
+  (`max-height:none; overflow:visible`) + nút clip `min-height:28px`.
+  Đánh đổi thật: trang dài thêm (~2.750px cho list 81 clip).
+- obj/stl-viewer: toolbar wrap thành cột dọc đè nút Import (do tràn 634px
+  bóp cột workspace về ~2px) — sửa `flex-wrap:nowrap` + `white-space:nowrap`
+  trong `tools/obj-viewer.html`, `tools/stl-viewer.html` (lớp phòng thủ; D1
+  đã sửa gốc bằng main.css giữa phiên đo của D2 — D2 kiểm A/B, bỏ sửa của
+  mình vẫn 0 cặp).
+- Chẩn đoán (không sửa): **3d-viewer còn 1 cặp chồng thật**
+  `vx-btn-what <> vx-btn-scene-settings` 57x15 + tràn 1077px — nguyên nhân ở
+  `css/viewer-exact.css` (`.vx-header` cao cố định 64px không wrap/cuộn;
+  nút what thiếu `white-space:nowrap` nên chữ wrap cao 119px đè lên nút Cài
+  đặt cảnh) — thuộc builder viewport, đề xuất sửa ở wave2/D2-REPORT.md §4.
+  **animation: cặp cũ `btn-select-all <> Menu` không còn tái hiện** ở cả 4
+  tab mobile (shell v2 chỉ hiện 1 panel) — không cần sửa.
+- Check overlap (12) đã gộp vào `test/test-fullsite-layout.js` §8.
+
+### F/F2 — nút chết (triage 29 nút §4, 3 sửa thật)
+- **3 sửa thật, đã kiểm bằng trình duyệt thật:**
+  1. analyzer `btn-signin`: `alert()` → `toast()` trong trang (tái dùng key
+     `signinDemo`, không thêm chuỗi mới) — `js/analyzer-app.js`.
+  2. glb-inspector cây phân cấp: thêm toggle ▾/▸ thật + listener ủy quyền
+     (ẩn/hiện nhánh con, đổi DOM thật) — `js/glb-inspector-app.js`.
+  3. basicAI `bai-paint-show`: 2 `return` lặng → báo rõ bằng tiếng Anh
+     không dấu qua `setResult` (chưa có mesh đã gán da / chưa chọn xương) —
+     `js/basicai.js`.
+- **Phần lớn còn lại là false positive, đã chứng minh bằng click thật:**
+  file-picker mở được (Nhập mocap, Chọn video, btn-import các trang,
+  blender mgr-import/add), nút khóa đúng luật (bai-export-baked,
+  ral-export), guard báo rõ (ral-modular, bac reportcard tải được file JSON
+  thật, meshy floating báo đúng cả 2 nhánh, glb-compressor btn-apply chạy ra
+  số đo thật, basicAI manual-rig dừng đúng cổng neck-check).
+- **4 việc F2 hoàn tất sau khi F bị restart giết (17:17 UTC):**
+  1. blender-quickrig — **CHẬM, không chết**: Bone Heat 38.170 verts đi
+     54% (t=5s) → 80% (t=40s) → **t=45s nút mở**; bấm QuickRig chạy thật
+     (deform 64 + control 18, map 39, 107 ms, rig mới 64 khớp, clip
+     basic_walk ĐANG PHÁT). Probe 15–20s trước đó đo quá sớm. 0 lỗi.
+  2. basicAI baked-lock — **full-flow chạy hoàn toàn**: nhập GLB rigged →
+     AI Rig (76/100 · 14/14) → phát clip → Split → Bakery (34 frame) →
+     `bai-export-baked-btn` mở → **tải được `basicai-baked-deform.glb`
+     2935 KB**. 0 lỗi.
+  3. rig-algorithms fullchain — **chạy, tải được file thật** (chỉ chậm):
+     Tạo rig Standard 64 (64 khớp, 38.170 đỉnh, 0 chưa gán) → Xuất →
+     **tải thật `rig-algorithms-rigged.glb`, 3.190.368 B** (GLB xong sau
+     ~25–30s; 2 lần `waitForEvent('download')` không thấy sự kiện là giới
+     hạn của promise chờ đó, probe đối chứng anchor rời vẫn tải được).
+  4. animation.html (chẩn đoán, cấm sửa): `btn-signin` **chết thật dạng
+     alert** (không đổi DOM) — thuộc builder app.js (cách sửa đã chứng minh
+     ở analyzer: alert → toast); `btn-mocap-rec-start` **CHẠY** (catch path
+     hiện "Không tải được MediaPipe: Requested device not found", 0
+     pageerror — probe-f1 đo sai do nút nằm trong `#mocap-camera-box`
+     đang `hidden`); `btn-mocap-video` + `btn-import` false positive.
+- Test mới `test/test-fullsite-deadbuttons.js`: **31/0 (F) → 39/0 (F2,
+  +8 check §8)**. `node --check` sạch mọi file sửa. `test-i18n` vẫn 45/3
+  (F/F2 không thêm chuỗi VI cứng nào).
+- **Chưa sửa được (lý do thật):** animation `btn-signin` + lod/texture
+  `btn-signin` (file cấm sửa, thuộc builder khác); basicrig `btn-br-bvh`,
+  retopology `btn-import2`/`btn-signin`, mesh-cleaner `btn-signin`
+  (file DIFF vs remote — builder khác đang sửa dở, F hash-check rồi dừng
+  đúng luật). QuickRig / rigalg-export / basicAI-export-baked: không chết
+  (chậm/khóa đúng luật) — không cần sửa.
+- Hạ tầng: F bị daemon restart giết 17:17 UTC (lúc gần xong); F2 nối tiếp
+  chỉ làm 4 việc còn dở, không làm lại. Bài học probe: `scrollIntoViewIfNeeded`
+  treo 30s trên trang dài — dùng scroll evaluate tức thì + click theo tọa độ.
+
+### File wave 2 đã đổi (10 file, chưa đẩy)
+`css/main.css`, `test/test-fullsite-layout.js`, `css/basicai.css`,
+`css/basicaccurig.css`, `tools/obj-viewer.html`, `tools/stl-viewer.html`,
+`js/analyzer-app.js`, `js/glb-inspector-app.js`, `js/basicai.js`,
+`test/test-fullsite-deadbuttons.js`. KHÔNG nằm trong đợt này:
+`js/blender-addons.js` đổi lúc 17:33 UTC do điều phối viên đa dạng cơ thể
+(lazy import `js/quadruped-rig.js` — file này từng 404 trên GitHub Pages,
+import tĩnh giết cả module) — không phải việc wave 2, không đẩy kèm.
+
+### Chưa sửa được (từ wave 1, không đổi)
+meshy BVH trên 2 FBX (Auto-Rig từ chối FBX theo thiết kế); bac BVH trên GLB
+mesh (neck-check 4/1024); 3 stack overflow blender-addons không tái hiện
+được (0 lần trong probe sau sửa).

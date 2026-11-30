@@ -162,12 +162,28 @@ async function initApp() {
     const renderNode = (n) => {
       const tag = n.kind === 'mesh' ? ` <span class="tag">mesh ${n.mesh}</span>` : n.kind === 'skin' ? ` <span class="tag">skin ${n.skin}</span>` : n.kind === 'camera' ? ` <span class="tag">camera ${n.camera}</span>` : '';
       const kids = n.children.length ? `<ul>${n.children.map(renderNode).join('')}</ul>` : '';
-      return `<li>[${n.index}] ${esc(n.name)}${tag}${kids}</li>`;
+      // Nodes with children get a real expand/collapse toggle (▾/▸). Before
+      // this fix the tree was static HTML — clicking a node changed nothing,
+      // so automated checks read it as a dead toggle.
+      const toggle = n.children.length ? `<span class="tree-toggle" data-toggle="1" style="cursor:pointer">▾</span> ` : '';
+      return `<li>${toggle}[${n.index}] ${esc(n.name)}${tag}${kids}</li>`;
     };
     let html = tree.roots.length ? `<ul>${tree.roots.map(renderNode).join('')}</ul>` : '<p class="muted">Scene không có node gốc.</p>';
     if (tree.orphans.length) html += `<p class="muted">Node không thuộc scene nào (${tree.orphans.length}):</p><ul>${tree.orphans.map(renderNode).join('')}</ul>`;
     $('node-tree').innerHTML = html;
   }
+  // Delegated once: toggling a node's ▾/▸ hides/shows its direct child <ul>
+  // (a real, measurable DOM change) without re-rendering the tree.
+  $('node-tree').addEventListener('click', (e) => {
+    const t = e.target.closest('[data-toggle]');
+    if (!t) return;
+    const li = t.closest('li');
+    const ul = li && li.querySelector(':scope > ul');
+    if (!ul) return;
+    const hidden = ul.style.display === 'none';
+    ul.style.display = hidden ? '' : 'none';
+    t.textContent = hidden ? '▾' : '▸';
+  });
 
   $('file-input').addEventListener('change', async (e) => {
     const file = e.target.files[0];

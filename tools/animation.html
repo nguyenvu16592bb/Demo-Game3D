@@ -6,6 +6,12 @@
 <title data-i18n="animPageTitle">Hoạt ảnh — Demo-Game3D Animation Tool</title>
 <link rel="stylesheet" href="../css/main.css">
 <link rel="stylesheet" href="../css/animation-layout.css">
+<style>
+/* Rigbiendang (js/rigbiendang.js mount): nút + chú thích + công tắc Auto Gen + báo cáo. */
+.rigbiendang-note { font-size: 12px; color: var(--muted, #888); margin-left: 6px; }
+.rigbiendang-autogen { display: block; margin-top: 4px; font-size: 13px; }
+.rigbiendang-report { margin-top: 6px; font-size: 13px; white-space: pre-wrap; overflow-wrap: anywhere; }
+</style>
 <script type="importmap">
 { "imports": {
   "three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js",
@@ -149,6 +155,8 @@
         <button id="btn-deselect" data-i18n="deselect">Bỏ chọn</button>
       </div>
       <div id="clip-cards"></div>
+      <div id="quad-guard-msg" hidden style="margin:8px 0;padding:8px 10px;border:1px solid #b00;border-radius:6px;background:#fee;color:#800;font-size:13px"></div>
+      <p class="muted" style="margin:4px 0;font-size:12px">Gói Quadruped chỉ phát trên rig thú 4 chân; gói Other Monster Forms chỉ phát trên đúng dạng quái của nó (cánh / 4 tay / nhân mã / rắn / nhện / ma); clip người 2 chân bị chặn trên rig thú (và ngược lại) — cổng chặn chạy ở nút Phát, không áp track sai lên mesh.</p>
     </div>
     <div class="playback">
       <button id="btn-play" data-i18n="play">▶ Phát</button>
@@ -296,6 +304,11 @@
         <button id="btn-ags-retry" hidden style="width:100%;margin-top:4px" data-i18n="agsRetryBtn">Làm lại bước lỗi</button>
         <div id="ags-report" style="margin-top:6px"></div>
       </div>
+      <!-- === RIGBIENDANG === (nút "Rigbiendang": tự phát hiện + tự sửa biến dạng, js/rigbiendang.js mount vào #rigbiendang-box lúc trang chạy; xem js/app.js mountRigbiendang) -->
+      <div id="rigbiendang-box" style="margin-bottom:8px">
+        <h4 style="margin:4px 0">Rigbiendang — Sửa biến dạng</h4>
+        <p id="rigbiendang-status" class="muted" style="margin:4px 0 0">Chưa kiểm tra biến dạng.</p>
+      </div>
       <!-- === RIG EXTRA === (Rig nâng cao: IK/FK, 4 chân, chuẩn hoá, Blender, mirror, tư thế, preset, sức khoẻ, lò xo, root motion) -->
       <div id="rig-extra-box" style="margin-bottom:8px">
         <h4 style="margin:4px 0" data-i18n="rigxTitle">Rig nâng cao</h4>
@@ -435,5 +448,236 @@
 <div id="toast"></div>
 <script type="module" src="../js/app.js"></script>
 <script src="../js/anim-mobile-tabs.js"></script>
+<script type="module">
+// Quadruped guard + per-rig clip adaptation (2026-11-30).
+// Inline here (not a new js file) so it lives in the pages that own
+// playback. It wraps Viewer.prototype.play, so EVERY play path on this page
+// (clip ▶, ▶ Phát, Phát lại, mocap preview, retarget play) goes through
+// the same gate — no per-button wiring, no new button (each button keeps
+// its own job). js/app.js and js/viewer.js are NOT touched.
+//   1) FORM GATE (block, never auto-switch): the clip's form (human /
+//      quadruped, js/packs.js clipForm) must match the rig's form. The rig
+//      form is measured from the LOADED MODEL's mesh bounding box with
+//      js/rig-quadruped.js detectQuadruped — the same detector the "Rig
+//      thú" button uses — never from the file name: a human clip is BLOCKED
+//      on the soidown wolf (ratio 1.23) but ALLOWED on the 46-bone
+//      boss/monster rigs (ratio 0.87, vertical spine) and on nv2/nv3.
+//      A blocked play shows the reason in #quad-guard-msg, resets the pose
+//      and plays nothing. Unknown rig form (no model yet) allows.
+//   2) PER-RIG ADAPTATION (human clips only): js/ba-real.js adaptClipToRig
+//      was previously called only from blender-addons.html — on THIS page
+//      human clips played unadapted, so Mixamo/UniRig arms swung sideways
+//      (the "tay đơ" bug). The wrapper measures the rig's real arm axes
+//      (detectArmAxes, at rest pose) and adapts the clip before playing,
+//      then adds knee-bend tracks (js/clip-tracks.js addKneeBendTracks).
+//      The clip record itself is never mutated (both helpers return new
+//      clips), so the page's procClips cache stays clean.
+//   3) BONE-MAP EXTENSION: the page's bone map knows only 7 human keys.
+//      The wrapper fills the missing keys (foreArm/calf for the knee-bend
+//      injection, frontLeg/hindLeg/tail for quadruped clips) from the
+//      skeleton's real bone names (js/packs.js resolveClipBoneMap). Bones
+//      a rig does not have (no tail on soidown, no name match on UniRig
+//      bone_N rigs) resolve to null — the viewer skips them, never a wrong
+//      bone and never a crash.
+//   4) BUILDER-DETECTOR HOOK (pending): js/rig.js has no body-form
+//      detector yet (checked 2026-11-30). If the builder lands one
+//      (detectBodyForm / detectForm / detectBodyProfile), the guard tries
+//      it first and falls back to the bbox detector on any failure.
+// State for browser tests: window.__quadGuard = { version, lastBlock,
+// lastPlay, rigForm() }.
+import * as THREE from 'three';
+import { Viewer } from '../js/viewer.js';
+import { registerQuadrupedPack, registerOtherFormsPack, clipForm, canPlayClip, resolveClipBoneMap, pickBodyFormDetector, detectExoticFormFromBones, detectExoticFormFromJoints } from '../js/packs.js';
+import { detectQuadruped } from '../js/rig-quadruped.js';
+import { detectArmAxes, adaptClipToRig } from '../js/ba-real.js';
+import { addKneeBendTracks } from '../js/clip-tracks.js';
+
+registerQuadrupedPack();
+registerOtherFormsPack();
+
+const BANNER_ID = 'quad-guard-msg';
+window.__quadGuard = { version: 2, lastBlock: null, lastPlay: null, rigForm: null };
+
+// Hook for the builder-người's body-form detector (js/rig.js, LANDED
+// 2026-11-30): detectBodyForm(positions, opts) -> { form:
+// 'human' | 'monster-biped' | 'quadruped' | 'unknown', variantId, ... }.
+// Never throws (dynamic import + guarded call); absent -> bbox fallback.
+let builderDetect = null;
+import('../js/rig.js').then((m) => {
+  const d = pickBodyFormDetector(m);
+  if (d) builderDetect = d;
+}).catch(() => {});
+
+const formCache = new WeakMap(); // viewer.model -> { form, ratio, reason }
+function measureModelBox(viewer) {
+  const model = viewer.model;
+  model.updateMatrixWorld(true);
+  const box = new THREE.Box3().setFromObject(model);
+  const bbox = { min: [box.min.x, box.min.y, box.min.z], max: [box.max.x, box.max.y, box.max.z] };
+  const positions = [];
+  const v = new THREE.Vector3();
+  model.traverse((o) => {
+    if (positions.length >= 4000) return;
+    const attr = (o.isMesh || o.isSkinnedMesh) && o.geometry && o.geometry.attributes
+      ? o.geometry.attributes.position : null;
+    if (!attr) return;
+    const step = Math.max(1, Math.floor(attr.count / 1000));
+    for (let i = 0; i < attr.count && positions.length < 4000; i += step) {
+      v.fromBufferAttribute(attr, i).applyMatrix4(o.matrixWorld);
+      positions.push([v.x, v.y, v.z]);
+    }
+  });
+  return { bbox, positions };
+}
+function rigFormOf(viewer) {
+  const model = viewer && viewer.model;
+  if (!model) return { form: 'unknown', ratio: 0, reason: 'no model loaded', extraForms: [] };
+  if (formCache.has(model)) return formCache.get(model);
+  const { bbox, positions } = measureModelBox(viewer);
+  let res = null;
+  if (builderDetect) {
+    try {
+      // detectBodyForm(positions, opts) — positions FIRST, opts { bbox }.
+      const r = builderDetect.fn(positions, { bbox });
+      if (r && typeof r === 'object' && typeof r.form === 'string') {
+        res = { form: r.form, ratio: 0, variantId: r.variantId || null,
+          reason: `builder detector ${builderDetect.name}${r.variantId ? ' (' + r.variantId + ')' : ''}` };
+      } else if (r && typeof r === 'object' && typeof r.isQuadruped === 'boolean') {
+        res = { form: r.isQuadruped ? 'quadruped' : 'human', ratio: r.ratio ?? 0,
+          reason: `builder detector ${builderDetect.name}: ${r.reason || ''}` };
+      } else if (typeof r === 'string' && (r === 'quadruped' || r === 'human' || r === 'biped' || r === 'monster-biped')) {
+        res = { form: r === 'biped' ? 'human' : r, ratio: 0, reason: `builder detector ${builderDetect.name}` };
+      }
+    } catch (e) { /* fall through to the bbox detector */ }
+  }
+  if (!res) {
+    const det = detectQuadruped(bbox, positions);
+    res = { form: det.isQuadruped ? 'quadruped' : 'human', ratio: det.ratio, reason: det.reason };
+  }
+  // Exotic monster forms (winged / 4-armed / centaur / snake / spider /
+  // floating) ARE defined in js/body-forms.js OTHER_FORMS, but
+  // detectBodyForm only returns human / monster-biped / quadruped /
+  // unknown — so detect the exotic form from the rig's own bones (names
+  // first, then leg-chain counting for centaur/spider whose names collide
+  // in the ARP generator). A form found here is passed to canPlayClip as
+  // an extra allowed form for that clip's own pack.
+  const joints = [];
+  model.traverse((o) => { if (o.isBone) joints.push({ name: o.name, parent: o.parent ? o.parent.name : null }); });
+  const exotic = detectExoticFormFromBones(joints.map((j) => j.name))
+    || detectExoticFormFromJoints(joints);
+  res.extraForms = exotic ? [exotic] : [];
+  if (exotic) res.reason += ` + exotic form: ${exotic}`;
+  formCache.set(model, res);
+  window.__quadGuard.rigForm = res;
+  return res;
+}
+
+function extendBoneMap(viewer, boneMap) {
+  const out = { ...(boneMap || {}) };
+  if (!viewer.model) return out;
+  const byName = new Map();
+  viewer.model.traverse((o) => { if (o.isBone && !byName.has(o.name)) byName.set(o.name, o); });
+  if (!byName.size) return out;
+  const resolved = resolveClipBoneMap([...byName.keys()]);
+  for (const [key, name] of Object.entries(resolved)) {
+    if (name && byName.get(name) && !out[key]) out[key] = byName.get(name);
+  }
+  return out;
+}
+
+function restEulerDeg(viewer, bone) {
+  const s = viewer.restPose ? viewer.restPose.get(bone) : null;
+  const q = s ? s.quaternion : bone.quaternion;
+  const e = new THREE.Euler().setFromQuaternion(q, 'XYZ');
+  return [THREE.MathUtils.radToDeg(e.x), THREE.MathUtils.radToDeg(e.y), THREE.MathUtils.radToDeg(e.z)];
+}
+
+// Mirror of js/blender-addons.js detectArmAxesForRig(): measure the real
+// arm axes at REST pose (stop first so a mid-clip pose cannot skew the
+// world measurements). Legs are NOT remapped: on every measured source
+// the thigh/calf local x is already the sagittal axis (lateral dot >= 0.9).
+function measureArmAxes(viewer, map) {
+  if (!viewer.model || !map) return null;
+  try { viewer.stop(); } catch (e) { /* no playing clip to stop */ }
+  viewer.model.updateMatrixWorld(true);
+  const hips = map.hips;
+  const hipsX = hips ? hips.getWorldPosition(new THREE.Vector3()).x : 0;
+  const out = {};
+  for (const side of ['L', 'R']) {
+    const hand = map['hand' + side];
+    if (!hand) continue;
+    const handPos = hand.getWorldPosition(new THREE.Vector3());
+    for (const [key, mode, bone] of [
+      ['arm' + side, 'swing', map['arm' + side]],
+      ['foreArm' + side, 'bend', map['foreArm' + side]],
+    ]) {
+      if (!bone) continue;
+      const bonePos = bone.getWorldPosition(new THREE.Vector3());
+      const wq = bone.getWorldQuaternion(new THREE.Quaternion());
+      const sideSign = Math.sign(bonePos.x - hipsX) || (side === 'L' ? 1 : -1);
+      out[key] = detectArmAxes(restEulerDeg(viewer, bone), [wq.x, wq.y, wq.z, wq.w],
+        [handPos.x - bonePos.x, handPos.y - bonePos.y, handPos.z - bonePos.z], sideSign, mode);
+    }
+  }
+  return Object.keys(out).length ? out : null;
+}
+
+function showBanner(msg) {
+  const el = document.getElementById(BANNER_ID);
+  if (!el) return;
+  if (msg) { el.hidden = false; el.textContent = msg; }
+  else el.hidden = true;
+}
+
+const origPlay = Viewer.prototype.play;
+Viewer.prototype.play = function (procClip, boneMap, opts) {
+  const clip = procClip || {};
+  const form = clipForm(clip);
+  const rig = rigFormOf(this);
+  const verdict = canPlayClip(form, rig.form, rig.extraForms || []);
+  if (!verdict.allowed) {
+    try { this.stop(); } catch (e) { /* already stopped */ }
+    showBanner(`${verdict.reason} (rig đang tải: ${rig.form}${rig.variantId ? ' / ' + rig.variantId : ''}${rig.extraForms && rig.extraForms.length ? ' + ' + rig.extraForms.join(',') : ''}, tỉ lệ dài/cao ${rig.ratio ? rig.ratio.toFixed(2) : '—'} — ${rig.reason})`);
+    window.__quadGuard.lastBlock = { clip: clip.id || null, form, rigForm: rig.form,
+      reason: verdict.reason, at: Date.now() };
+    return; // play nothing — a human track must never reach a quadruped mesh
+  }
+  showBanner(null);
+  let playable = clip;
+  // Locomotion clips (Auto Gen — Locomotion, js/autogen-locomotion.js)
+  // carry no `kind` — only `params.kind` ('walk'/'run'). adaptClipToRig
+  // (js/ba-real.js) injects the elbow bend ONLY for kind walk/run/
+  // locomotion, so without a kind a locomotion Walk/Run plays with
+  // straight elbows (measured 2026-11-30 on Standard64: foreArm 0°,
+  // wrist travel 0.38 m, vs 19.9° elbow + 0.44 m after normalising).
+  // Normalise onto a shallow copy — the mocap record itself is never
+  // mutated, and addKneeBendTracks (js/clip-tracks.js effectiveClipKind)
+  // reads the same normalised kind for the knee bend.
+  if (!playable.kind && playable.params && typeof playable.params.kind === 'string') {
+    playable = { ...playable, kind: playable.params.kind };
+  }
+  const map = extendBoneMap(this, boneMap);
+  let adapted = false;
+  if (form === 'human') {
+    try {
+      const axes = measureArmAxes(this, map);
+      if (axes) {
+        playable = adaptClipToRig(playable, axes);
+        playable = addKneeBendTracks(playable);
+        // _armAdapted (not object identity): the kind normalisation
+        // above already makes a copy, so !== clip would lie when
+        // no axes were measured (adaptation skipped).
+        adapted = playable._armAdapted === true;
+      }
+    } catch (e) {
+      console.warn('[quad-guard] per-rig adaptation failed, playing raw clip', e);
+      playable = clip;
+    }
+  }
+  window.__quadGuard.lastPlay = { clip: clip.id || null, form, rigForm: rig.form,
+    adapted, at: Date.now() };
+  return origPlay.call(this, playable, map, opts);
+};
+</script>
 </body>
 </html>

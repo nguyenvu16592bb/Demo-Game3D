@@ -272,7 +272,10 @@ function init() {
       st.className = 'status ' + (sel.verdict === 'Sẵn sàng' ? 'ok' : sel.score >= 60 ? '' : 'bad');
     }
   };
-  $('btn-signin').onclick = () => alert(t(lang, 'signinDemo'));
+  // Sign-in: no accounts exist — every tool runs locally, so answer in-page
+  // (toast) instead of a native alert(), which changes no DOM and reads as
+  // a dead button to automated checks. Reuses the existing i18n key.
+  $('btn-signin').onclick = () => toast(t(lang, 'signinDemo'));
   $('profile-select').addEventListener('change', () => { if (lastResult) renderReadiness(lastResult); });
   $('tb-reset').onclick = () => viewer.resetCamera();
   $('tb-fit').onclick = () => viewer.fitModel();

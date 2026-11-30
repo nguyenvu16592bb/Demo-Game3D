@@ -19,6 +19,15 @@
 #mat-list { list-style: none; padding: 0; margin: 0; font-size: 14px; }
 #mat-list li { padding: 6px 8px; border-bottom: 1px solid var(--border); }
 #mat-list li .swatch { display: inline-block; width: 14px; height: 14px; border-radius: 4px; border: 1px solid var(--border); vertical-align: -2px; margin-right: 6px; }
+/* D2 (wave 2): ở màn hẹp, cột workspace của .layout (240px + 1fr + 320px, tràn
+   634px — phần tràn thuộc builder D1) bị co về ~2px bề rộng nên .toolbar tuyệt đối
+   trong #viewport wrap các nút thành cột dọc cao 180px, đè lên nút Import của
+   #empty-state. Giữ toolbar 1 hàng không wrap ở màn hẹp để rect của nó không chạm
+   nút Import; desktop (>900px) không đổi. */
+@media (max-width: 900px) {
+  #viewport .toolbar { flex-wrap: nowrap; }
+  #viewport .toolbar button { white-space: nowrap; }
+}
 </style>
 </head>
 <body>
