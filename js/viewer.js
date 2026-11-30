@@ -2,6 +2,9 @@
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { buildRigOverlayData, OVERLAY_COLORS, jointRadius, boneRadius } from './rig-overlay.js';
+// Viewport scroll + auto-fit (2026-11-30): pure zoom-limit / fit-distance
+// math — no three import, Node-testable (test/test-viewer-scroll-autofit.js).
+import { fitDistanceForSphere, zoomLimitsFor, needsRefit } from './viewer-fit.js';
 
 export class Viewer {
   constructor(container) {
@@ -26,6 +29,12 @@ export class Viewer {
     dir.position.set(2, 4, 3);
     this.scene.add(dir);
     this.model = null;
+    // Auto-fit state (2026-11-30): bounding sphere + fit distance of the
+    // current model, set by fitModel(). resize()/tick() use it to keep the
+    // model framed; 0 / empty = no model loaded yet.
+    this.fitRadius = 0;
+    this.fitCenter = new THREE.Vector3(0, 0.6, 0);
+    this.fitDistance = 0;
     this.skeletonHelper = null;
     // Generated-rig overlay (js/rig-overlay.js data): one dot per joint +
     // one segment per parent -> child pair. A generated rig has no THREE
@@ -55,6 +64,9 @@ export class Viewer {
     this.renderer.setSize(w, h);
     this.camera.aspect = w / h;
     this.camera.updateProjectionMatrix();
+    // A resize that shrinks the frame (e.g. 1280 -> 390 px) can push the
+    // model out of view; pull the camera back just enough to re-frame it.
+    this.ensureFramed();
   }
   setObject(obj) {
     if (this.model) { this.scene.remove(this.model); this.setSkeletonVisible(false); }
@@ -81,15 +93,68 @@ export class Viewer {
       this.restPose.set(o, { position: o.position.clone(), quaternion: o.quaternion.clone() });
     });
   }
+  // Frame the whole model and (re)bound the zoom range — 2026-11-30 fix for
+  // the scroll-loses-the-picture bug. The old code put the camera at
+  // maxDim x (1.2, 0.6, 1.6) with NO min/maxDistance (OrbitControls
+  // defaults: 0 / Infinity), so ~40 wheel notches in put the camera INSIDE
+  // the mesh (measured: FBX 1.8 m, dist 3.76 m -> 0.32 m) and ~60 notches
+  // out left a ~40 px dot (dist 12.87 m). The old fit also ignored the
+  // aspect ratio, so on a narrow canvas (3d-viewer 480x737, aspect 0.65)
+  // the 1.8 m model overflowed at import (head + feet cut off).
+  // The fix is camera-only: the model's real scale is never touched.
   fitModel() {
     if (!this.model) return;
     const box = new THREE.Box3().setFromObject(this.model);
-    const size = box.getSize(new THREE.Vector3());
-    const center = box.getCenter(new THREE.Vector3());
-    const maxDim = Math.max(size.x, size.y, size.z, 0.1);
-    this.camera.position.set(center.x + maxDim * 1.2, center.y + maxDim * 0.6, center.z + maxDim * 1.6);
+    // A model with no geometry (e.g. a bare generated rig) has an empty
+    // box — fall back to a 0.5 m sphere at the default target so zoom
+    // limits still exist instead of leaving them at 0 / Infinity.
+    const sphere = box.isEmpty()
+      ? new THREE.Sphere(new THREE.Vector3(0, 0.6, 0), 0.5)
+      : box.getBoundingSphere(new THREE.Sphere());
+    const center = sphere.center;
+    const radius = Math.max(sphere.radius, 0.05);
+    const fit = fitDistanceForSphere(radius, this.camera.fov, this.camera.aspect);
+    const { min, max } = zoomLimitsFor(radius, fit);
+    this.fitRadius = radius;
+    this.fitCenter.copy(center);
+    this.fitDistance = fit;
+    this.controls.minDistance = min;
+    this.controls.maxDistance = max;
+    // near/far follow the model scale: close-ups must not clip the mesh,
+    // and the far plane must stay beyond maxDistance.
+    this.camera.near = Math.max(0.001, min * 0.02);
+    this.camera.far = Math.max(1000, max * 4);
+    this.camera.updateProjectionMatrix();
+    // Keep the user's current orbit direction — only the distance changes,
+    // so "Vừa khít mô hình" never yanks the view to a fixed angle.
+    const dir = this.camera.position.clone().sub(this.controls.target);
+    if (dir.lengthSq() < 1e-8) dir.set(0.55, 0.27, 0.79);
+    dir.normalize();
+    this.camera.position.copy(center).addScaledVector(dir, fit);
     this.controls.target.copy(center);
     this.controls.update();
+  }
+  // Pull the camera back just enough to frame the whole model — only ever
+  // zooms OUT, never yanks a deliberate close-up inward. Called on resize.
+  ensureFramed() {
+    if (!this.model || !this.fitDistance) return;
+    const dist = this.camera.position.distanceTo(this.controls.target);
+    if (!needsRefit(dist, this.fitDistance)) return;
+    const dir = this.camera.position.clone().sub(this.controls.target);
+    if (dir.lengthSq() < 1e-8) dir.set(0.55, 0.27, 0.79);
+    dir.normalize();
+    this.camera.position.copy(this.controls.target).addScaledVector(dir, this.fitDistance);
+    this.controls.update();
+  }
+  // Keep the orbit target near the model so panning cannot lose it.
+  clampTarget() {
+    if (!this.model || this.fitRadius <= 0) return;
+    const maxOff = this.fitRadius * 2;
+    const off = this.controls.target.clone().sub(this.fitCenter);
+    const len = off.length();
+    if (len > maxOff) {
+      this.controls.target.copy(this.fitCenter).addScaledVector(off.normalize(), maxOff);
+    }
   }
   resetCamera() {
     this.camera.position.set(0, 1.2, 2.5);
@@ -105,7 +170,9 @@ export class Viewer {
     const box = new THREE.Box3().setFromObject(this.model);
     const size = box.getSize(new THREE.Vector3());
     const center = box.getCenter(new THREE.Vector3());
-    const d = Math.max(size.x, size.y, size.z, 0.1) * 1.6;
+    // Prefer the aspect-aware fit distance (set by fitModel on import) so
+    // Front/Back/... also frame the model on narrow screens.
+    const d = this.fitDistance > 0 ? this.fitDistance : Math.max(size.x, size.y, size.z, 0.1) * 1.6;
     const cy = center.y;
     const pos = {
       Front: [center.x, cy, center.z + d],
@@ -339,6 +406,7 @@ export class Viewer {
   tick() {
     const dt = Math.min(this.clock.getDelta(), 0.1);
     this.controls.update();
+    this.clampTarget();
     if (this.onTick) this.onTick(dt);
     const p = this.playing;
     if (p) {

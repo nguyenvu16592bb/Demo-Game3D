@@ -8,6 +8,9 @@
 // File cục bộ: import GLB/glTF/FBX chỉ trong trình duyệt, không rời máy.
 // i18n: import tĩnh an toàn dưới Node (js/i18n.js không chạm DOM ở top-level).
 import { t, applyI18n, getLang, setLang } from './i18n.js';
+// Viewport scroll + auto-fit (2026-11-30): pure zoom-limit / fit-distance
+// math — no three import, Node-safe like i18n.js (test/test-viewer-scroll-autofit.js).
+import { fitDistanceForSphere, zoomLimitsFor, needsRefit } from './viewer-fit.js';
 
 export const FOV_MIN = 20;
 export const FOV_MAX = 120;
@@ -154,6 +157,7 @@ async function initExact() {
     fov: FOV_DEFAULT, exposure: EXPOSURE_DEFAULT, bg: 'dark', shading: 'smooth',
     projection: 'persp', fitMargin: FIT_MARGIN_DEFAULT,
     fpYaw: 0, fpPitch: 0,
+    zoomMin: 0, zoomMax: Infinity, // OrbitControls distance limits, set by applyZoomLimits()
   };
   const fmtNum = (n) => Number(n).toLocaleString(lang === 'vi' ? 'vi-VN' : 'en-US');
   // Re-render every dynamic string after a language switch (static labels
@@ -222,6 +226,8 @@ async function initExact() {
     const fr = orthoFrustum(s, w / h);
     ortho.left = fr.left; ortho.right = fr.right; ortho.top = fr.top; ortho.bottom = fr.bottom;
     ortho.updateProjectionMatrix();
+    // A narrower window can push a perspective-framed model out of view.
+    refitIfNeeded();
   }
   window.addEventListener('resize', resize);
   function modelBox() {
@@ -238,9 +244,58 @@ async function initExact() {
     const box = modelBox();
     return box ? box.getCenter(new THREE.Vector3()) : new THREE.Vector3(0, 0.6, 0);
   }
+  // Bounding sphere of the current model (2026-11-30): the fit distance
+  // and zoom limits are computed from the SPHERE, not maxDim, so a narrow
+  // canvas (480x737, aspect 0.65) frames the model too — the old
+  // fitDistance(size, fov) used the vertical FOV only, and the 1.8 m FBX
+  // overflowed at import (head + feet cut off).
+  function modelSphere() {
+    if (!state.model) return null;
+    const box = modelBox();
+    if (!box || box.isEmpty()) return { center: new THREE.Vector3(0, 0.6, 0), radius: 0.5 };
+    const s = box.getBoundingSphere(new THREE.Sphere());
+    return { center: s.center, radius: Math.max(s.radius, 0.05) };
+  }
+  function modelFitDistance() {
+    const sp = modelSphere();
+    if (!sp) return 0;
+    return fitDistanceForSphere(sp.radius, state.fov, persp.aspect, state.fitMargin);
+  }
+  // (Re)bound the zoom range to the current model: min keeps the camera
+  // outside the inner half of the bounding sphere (it can never enter the
+  // mesh), max keeps the model at >= ~9 deg angular size (never a dot).
+  // Called from fitModel() and whenever the FOV changes (see fov input).
+  function applyZoomLimits() {
+    const sp = modelSphere();
+    if (!sp) return;
+    const fit = fitDistanceForSphere(sp.radius, state.fov, persp.aspect, state.fitMargin);
+    const { min, max } = zoomLimitsFor(sp.radius, fit);
+    controls.minDistance = min;
+    controls.maxDistance = max;
+    state.zoomMin = min;
+    state.zoomMax = max;
+    persp.near = Math.max(0.001, min * 0.02);
+    persp.far = Math.max(1000, max * 4);
+    persp.updateProjectionMatrix();
+  }
+  // Pull the camera back just enough to frame the whole model — only ever
+  // zooms OUT. Called on resize (perspective mode only; ortho re-frames
+  // via its frustum in resize()).
+  function refitIfNeeded() {
+    if (!state.model || camera !== persp) return;
+    const fit = modelFitDistance();
+    if (!fit) return;
+    const dist = camera.position.distanceTo(controls.target);
+    if (!needsRefit(dist, fit)) return;
+    const dir = camera.position.clone().sub(controls.target);
+    if (dir.lengthSq() < 1e-8) dir.set(0.577, 0.577, 0.577);
+    dir.normalize();
+    camera.position.copy(controls.target).addScaledVector(dir, fit);
+    controls.update();
+  }
   function applyCamera(preset) {
     const c = modelCenter();
-    const d = fitDistance(modelSize(), state.fov, state.fitMargin);
+    const d = modelFitDistance() || fitDistance(modelSize(), state.fov, state.fitMargin);
     const p = cameraPresetPosition(preset, { x: c.x, y: c.y, z: c.z }, d);
     camera.position.set(p.x, p.y, p.z);
     controls.target.copy(c);
@@ -254,6 +309,7 @@ async function initExact() {
     ortho.left = fr.left; ortho.right = fr.right; ortho.top = fr.top; ortho.bottom = fr.bottom;
     ortho.updateProjectionMatrix();
     applyCamera('iso');
+    applyZoomLimits();
   }
   function setActiveCamera(next) {
     camera = next;
@@ -635,7 +691,18 @@ async function initExact() {
     e.preventDefault();
     const dir = new THREE.Vector3();
     camera.getWorldDirection(dir);
-    camera.position.addScaledVector(dir, -Math.sign(e.deltaY) * 0.1);
+    const next = camera.position.clone().addScaledVector(dir, -Math.sign(e.deltaY) * 0.1);
+    if (state.model) {
+      // First-person steps are fixed 0.1 m and were unbounded — clamp the
+      // move to the zoom range so the camera can neither enter the mesh
+      // nor walk away from the model.
+      const c = modelCenter();
+      const dist = next.distanceTo(c);
+      const min = state.zoomMin || 0.05;
+      const max = state.zoomMax || Infinity;
+      if (dist < min || dist > max) return;
+    }
+    camera.position.copy(next);
   }, { passive: false });
 
   // ----- wiring -----
@@ -696,6 +763,10 @@ async function initExact() {
     $('vx-fov-val').textContent = `${state.fov}°`;
     persp.fov = state.fov;
     persp.updateProjectionMatrix();
+    // A narrower FOV needs a longer fit distance — re-derive the zoom
+    // limits and pull back if the model no longer fits.
+    applyZoomLimits();
+    refitIfNeeded();
   });
   $('vx-cam-near').addEventListener('change', (e) => {
     const v = Math.max(0.001, Number(e.target.value) || CAM_NEAR_DEFAULT);
@@ -714,6 +785,8 @@ async function initExact() {
   });
   $('vx-fit-margin').addEventListener('change', (e) => {
     state.fitMargin = Math.min(3, Math.max(1, Number(e.target.value) || FIT_MARGIN_DEFAULT));
+    applyZoomLimits();
+    refitIfNeeded();
   });
   document.querySelectorAll('#vx-shading .vx-btn').forEach((b) =>
     b.addEventListener('click', () => setShading(b.dataset.vxShading)));
@@ -841,6 +914,15 @@ async function initExact() {
   resize();
   setControlsEnabled(false);
   renderLanguage();
+  // Debug/test hook (read-only): browser tests measure camera distance and
+  // zoom limits the same way __demo3dViewer does on animation.html.
+  window.__viewerExact = {
+    get state() { return { ...state, model: !!state.model }; },
+    get camera() { return camera; },
+    get controls() { return controls; },
+    get model() { return state.model; },
+    fitModel, applyZoomLimits, refitIfNeeded,
+  };
 }
 
 if (typeof document !== 'undefined' && document.getElementById('vx-viewport')) {
