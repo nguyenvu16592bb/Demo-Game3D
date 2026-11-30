@@ -17,14 +17,14 @@
 // exactly the points js/rig.js checkNeckHeadGeometry measures, so the fix
 // is verified by the same function that reported the error):
 //   - neck cylinder: y 0.60H -> 0.94H, radius tapering 0.045H -> 0.030H
-//     (must stay < the 0.05 check radius, otherwise its wall vertices do
+//     (must stay < the 0.05*H check radius, otherwise its wall vertices do
 //     not count; and < the shell's inner radius, so it stays hidden).
 //   - one dense ball (UV sphere, radius 0.035H) centred on EACH of the 6
 //     check points (neck 0.78/0.80/0.82H, head 0.88/0.90/0.92H) — every
 //     ball vertex is within 0.035 of its point, so each point gets ~100
 //     vertices from its own ball plus neighbours and the cylinder.
 //   - head ellipsoid: centre [0, 0.90H, 0], radii (0.055H, 0.065H, 0.055H).
-// Target: every check point >= 50 vertices within 0.05 (self-imposed bar,
+// Target: every check point >= 50 vertices within 0.05*H (self-imposed bar,
 // measured, not assumed — the module re-runs the check on the merged mesh
 // and refuses if the bar is not met).
 //
@@ -56,8 +56,11 @@
 import { countVertsNear, checkNeckHeadGeometry } from './rig.js';
 
 // Check points — MUST match js/rig.js checkNeckHeadGeometry exactly
-// (neck 0.78/0.80/0.82H, head 0.88/0.90/0.92H, x=0, z=0, radius 0.05).
+// (neck 0.78/0.80/0.82H, head 0.88/0.90/0.92H, x=0, z=0, radius 0.05*H).
 export const NECK_CHECK_FRACS = { neck: [0.78, 0.80, 0.82], head: [0.88, 0.90, 0.92] };
+// Fraction of H — the effective check radius is CHECK_RADIUS * H
+// (js/rig.js checkNeckHeadGeometry uses 0.05 * height). Kept exported for
+// the harness; no code path uses the bare 0.05 as an absolute radius.
 export const CHECK_RADIUS = 0.05;
 export const MIN_VERTS_PER_POINT = 50; // self-imposed bar for a robust fix
 
@@ -96,6 +99,22 @@ export function uprightCheck(bbox) {
     return { ok: false, reason: 'Trục cổ (x=0, z=0) không đi qua thân nhân vật — nhân vật lệch khỏi gốc tọa độ, không tự sửa được.' };
   }
   return { ok: true, reason: null };
+}
+
+// ---------- fallback decision (rig on without the fix?) ----------
+// Statuses for which rigging on WITHOUT the added neck geometry is still
+// meaningful: the character IS an upright biped, only the fix geometry
+// cannot be hidden inside the shell ('not-hidden': a few top verts would
+// poke out of a thin helmet crown) or the counts stay below the bar
+// ('counts-too-low'). The pipeline then places the Neck joints by height
+// ratio and skins them to the nearest head/chest verts, and Test Rig
+// measures the real deformation afterwards — it never claims the neck is
+// fixed. 'not-upright' (horizontal quadruped) stays a HARD refusal:
+// height-ratio humanoid joints would be meaningless there, and so do
+// 'already-usable' / 'already-rigged' (not a refusal that needs a fallback).
+export const NECK_FIX_FALLBACK_OK = ['not-hidden', 'counts-too-low'];
+export function canRigWithoutNeckFix(res) {
+  return !!res && NECK_FIX_FALLBACK_OK.includes(res.status);
 }
 
 // ---------- indexed geometry builders (positions only; winding outward) ----------

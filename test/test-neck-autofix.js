@@ -7,8 +7,10 @@
 // (the exported file then passes the neck check on re-import).
 // Run: node test/test-neck-autofix.js (reads ~/workspace/nhanvat23/*.glb,
 // read-only; writes test/test-neck-autofix.json). The export round-trip
-// needs three r160 at /tmp/neckfix-test/node_modules (installed once for
-// this harness); if it is missing that section is SKIPPED, not faked.
+// needs three r160 — persistent copy at
+// ~/workspace/basicrig-human-test/node_modules/three (survives VM reboots),
+// /tmp/neckfix-test fallback; if both are missing that section is SKIPPED,
+// not faked.
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -16,7 +18,8 @@ import { parseGLB, readAccessor, nodeWorlds, applyMat } from './glb-read.js';
 import { generateRig, checkNeckHeadGeometry } from '../js/rig.js';
 import {
   computeNeckAutofix, buildFixGeometry, neckCheckPoints,
-  MIN_VERTS_PER_POINT, NECKFIX_BALL_RADIUS,
+  MIN_VERTS_PER_POINT, NECKFIX_BALL_RADIUS, NECKFIX_CYLINDER,
+  canRigWithoutNeckFix, NECK_FIX_FALLBACK_OK,
 } from '../js/neck-autofix.js';
 
 // FileReader polyfill (inline, test-only): three r160 GLTFExporter uses
@@ -191,11 +194,148 @@ check('synthetic quadruped (Y/Z swapped): status not-upright, adds nothing',
   rWolf.status === 'not-upright' && !rWolf.vertices, `status=${rWolf.status}, height=${wolfHeight.toFixed(3)}`);
 results.quadrupedSynthetic = { status: rWolf.status, reason: rWolf.reason };
 
-// ---------- H. REAL export round-trip (three r160 GLTFExporter, guarded) ----------
+// ---------- H. nhanvat3_1 (the user's file, 2026-11-30) — sampled vs full + fallback ----------
+// The user imported this mesh-only GLB on the Animation page and got
+// "13/1024 đỉnh không đạt kiểm tra ẩn (gap-sectors:5)" + Auto Gen stopping
+// at step 1 with neck-autofix-refused. Root cause, measured here: the app
+// neck-checks on the ~4000-vert SAMPLE (state.character.positions), which
+// inflates the hidden-test failures 4 -> 13 on this file's sparse crown;
+// and the pipeline hard-failed on the refusal instead of rigging on with
+// height-ratio Neck joints (the fallback). Guarded: skipped if the user's
+// file is not on this machine.
+const NV3_PATH = path.resolve(process.env.HOME, 'workspace/user/files/nhanvat3_1.glb');
+if (fs.existsSync(NV3_PATH)) {
+  const f3x = loadFile(NV3_PATH);
+  const before3x = checkNeckHeadGeometry(f3x.positions, f3x.height);
+  check('nv3_1 full: neck counts [0,0,0], head [122,15,137], not usable',
+    before3x.neck.counts.join(',') === '0,0,0' && before3x.head.counts.join(',') === '122,15,137' && !before3x.usable,
+    `neck ${before3x.neck.counts}, head ${before3x.head.counts}`);
+  const f3xs = sampledPositions(f3x.positions);
+  const r3xs = computeNeckAutofix(f3xs, f3x.height);
+  const failSamp = /(\d+)\/1024/.exec(r3xs.reason || '');
+  check('nv3_1 SAMPLED (old app path): refuses not-hidden, 13/1024, gap-sectors:5 — the exact user error',
+    r3xs.status === 'not-hidden' && failSamp && +failSamp[1] === 13 && /gap-sectors:5/.test(r3xs.reason || ''),
+    r3xs.reason);
+  const r3xf = computeNeckAutofix(f3x.positions, f3x.height);
+  const failFull = /(\d+)\/1024/.exec(r3xf.reason || '');
+  check('nv3_1 FULL (new app path): still refuses not-hidden, but only 4/1024 — sampling inflated 4 -> 13',
+    r3xf.status === 'not-hidden' && failFull && +failFull[1] === 4 && +failFull[1] < +failSamp[1],
+    r3xf.reason);
+  const merged3x = checkNeckHeadGeometry(f3x.positions.concat(buildFixGeometry(f3x.height).vertices), f3x.height);
+  check('nv3_1: the fix geometry itself would work (merged neck [318,268,319], every point >= 50) — only the hidden test refuses',
+    merged3x.usable && merged3x.neck.counts.join(',') === '318,268,319'
+    && Math.min(...merged3x.neck.counts, ...merged3x.head.counts) >= MIN_VERTS_PER_POINT,
+    `neck ${merged3x.neck.counts}, head ${merged3x.head.counts}`);
+  // Fallback decision (js/neck-autofix.js): rig on for the refusals that
+  // only mean "the added geometry cannot be hidden", never for a
+  // horizontal quadruped or a file that is already fine/rigged.
+  check('fallback helper: NECK_FIX_FALLBACK_OK is exactly [not-hidden, counts-too-low]',
+    JSON.stringify(NECK_FIX_FALLBACK_OK) === JSON.stringify(['not-hidden', 'counts-too-low']),
+    JSON.stringify(NECK_FIX_FALLBACK_OK));
+  check('fallback helper: nv3_1 not-hidden refusal CAN rig on (Auto Rig proceeds)',
+    canRigWithoutNeckFix(r3xf) === true, `status=${r3xf.status}`);
+  check('fallback helper: counts-too-low CAN rig on',
+    canRigWithoutNeckFix({ status: 'counts-too-low' }) === true);
+  check('fallback helper: not-upright (quadruped) canNOT rig on — still a hard refusal',
+    canRigWithoutNeckFix(rWolf) === false, `status=${rWolf.status}`);
+  check('fallback helper: already-rigged / already-usable / ok / null canNOT fall back',
+    canRigWithoutNeckFix(r2) === false && canRigWithoutNeckFix(r3) === false
+    && canRigWithoutNeckFix(r1) === false && canRigWithoutNeckFix(null) === false
+    && canRigWithoutNeckFix(undefined) === false,
+    `r2=${r2.status}, r3=${r3.status}, r1=${r1.status}`);
+  results.nv3_1 = {
+    verts: f3x.positions.length, sampledVerts: f3xs.length,
+    checkFull: { neck: before3x.neck.counts, head: before3x.head.counts },
+    refusedSampled: { status: r3xs.status, failures: +failSamp[1], reason: r3xs.reason },
+    refusedFull: { status: r3xf.status, failures: +failFull[1], reason: r3xf.reason },
+    mergedCounts: { neck: merged3x.neck.counts, head: merged3x.head.counts },
+    fallbackAllowed: canRigWithoutNeckFix(r3xf),
+  };
+} else {
+  skip('nv3_1 sampled-vs-full + fallback (user file not on this machine)', NV3_PATH);
+  results.nv3_1 = { skipped: true, reason: 'file not present: ' + NV3_PATH };
+}
+
+// ---------- J. H=1.8 check-radius regression (blender-addons rewrite) ----------
+// The neck-check radius in js/rig.js MUST scale with height (0.05*H). It
+// was a fixed 0.05 m while the fix geometry is built in fractions of H
+// (cylinder 0.045H, balls 0.035H): at H=1.8 the fix sits at 0.081/0.063 m
+// from the axis — OUTSIDE a fixed 0.05 m radius — so computeNeckAutofix
+// measured minCount 38 < 50 and refused the user's 1.8 m FBX (js/rig.js
+// header comment). Synthetic positions only — no files needed.
+// NOTE (2026-11-30): an earlier report claimed 9 H=1.8 regression tests
+// already existed here (16→25). The file on disk has NO 1.8 test at all —
+// the 25 checks are sections A–H only (H = the nv3_1 fallback work). This
+// section restores the missing group.
+const H18 = 1.8;
+// J1: the radius scales — a 60-vert ring at r=0.08 around the 0.80H neck
+// point counts at H=1.8 (radius 0.09) but NOT at H=1.0 (radius 0.05).
+const ring18 = [];
+for (let i = 0; i < 60; i++) {
+  const th = (i / 60) * Math.PI * 2;
+  ring18.push([0.08 * Math.cos(th), 0.80 * H18, 0.08 * Math.sin(th)]);
+}
+const ring18Check = checkNeckHeadGeometry(ring18, H18);
+check('H=1.8 radius scales: ring r=0.08 at 0.80H counts 60 (radius 0.09)',
+  ring18Check.neck.counts[1] === 60, `neck ${ring18Check.neck.counts}`);
+const ring10 = [];
+for (let i = 0; i < 60; i++) {
+  const th = (i / 60) * Math.PI * 2;
+  ring10.push([0.08 * Math.cos(th), 0.80, 0.08 * Math.sin(th)]);
+}
+const ring10Check = checkNeckHeadGeometry(ring10, 1.0);
+check('H=1.0 radius unchanged: same ring r=0.08 counts 0 (radius 0.05)',
+  ring10Check.neck.counts.join(',') === '0,0,0', `neck ${ring10Check.neck.counts}`);
+// J2: fix-geometry invariant — cylinder wall radius 0.045H < 0.05H check radius.
+const fix18 = buildFixGeometry(H18);
+const cylWall18 = fix18.vertices.slice(0, NECKFIX_CYLINDER.rings * NECKFIX_CYLINDER.radial);
+const maxCylR18 = Math.max(...cylWall18.map((v) => Math.hypot(v[0], v[2])));
+check('H=1.8 fix invariant: cylinder wall max radius 0.045H=0.081 < check radius 0.05H=0.09',
+  Math.abs(maxCylR18 - 0.045 * H18) < 1e-9 && maxCylR18 < 0.05 * H18, `maxR=${maxCylR18.toFixed(4)}`);
+// J3–J5: synthetic hollow shell at H=1.8 — the exact regression case: an
+// upright hollow shell (no verts near the axis) must autofix to 'ok'.
+function hollowShell18() {
+  const pos = [];
+  const R = 0.15 * H18, step = 0.02 * H18, rings = Math.floor(H18 / step);
+  for (let i = 0; i <= rings; i++) {
+    const y = (i / rings) * H18;
+    for (let j = 0; j < 16; j++) {
+      const th = (j / 16) * Math.PI * 2;
+      pos.push([R * Math.cos(th), y, R * Math.sin(th)]);
+    }
+  }
+  return pos;
+}
+const shell18 = hollowShell18();
+const shell18Check = checkNeckHeadGeometry(shell18, H18);
+check('H=1.8 hollow shell: neck check 0 before fix (shell wall outside radius)',
+  shell18Check.neck.counts.join(',') === '0,0,0' && !shell18Check.usable,
+  `neck ${shell18Check.neck.counts}`);
+const r18 = computeNeckAutofix(shell18, H18);
+check('H=1.8 hollow shell: autofix status ok, minCount >= 50 (old fixed radius refused)',
+  r18.status === 'ok' && r18.ok === true && r18.minCount >= MIN_VERTS_PER_POINT,
+  r18.status === 'ok' ? `minCount=${r18.minCount}` : r18.reason);
+check('H=1.8 hollow shell: merged mesh passes the neck check (usable)',
+  r18.status === 'ok' && checkNeckHeadGeometry(shell18.concat(r18.vertices), H18).usable,
+  r18.status === 'ok' ? `neck ${checkNeckHeadGeometry(shell18.concat(r18.vertices), H18).neck.counts}` : r18.reason);
+results.h18 = {
+  ringCounts18: ring18Check.neck.counts, ringCounts10: ring10Check.neck.counts,
+  maxCylR18, shellVerts: shell18.length, shellStatus: r18.status, shellMinCount: r18.minCount ?? null,
+};
+
+// ---------- I. REAL export round-trip (three r160 GLTFExporter, guarded) ----------
 let exportSkipped = false;
 try {
-  const THREE = await import('file:///tmp/neckfix-test/node_modules/three/build/three.module.js');
-  const { GLTFExporter } = await import('file:///tmp/neckfix-test/node_modules/three/examples/jsm/exporters/GLTFExporter.js');
+  // Persistent three first (~/workspace survives VM reboots, /tmp does not);
+  // fall back to the /tmp install if the persistent copy is ever removed.
+  let THREE, GLTFExporter;
+  try {
+    THREE = await import('file:///home/hatch/workspace/basicrig-human-test/node_modules/three/build/three.module.js');
+    ({ GLTFExporter } = await import('file:///home/hatch/workspace/basicrig-human-test/node_modules/three/examples/jsm/exporters/GLTFExporter.js'));
+  } catch {
+    THREE = await import('file:///tmp/neckfix-test/node_modules/three/build/three.module.js');
+    ({ GLTFExporter } = await import('file:///tmp/neckfix-test/node_modules/three/examples/jsm/exporters/GLTFExporter.js'));
+  }
   const scene = new THREE.Scene();
   const body = new THREE.Mesh(
     new THREE.BoxGeometry(0.75, 1.0, 0.46),
@@ -233,7 +373,7 @@ try {
   fs.unlinkSync(path.join(DIR, 'test-neck-autofix-roundtrip.glb'));
 } catch (e) {
   exportSkipped = true;
-  skip('export round-trip (three r160 not available at /tmp/neckfix-test)', e.message);
+  skip('export round-trip (three r160 not available in ~/workspace/basicrig-human-test or /tmp/neckfix-test)', e.message);
   results.exportRoundtrip = { skipped: true, reason: String(e.message || e) };
 }
 

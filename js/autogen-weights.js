@@ -101,9 +101,14 @@ function perSampleRatios(samples, posed, k = 8, cell = 0.02) {
 // Count cross-region vertices: dominant bone region != nearest-segment
 // bone region. Returns {count, total, frac, byRegion: {region: count}}.
 export function countCrossRegion(positions, skinJoints, skinWeights, jointNames, joints, segments) {
+  const n = Math.floor(positions.length / 3);
+  // No segments (e.g. an imported rig whose Test Rig input carries no
+  // segment list): there is nothing to measure against — report 0 instead
+  // of throwing "Cannot read properties of null (reading 'map')". Callers
+  // that need a real count derive the segments from the joints first.
+  if (!segments || !segments.length) return { count: 0, total: n, frac: 0, byRegion: {} };
   const regions = classifyRegions(joints, null);
   const segRegion = segments.map((s) => regions[s.joint] || 'torso');
-  const n = Math.floor(positions.length / 3);
   let count = 0;
   const byRegion = {};
   for (let vi = 0; vi < n; vi++) {
@@ -137,6 +142,11 @@ export function countCrossRegion(positions, skinJoints, skinWeights, jointNames,
 // `regions` = classifyRegions(joints, mapping); `segments` carry .joint.
 export function reassignRegionWeights(positions, skinJoints, skinWeights, jointNames, joints, segments, regions) {
   const n = Math.floor(positions.length / 3);
+  // No segments: nothing can be reassigned — return the input unchanged
+  // instead of throwing on segments.map (see countCrossRegion).
+  if (!segments || !segments.length) {
+    return { skinJoints: Array.from(skinJoints), skinWeights: Array.from(skinWeights), reassigned: 0 };
+  }
   const sj = Array.from(skinJoints);
   const sw = Array.from(skinWeights);
   const segRegion = segments.map((s) => regions[s.joint] || 'torso');

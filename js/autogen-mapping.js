@@ -76,6 +76,20 @@ function sideOfBone(boneName) {
 // All candidate bones for a role, best first. Alias matches come first
 // (score 1), then fuzzy matches (>= 0.7). A bone on the WRONG side is
 // never a candidate. Returns [{bone, nameScore}].
+//
+// Spine-chain fallback (Mixamo-style rigs): a Mixamo skeleton has no
+// Chest/UpperChest bones — the chest-level bones ARE Spine1/Spine2.
+// autoMap deliberately does NOT claim them (the real tool reports Chest
+// missing, and the repo's tests pin that 19/23 behaviour), but the
+// mapping FIXER may try them as candidates and keep whichever
+// smoke-measures least — never guessed without a smoke result. Score
+// 0.75: below an exact alias (1) so a real Chest/UpperChest bone always
+// wins, and the position score (chest anchor 0.72H, upperChest 0.76H)
+// ranks Spine1 vs Spine2 before the smoke test decides.
+const CHAIN_FALLBACK = {
+  chest: [/^spine0?1$/, /^spine0?2$/],
+  upperChest: [/^spine0?2$/, /^spine0?1$/],
+};
 export function candidatesForRole(roleId, boneNames) {
   const role = ROLES.find((r) => r.id === roleId);
   if (!role || !Array.isArray(boneNames)) return [];
@@ -86,6 +100,13 @@ export function candidatesForRole(roleId, boneNames) {
     if (wantSide && boneSide && boneSide !== wantSide) continue;
     const s = nameSimilarity(roleId, bone);
     if (s >= 0.7) out.push({ bone, nameScore: s });
+  }
+  const fallback = CHAIN_FALLBACK[roleId];
+  if (fallback) {
+    for (const re of fallback) {
+      const hit = boneNames.find((b) => re.test(norm(b)));
+      if (hit && !out.some((c) => c.bone === hit)) out.push({ bone: hit, nameScore: 0.75 });
+    }
   }
   out.sort((a, b) => b.nameScore - a.nameScore || String(a.bone).localeCompare(String(b.bone)));
   return out;

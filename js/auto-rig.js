@@ -32,7 +32,7 @@ import {
   buildSkinArrays, verifySkinArrays, applyCalibrateOffset, CALIBRATE_REGIONS,
 } from './auto-rig-bind.js';
 import { paintWeights, weightsToColors } from './weight-paint.js';
-import { computeNeckAutofix } from './neck-autofix.js';
+import { computeNeckAutofix, canRigWithoutNeckFix } from './neck-autofix.js';
 import { autoGenRig, AUTOGEN_TARGET_SCORE, AUTOGEN_TARGET_POSES } from './rig-autogen.js';
 import { measureTestRig } from './testrig-measure.js';
 import { scoreTestRig } from './testrig.js';
@@ -790,25 +790,42 @@ export async function runBindOnly(api) {
     rigSource = 'imported';
     rec('rig', 'Giữ xương import', 'ok', `Nhân vật đã rigged sẵn (${joints.length} xương) — giữ nguyên xương, chỉ tính lại da rồi Bind lại.`);
   } else {
-    let neck = checkNeckHeadGeometry(state.character.positions, state.character.height);
+    // Neck check on FULL positions (state.character.positions is only a
+    // ~4000-vert sample — it falsely refuses sparse crowns: measured on
+    // nhanvat3_1, 13/1024 hidden-test failures sampled vs 4/1024 full).
+    const neckPos = state.character.positionsFull || state.character.positions;
+    let neck = checkNeckHeadGeometry(neckPos, state.character.height);
     state.neckCheck = neck;
     if (!neck.usable) {
       rec('rig', 'Kiểm tra cổ/đầu', 'run', 'Cổ chưa có hình học — đang tự sửa cổ…');
-      const res = computeNeckAutofix(state.character.positions, state.character.height, { check: neck, hasRig: false });
+      const res = computeNeckAutofix(neckPos, state.character.height, { check: neck, hasRig: false });
       if (!res.ok) {
-        rec('rig', 'Kiểm tra cổ/đầu', 'fail', res.reason);
-        report.reason = 'neck-autofix-refused';
-        return report;
+        if (canRigWithoutNeckFix(res)) {
+          // Fallback (not a fake fix): the character IS an upright biped,
+          // only the added neck geometry cannot be hidden — rig on with
+          // height-ratio Neck joints and let the verify + Test Rig steps
+          // measure the real deformation instead of dying at step 1.
+          rec('rig', 'Kiểm tra cổ/đầu', 'warn', `Không tự sửa được cổ — ${res.reason} Rig tiếp bằng khớp cổ đặt theo tỉ lệ chiều cao; biến dạng cổ có thể không hoàn hảo, Test Rig sẽ đo thật.`);
+          report.neckFallback = { status: res.status, reason: res.reason };
+        } else {
+          rec('rig', 'Kiểm tra cổ/đầu', 'fail', res.reason);
+          report.reason = 'neck-autofix-refused';
+          return report;
+        }
+      } else {
+        api.applyNeckAutofix(res);
+        // Re-check the UPDATED positions (apply appends the fix verts to
+        // state.character.positions(Full); the local neckPos is pre-fix and
+        // would always fail here).
+        neck = checkNeckHeadGeometry(state.character.positionsFull || state.character.positions, state.character.height);
+        state.neckCheck = neck;
+        if (!neck.usable) {
+          rec('rig', 'Kiểm tra cổ/đầu', 'fail', 'Đã sửa nhưng vẫn chưa đủ đỉnh.');
+          report.reason = 'neck-still-not-usable';
+          return report;
+        }
+        rec('rig', 'Kiểm tra cổ/đầu', 'ok', `Đã tự sửa cổ rồi tạo rig (${api.profileId}).`);
       }
-      api.applyNeckAutofix(res);
-      neck = checkNeckHeadGeometry(state.character.positions, state.character.height);
-      state.neckCheck = neck;
-      if (!neck.usable) {
-        rec('rig', 'Kiểm tra cổ/đầu', 'fail', 'Đã sửa nhưng vẫn chưa đủ đỉnh.');
-        report.reason = 'neck-still-not-usable';
-        return report;
-      }
-      rec('rig', 'Kiểm tra cổ/đầu', 'ok', `Đã tự sửa cổ rồi tạo rig (${api.profileId}).`);
     }
     const rig0 = generateRig(api.profileId, state.character.height);
     const filtered = filterFingerJoints(rig0.joints, api.fingerCount);
@@ -899,8 +916,18 @@ export async function runBindOnly(api) {
   state.character = { ...state.character, bones: joints.map((j) => j.name), jointCount: joints.length, skinnedMeshes: Math.max(state.character.skinnedMeshes || 0, 1) };
   state.rigUsable = true;
   state.rigStatus = 'RIGGED_NEEDS_MAPPING';
+  // Refresh the role mapping from the just-bound joints. Bind used to leave
+  // the pre-bind mapping in place — on a mesh-only file that mapping is
+  // empty (autoMap([]) at import), so preview/retarget played nothing even
+  // though the bind succeeded (measured on nv2_1: mapping 0/23 after a
+  // 64-bone bind, idle frozen at [0,0,0]). Same pattern as
+  // runAutoRigPipeline's mapping step.
+  const mapping = autoMap(joints.map((j) => j.name));
+  state.mapping = mapping;
+  state.mappingComplete = mapping.ready;
+  report.mapping = { mapped: mapping.mapped, total: mapping.total, coverage: mapping.coverage };
   rec('done', 'Hoàn tất', 'ok',
-    `Bind xong: ${joints.length} xương THREE thật đã bind (${weightMode}), ${totalVerts.toLocaleString()} verts, ${totalUnweighted} đỉnh chưa gán, ${bindMs} ms. Overlay xương đã hiện — chạy Test Rig / mapping để kiểm tra tiếp.`);
+    `Bind xong: ${joints.length} xương THREE thật đã bind (${weightMode}), ${totalVerts.toLocaleString()} verts, ${totalUnweighted} đỉnh chưa gán, ${bindMs} ms. Mapping ${mapping.mapped}/${mapping.total} vai trò — chạy Test Rig để kiểm tra tiếp.`);
   report.ok = true;
   report.bones = joints.length;
   return report;
@@ -961,27 +988,40 @@ export async function runAutoRigPipeline(api) {
     keptRig = true;
     report.keptRig = true;
   } else {
-    // --- neck check + auto-fix ---
-    let neck = checkNeckHeadGeometry(state.character.positions, state.character.height);
+    // --- neck check + auto-fix (full positions, see runBindOnly) ---
+    const neckPos = state.character.positionsFull || state.character.positions;
+    let neck = checkNeckHeadGeometry(neckPos, state.character.height);
     state.neckCheck = neck;
     if (!neck.usable) {
       rec('neck', 'Kiểm tra cổ/đầu', 'run', 'Cổ chưa có hình học — đang tự sửa cổ…');
-      const res = computeNeckAutofix(state.character.positions, state.character.height, { check: neck, hasRig: false });
+      const res = computeNeckAutofix(neckPos, state.character.height, { check: neck, hasRig: false });
       if (!res.ok) {
-        rec('neck', 'Kiểm tra cổ/đầu', 'fail', res.reason);
-        report.reason = 'neck-autofix-refused';
-        report.neckDetail = res;
-        return report;
+        if (canRigWithoutNeckFix(res)) {
+          // Fallback (not a fake fix): upright biped whose added neck
+          // geometry cannot be hidden — rig on with height-ratio Neck
+          // joints; verify + Test Rig measure the real deformation.
+          rec('neck', 'Kiểm tra cổ/đầu', 'warn', `Không tự sửa được cổ — ${res.reason} Rig tiếp bằng khớp cổ đặt theo tỉ lệ chiều cao; biến dạng cổ có thể không hoàn hảo, Test Rig sẽ đo thật.`);
+          report.neckFallback = { status: res.status, reason: res.reason };
+        } else {
+          rec('neck', 'Kiểm tra cổ/đầu', 'fail', res.reason);
+          report.reason = 'neck-autofix-refused';
+          report.neckDetail = res;
+          return report;
+        }
+      } else {
+        api.applyNeckAutofix(res);
+        // Re-check the UPDATED positions (apply appends the fix verts to
+        // state.character.positions(Full); the local neckPos is pre-fix and
+        // would always fail here).
+        neck = checkNeckHeadGeometry(state.character.positionsFull || state.character.positions, state.character.height);
+        state.neckCheck = neck;
+        if (!neck.usable) {
+          rec('neck', 'Kiểm tra cổ/đầu', 'fail', 'Đã sửa nhưng vẫn chưa đủ đỉnh.');
+          report.reason = 'neck-still-not-usable';
+          return report;
+        }
+        rec('neck', 'Kiểm tra cổ/đầu', 'ok', `Đã tự sửa cổ: Neck ${Math.max(...res.countsBefore.neck)}→${Math.max(...neck.neck.counts)} đỉnh, Head ${Math.max(...res.countsBefore.head)}→${Math.max(...neck.head.counts)} đỉnh.`);
       }
-      api.applyNeckAutofix(res);
-      neck = checkNeckHeadGeometry(state.character.positions, state.character.height);
-      state.neckCheck = neck;
-      if (!neck.usable) {
-        rec('neck', 'Kiểm tra cổ/đầu', 'fail', 'Đã sửa nhưng vẫn chưa đủ đỉnh.');
-        report.reason = 'neck-still-not-usable';
-        return report;
-      }
-      rec('neck', 'Kiểm tra cổ/đầu', 'ok', `Đã tự sửa cổ: Neck ${Math.max(...res.countsBefore.neck)}→${Math.max(...neck.neck.counts)} đỉnh, Head ${Math.max(...res.countsBefore.head)}→${Math.max(...neck.head.counts)} đỉnh.`);
     } else {
       rec('neck', 'Kiểm tra cổ/đầu', 'ok', `Neck ${neck.neck.max} đỉnh, Head ${neck.head.max} đỉnh — đủ hình học.`);
     }

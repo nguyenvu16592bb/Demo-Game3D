@@ -61,9 +61,128 @@ export function quatMultiply(a, b) {
   return [
     aw * bx + ax * bw + ay * bz - az * by,
     aw * by - ax * bz + ay * bw + az * bx,
-    aw * bz + ax * by - ay * bx + az * bz,
+    // BUGFIX 2026-11-30: z-component was `az * bz` (typo) — the Hamilton
+    // product needs `az * bw`. The old test only multiplied by identity
+    // (az = 0 for a 90° X rotation), so the bug was masked. Caught while
+    // validating the arm-axis detection against three.js: P * local gave
+    // z = 0.042 instead of -0.694 for the Mixamo left arm.
+    aw * bz + ax * by - ay * bx + az * bw,
     aw * bw - ax * bx - ay * by - az * bz,
   ];
+}
+export function quatConjugate(q) { return [-q[0], -q[1], -q[2], q[3]]; }
+export function quatApply(q, v) {
+  // v' = q * v * q^-1 (v as a pure quaternion).
+  const qv = quatMultiply(quatMultiply(q, [v[0], v[1], v[2], 0]), quatConjugate(q));
+  return [qv[0], qv[1], qv[2]];
+}
+
+// ---------- arm-axis detection + clip adaptation (tay đơ, 2026-11-30) ----------
+// Procedural clips are authored for identity-rest rigs: arm swing tracks
+// rotate about local 'x' (sagittal) and 'z' (frontal). On an imported
+// Mixamo rig the upper arm rests at Euler (26.4°, ~0°, ~0°) with mirrored
+// shoulder parents, so local 'x' swings the arm SIDEWAYS (inward) and
+// local 'z' swings it forward/backward — with OPPOSITE signs on the two
+// arms (LeftArm rot.z +22° moves the wrist +0.20 m forward, RightArm
+// rot.z +22° moves it -0.21 m backward). That is why the legs (thigh
+// 'x' IS sagittal) looked right while the arms flapped sideways / looked
+// stiff. detectArmAxes MEASURES the right axis+sign per bone from the
+// rig's real rest pose instead of assuming it, so the same code works for
+// Mixamo imports (non-identity rest) and generated rigs (identity rest).
+//
+// restEulerDeg: [x, y, z] local rest Euler (deg, XYZ, THREE convention).
+// boneWorldQuat: [x, y, z, w] bone world quaternion at rest.
+// wristOffsetWorld: [x, y, z] wrist world pos minus bone world pos at rest.
+// sideSign: +1 when outward is +x (bone on the +x side of the body),
+//   -1 when outward is -x. mode: 'swing' (upper arm: forward = max |dz|)
+//   | 'bend' (forearm: bend = max |dz+dy|, forward+up).
+// Returns { fwd: {axis, sign}, out: {axis, sign} }: applying
+// rotation[axis] += sign * amount moves the wrist forward (fwd) / outward
+// (out) by a positive amount. Pure math, verified against three.js on the
+// user's FBX (all 12 axis probes match to 0.001 m).
+export function detectArmAxes(restEulerDeg, boneWorldQuat, wristOffsetWorld, sideSign, mode = 'swing') {
+  const q0 = eulerDegToQuat(restEulerDeg[0], restEulerDeg[1], restEulerDeg[2]);
+  const W0 = boneWorldQuat;
+  const localOff = quatApply(quatConjugate(W0), wristOffsetWorld);
+  const invQ0 = quatConjugate(q0);
+  const deltas = {};
+  for (const ax of ['x', 'y', 'z']) {
+    const e = [...restEulerDeg];
+    e['xyz'.indexOf(ax)] += 15;
+    const q1 = eulerDegToQuat(e[0], e[1], e[2]);
+    // World quat after the local change: W1 = W0 * q0^-1 * q1.
+    const W1 = quatMultiply(quatMultiply(W0, invQ0), q1);
+    const nw = quatApply(W1, localOff);
+    deltas[ax] = [nw[0] - wristOffsetWorld[0], nw[1] - wristOffsetWorld[1], nw[2] - wristOffsetWorld[2]];
+  }
+  let fwd = null, out = null;
+  for (const ax of ['x', 'y', 'z']) {
+    const d = deltas[ax];
+    const fscore = mode === 'bend' ? d[2] + d[1] : d[2];
+    const fmag = Math.abs(fscore);
+    if (!fwd || fmag > fwd.mag) fwd = { axis: ax, sign: fscore >= 0 ? 1 : -1, mag: fmag };
+    const oscore = d[0] * sideSign;
+    if (!out || Math.abs(oscore) > out.mag) out = { axis: ax, sign: oscore >= 0 ? 1 : -1, mag: Math.abs(oscore) };
+  }
+  return { fwd: { axis: fwd.axis, sign: fwd.sign }, out: { axis: out.axis, sign: out.sign } };
+}
+
+// Adapt a procedural clip to a rig (see detectArmAxes). Returns a NEW clip;
+// the input is untouched. armAxes: { armL, armR, foreArmL, foreArmR } —
+// each { fwd, out } from detectArmAxes; missing entries are skipped.
+// Clip convention (as authored in js/packs.js KIND_TRACKS): axis 'x' value
+// v = sagittal swing, v > 0 = backward; axis 'z' value v = frontal
+// abduction, v > 0 = outward; axis 'y' = twist (left alone).
+//   sagittal (x) -> fwd.axis, values * (-fwd.sign)  [v > 0 must stay backward]
+//   frontal  (z) -> out.axis, values * out.sign     [v > 0 must stay outward]
+// Extra injections (only for the adapted clip):
+//   walk/run/locomotion: elbow-bend tracks on foreArmL/R, derived from the
+//     upper-arm swing — the elbow bends most when the arm is most forward
+//     (bend = forwardAmount * 0.7, capped at 30°, never negative).
+//   jump: arm-raise tracks (both arms forward-up, 55° bump peaking at the
+//     jump apex u = 0.5) — the authored jump kind has NO arm tracks at all,
+//     so the arms hung frozen mid-air.
+export function adaptClipToRig(procClip, armAxes) {
+  if (!procClip || !armAxes || procClip._armAdapted) return procClip;
+  const cloneTrack = (tr) => ({ ...tr, times: [...tr.times], values: [...tr.values] });
+  const tracks = (procClip.tracks || []).map((tr) => {
+    const ax = armAxes[tr.bone];
+    if (!ax || tr.unit === 'm') return cloneTrack(tr);
+    if (tr.axis === 'x') return { ...cloneTrack(tr), axis: ax.fwd.axis, values: tr.values.map((v) => v * -ax.fwd.sign) };
+    if (tr.axis === 'z') return { ...cloneTrack(tr), axis: ax.out.axis, values: tr.values.map((v) => v * ax.out.sign) };
+    return cloneTrack(tr);
+  });
+  const out = { ...procClip, tracks, _armAdapted: true };
+  const kind = procClip.kind;
+  if (kind === 'walk' || kind === 'run' || kind === 'locomotion') {
+    for (const [upKey, foreKey] of [['armL', 'foreArmL'], ['armR', 'foreArmR']]) {
+      const upAx = armAxes[upKey], foreAx = armAxes[foreKey];
+      if (!upAx || !foreAx) continue;
+      const upTrack = tracks.find((t) => t.bone === upKey);
+      if (!upTrack || tracks.some((t) => t.bone === foreKey)) continue;
+      const values = upTrack.values.map((v) => {
+        const fwdAmt = v * upAx.fwd.sign; // > 0 = arm swung forward
+        const bend = Math.max(0, Math.min(30, fwdAmt * 0.7));
+        return bend * foreAx.fwd.sign;
+      });
+      tracks.push({ bone: foreKey, axis: foreAx.fwd.axis, unit: 'deg', times: [...upTrack.times], values });
+    }
+  }
+  if (kind === 'jump') {
+    const frames = Math.max(2, Math.round((procClip.duration || 1) * 24));
+    const times = [], bump = [];
+    for (let f = 0; f <= frames; f++) {
+      const u = f / frames;
+      times.push(u * procClip.duration);
+      bump.push((1 - Math.cos(2 * Math.PI * u)) / 2);
+    }
+    for (const key of ['armL', 'armR']) {
+      const ax = armAxes[key];
+      if (!ax || tracks.some((t) => t.bone === key)) continue;
+      tracks.push({ bone: key, axis: ax.fwd.axis, unit: 'deg', times, values: bump.map((b) => b * 55 * ax.fwd.sign) });
+    }
+  }
+  return out;
 }
 
 // Convert a procedural clip to AnimationClip-ready keyframe data.

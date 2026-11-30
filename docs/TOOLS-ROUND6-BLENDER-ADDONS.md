@@ -309,3 +309,156 @@ three local; màn 1280×900 / 1024×768; 0 console error mọi lần chạy).
 - Xuất FBX vẫn KHÔNG làm được trong trình duyệt — GLB rồi mở bằng Blender
   để xuất FBX; nút FBX trong trang báo rõ lý do.
 - Chưa thử trên điện thoại thật.
+
+## 11. Tay đơ cứng + Puppet biến dạng (2026-11-30) — sửa theo đo thật
+
+File nhân vật: `nhanvat2_1_mixamo_202228-28230600.fbx` (Mixamo 41 khớp, 1,80 m).
+Bằng chứng: `~/workspace/blender-addons-arms-test/` (probeB/probeC/probeC2/
+probeD/probeE + ảnh trước/sau). KHÔNG đẩy GitHub.
+
+### 11.1 Nguyên nhân tay đơ — đo thật, không đoán
+
+Clip procedural CÓ track tay (`js/packs.js` KIND_TRACKS: walk armL/R trục x
+22°, run 38°, attack armR x 70°…) nhưng trên rig Mixamo trục x của xương
+tay KHÔNG phải hướng vung trước/sau. Đo bằng Node + three.js FBXLoader
+trên file thật: vai Mixamo xoay x +22° → cổ tay đi NGANG 0,21 m (x),
+z không đổi; xoay z +22° → cổ tay đi TRƯỚC/SAU 0,20 m (z). Đùi thì
+ngược lại: x +28° → chân đi trước/sau. Tức là clip vung tay quanh trục x
+làm tay Mixamo vẫy ngang thay vì vung trước/sau — chân đúng, tay sai,
+đúng như user báo. Số đo trước sửa (probeB, rig Mixamo): walk cổ tay
+0,43 m nhưng gần như toàn ngang (x 0,38 / z 0,001); run 0,70 m (x 0,62 /
+z 0,02); thrust 0,53 m (x 0,53 / z 0,02) — đấm đi ngang thay vì đấm tới.
+
+Loại trừ bằng đo: tên xương khớp (playBoneMap armL→mixamorigLeftArm đúng),
+mapping đủ vai (20/23, shoulderL/R có), tick CÓ áp track (shoulderL x
+26,45→17,21° khi phát walk) — track tới được xương, chỉ sai HƯỚNG.
+Rig ARP/Rigify/Puppet có rest rotation identity nên trục x ĐÚNG là hướng
+vung — lỗi chỉ xảy ra trên rig Mixamo nhập sẵn. Vì vậy KHÔNG sửa
+KIND_TRACKS chung (`js/packs.js` dùng chung với trang Hoạt ảnh) mà remap
+theo từng rig lúc phát.
+
+### 11.2 Cách sửa tay (js/ba-real.js + js/blender-addons.js)
+
+- Sửa lỗi tiềm ẩn `quatMultiply` trong `js/ba-real.js` (z = `az*bz` →
+  `az*bw`) + test hồi quy bằng fixture Mixamo thật. `js/clip-tracks.js`
+  và `js/rigalgo-math.js` không bị lỗi này.
+- `detectArmAxes(restEuler, worldQuat, wristOffset, side, mode)`: thử xoay
+  +15° quanh từng trục, đo cổ tay di chuyển theo hướng nào → xác định
+  trục vung trước/sau (fwd) và trục dạng ngang (out) cho từng xương
+  vai/khuỷu, từng bên. Khớp đúng three.js tới 0,001 m trên 12 phép thử
+  (4 xương × 3 trục). Mixamo: vai trái fwd z+1/out x−1, vai phải fwd
+  z−1/out x−1; khuỷu trái fwd z+1, khuỷu phải fwd z−1. ARP: identity
+  (fwd x−1, out z±1) → clip giữ nguyên.
+- `adaptClipToRig(procClip, armAxes)`: pure, trả clip mới, không đổi clip
+  gốc; cờ `_armAdapted` chống remap 2 lần. Quy tắc: vung dọc (x) → trục
+  fwd, giá trị × (−fwd.sign); dạng ngang (z) → trục out, giá trị ×
+  out.sign; xoắn (y) giữ nguyên.
+- Bổ sung: walk/run/locomotion thêm track gập khuỷu (cong nhất khi tay
+  vung tới nhất, tối đa 30°); jump thêm track giơ tay (55°, đỉnh u=0,5)
+  vì clip jump gốc không có track tay.
+- `playClipOnRig` phát clip đã adapt (bao quát nút Play, Puppet play,
+  RealMotion apply, Remap/Retarget fallback); `exportGLBWithClip` adapt
+  cả clip chọn từ dropdown; `sampleClipMotion`/`applyPoseAtU`/
+  `applyPuppetPose` adapt để đo/chụp đúng tư thế đã sửa.
+  `detectArmAxesForRig()` chạy cuối `activateRig` (đo ở tư thế nghỉ,
+  dừng clip đang phát trước). Driver mới: `armAxesInfo()`.
+- Sửa luôn lỗi import thiếu: `getClip` được dùng 6 chỗ trong
+  `js/blender-addons.js` nhưng chưa import (Remap fallback, Remap-offset,
+  RealMotion Retarget/Cascadeur fallback, driver `measureFootSlideReal` +
+  `playClip` đều gãy lặng lẽ; nút Play chính không dùng nên vẫn chạy).
+
+### 11.3 Bảng 12 clip — cổ tay phải (m), rig Mixamo, trước → sau
+
+Quãng di chuyển cổ tay + tầm theo trục (x = ngang, z = trước/sau).
+Chân không đổi (ankle walk 0,372 m, run 0,56 m trước/sau như nhau).
+
+| Clip | Trước: cổ tay (x / z) | Sau: cổ tay (x / z) | Kết luận |
+|---|---|---|---|
+| Idle | 0,049 (0,003 / 0,048) | 0,062 (0,053 / 0,010) | Vẫn đung đưa nhẹ ~0,05 m; hướng đổi ngang (xem 11.7) |
+| Walk | 0,429 (0,380 / 0,001) | 0,416 (0,023 / 0,412) | Vung trước/sau, ngược pha chân |
+| Run | 0,696 (0,623 / 0,025) | 0,676 (0,046 / 0,670) | Vung trước/sau |
+| Jump | 0,249 (chỉ bob hông) | 0,683 (0,075 / 0,424) | Giơ tay lên-trước khi nhảy |
+| Wave | 0,980 (0,325 / 0,602) | 0,988 (0,311 / 0,285) | Giơ tay dạng ngang lên cao (y 0,99) thay vì đưa tới |
+| Bow | 0,068 | 0,068 | Tay buông theo cúi (không track tay, đúng) |
+| Attack | 0,665 (0,656 / 0,097) | 0,452 (0,117 / 0,302) | Đấm tới thay vì đấm ngang |
+| Slash | 0,711 (0,700 / 0,384) | 0,528 (0,321 / 0,296) | Chém tới + xuống (y 0,41) |
+| Thrust | 0,527 (0,525 / 0,023) | 0,503 (0,029 / 0,446) | Đâm thẳng tới |
+| Jab | 0,413 (0,399 / 0,205) | 0,325 (0,189 / 0,273) | Đấm thẳng tới |
+| Cross | 0,591 (0,590 / 0,102) | 0,281 (0,137 / 0,143) | Đấm chéo tới, gọn (xem 11.7) |
+| Combo | 1,040 (0,933 / 0,406) | 0,572 (0,117 / 0,565) | Đấm tới, hết vung ngang |
+
+Kiểm chứng thêm: live-tick phát walk, shoulderL z −0,81→15,96° trong
+khi x giữ 26,45° (trước sửa chỉ x đổi). Layout 390/768/1919: không tràn
+ngang, 0 console error mới.
+
+### 11.4 Rig ARP rebuild (sau sửa)
+
+Trục phát hiện identity → clip giữ nguyên hướng. 12 clip: walk cổ tay
+0,362 m (z), run 0,56–0,62 m (z), jump 0,604 m (giơ tay y 0,46/z 0,40),
+wave 0,861 m (dạng ngang x 0,39/y 0,82), thrust 0,455 m (z 0,39), combo
+0,53 m (z 0,50). Không clip nào tay đơ/xoắn. Lưu ý: ankle ARP walk
+0,739 m (gấp đôi Mixamo 0,372 m) vì chân ARP dài theo tỉ lệ người (hông
+0,99 m) trên thân chibi (hông thật 0,60 m) — giới hạn có sẵn của rig ARP
+từ vòng viết lại, KHÔNG do sửa tay.
+
+### 11.5 Puppet biến dạng — 2 vòng sửa
+
+**Vòng 1 — skeleton bị tách (xé mesh ở tư thế nghỉ).** Triệu chứng: ảnh
+rest Puppet là mớ tam giác xé nát, overlay skeleton vẫn đúng vị trí.
+Nguyên nhân đo được: `puppetParent('root')` trả `'root'` →
+`bindRealBones` gọi `root.add(root)`, three.js từ chối ("object can't be
+added as a child of itself", console error thật) → `roots=[]` → không
+xương nào được thêm vào scene → `boneInverses` tính bằng identity → lần
+đầu overlay/probe đọc `getWorldPosition`, matrixWorld đúng →
+`boneMatrices` = world × identity → mỗi đỉnh bị đẩy theo offset world
+của xương (0,4–1,6 m) → xé mesh. Bằng chứng phụ: `sampleClipMotion`
+nhảy/thrust/cross bị nhân hông Y ×23,5 (5,875 m thay vì 0,25 m) vì
+`snapshotRestPose` duyệt theo scene nên thiếu xương Puppet → fallback
+đọc vị trí live → tích lũy.
+Sửa: `puppetParent('root')` → `null` (`js/blender-addons.js`). Kết quả
+probeD: hết console error, rest đứng nguyên vẹn, jump 5,875→0,714 m,
+thrust ankle 1,175→0,05 m, cross ankle 0,705→0,03 m. Nhưng walk vẫn
+sai: thân xoắn, tay/chân gập sai chỗ (pivot lệch 0,3–1,06 m).
+
+**Vòng 2 — snap pivot theo rig thật.** Nguyên nhân: `buildPuppetRig`
+đặt khớp theo tỉ lệ người (hông 0,55H=0,99 m, vai 0,78H, L ở −x) trong
+khi chibi hông 0,60 m, tay trái ở +x → pivot lệch 0,3–1,06 m + mirror
+trái/phải.
+Sửa: `snapPuppetJoints()` trong `rebuildRig` (trước Bone Heat để trọng
+số da tính đúng trục thật): pelvis/cột sống/vai/khuỷu/cổ tay/háng/gối/cổ
+chân/bàn chân căn theo vị trí world của xương rig sẵn (`autoMap` roles;
+cột sống theo tên Spine/Spine1/Spine2 vì `autoMap` để spine ambiguous +
+chest missing); ngón tay/ngón chân giữ hình dạng tỉ lệ, re-root trên bàn
+tay/bàn chân đã căn. Chỉ snap khi rig hiện tại là rig nhập sẵn
+(`rigMode='existing'`); mesh-only vẫn dùng tỉ lệ. Kết quả text Puppet
+ghi số khớp đã căn.
+Kết quả probeE: 22/22 pivot offset = **0,000 m**; walk ankle
+0,893→0,482 m (≈ Mixamo 0,372), run ankle 1,343→0,73 m (≈ Mixamo 0,56);
+12 clip Puppet ≈ Mixamo (chênh ≤0,1 m); ảnh rest/walk/run tự nhiên, tay
+vung ngược pha chân, không còn xoắn/biến dạng.
+
+### 11.6 File đổi + test (vòng này, chưa đẩy)
+
+- `js/ba-real.js`: sửa `quatMultiply`; thêm `quatConjugate`,
+  `quatApply`, `detectArmAxes`, `adaptClipToRig`.
+- `js/blender-addons.js`: import `detectArmAxes`/`adaptClipToRig` +
+  `getClip`; `detectArmAxesForRig`; adapt trong `playClipOnRig` /
+  `exportGLBWithClip` / `sampleClipMotion` / `applyPoseAtU` /
+  `applyPuppetPose`; driver `armAxesInfo()`; `puppetParent('root')` →
+  `null`; `snapPuppetJoints()` + gọi trong `rebuildRig` + ghi kết quả.
+- `test/test-blender-addons-arms.js` (MỚI, 35/0).
+- Test: 146/0 + 79/0 + 57/0 + 35/0; full suite 4.618 PASS / 1 FAIL
+  (55 suite — 1 FAIL ở `test/test-i18n.js` do `js/app.js` của builder
+  Hoạt ảnh đang sửa song song, không phải file vòng này); node --check
+  sạch; trình duyệt thật 0 console error.
+
+### 11.7 Giới hạn còn lại (trung thực)
+
+- Idle sway đổi hướng ngang (cùng biên độ ~0,05 m, không nhìn thấy ở 3°).
+- Cross punch travel giảm 0,591→0,281 m (đấm gọn về trước thay vì vung
+  ngang 0,59 m; vẫn thấy rõ, gần tầm mocap thật 0,34–0,38 m).
+- Merge Skeletons (ARP+Puppet) vẫn dùng vị trí tỉ lệ cho khớp Puppet
+  (`jointsOverride` bypass nhánh puppet) — chưa snap.
+- Chân ARP dài gấp đôi (tỉ lệ người trên chibi) — có sẵn từ vòng viết
+  lại, không sửa trong vòng này.
+- Chưa thử trên điện thoại thật.

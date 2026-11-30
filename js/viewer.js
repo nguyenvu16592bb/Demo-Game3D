@@ -299,6 +299,16 @@ export class Viewer {
   // Procedural playback: procClip tracks use generic bone keys
   // (hips/spine/armL/armR/legL/legR/head); boneMap maps key -> THREE.Object3D.
   play(procClip, boneMap, { loop = true, speed = 1 } = {}) {
+    // Reset to the TRUE rest pose BEFORE snapshotting base: the previous
+    // clip may still be mid-flight (user clicked another clip's ▶ without
+    // Stop), and snapshotting base from the live pose bakes the old clip's
+    // pose into the new one. Measured 2026-11-30 on nv3_1 (real browser):
+    // Attack mid-swing (armR x 65°, spine y 23°) -> click basic_idle ->
+    // idle played with armR stuck at x 70° and spine y 25° for the whole
+    // 2 s loop, mesh 476 mm off rest. After this reset the same switch
+    // plays idle from rest (armR x 0°, spine y 0°). stop() already resets;
+    // play() must too, so every preview starts from rest.
+    this.resetPose();
     // Snapshot base pose so 'm' (hips bob) tracks don't drift frame to frame.
     for (const b of Object.values(boneMap)) {
       if (!b) continue;

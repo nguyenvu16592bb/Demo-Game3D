@@ -8,7 +8,7 @@ import { scoreTestRig } from './testrig.js';
 import { measureTestRig, measureTestRigAsync } from './testrig-measure.js';
 import { autoGenRig, measureClipPeak, weightForFromSkin, weightForFromSegments } from './rig-autogen.js';
 import { generateRigAI } from './rig-ai.js';
-import { computeNeckAutofix } from './neck-autofix.js';
+import { computeNeckAutofix, canRigWithoutNeckFix } from './neck-autofix.js';
 import { runAutoRigPipeline, runBindOnly, restoreSkinSnapshot, createWeightPaintSession, createJointDragSession, collectCharacterMeshes, characterWorldBBox, recomputeSkinAndRebind, fullRebind, updateBonePositions, applyCalibrateOffset } from './auto-rig.js';
 import { createAccuRigWizard } from './accurig-wizard.js';
 import { adjustShoulders, canonicalHandJoints, replaceHandJoints, clipUsedBones, maskUnusedBones } from './accurig-core.js';
@@ -243,6 +243,10 @@ function renderMocapLibrary() {
   const m = state.mapping ? state.mapping.map : null;
   if (m) {
     for (const c of state.mocapClips) {
+      // A clip built outside the mocap importer (locomotion, cleanup) may
+      // lack targetBones — normalise it here so the refresh below can never
+      // throw "Cannot set properties of undefined (setting 'hips')".
+      if (!c.targetBones) c.targetBones = {};
       for (const [key, role] of Object.entries(KEY_TO_ROLE)) c.targetBones[key] = m[role] || null;
     }
   }
@@ -282,8 +286,8 @@ function renderMocapLibrary() {
     const meta = document.createElement('span');
     meta.className = 'dur';
     meta.textContent = t(lang(), 'mocap.meta', {
-      file: c.sourceFile, duration: c.duration.toFixed(2), tracks: c.tracks.length,
-      joints: c.sourceJointCount, fps: c.fps ?? '—',
+      file: c.sourceFile || '—', duration: c.duration.toFixed(2), tracks: c.tracks.length,
+      joints: c.sourceJointCount ?? '—', fps: c.fps ?? '—',
     });
     const st = document.createElement('span');
     st.className = 'res';
@@ -371,9 +375,16 @@ function renderMocapLibrary() {
     card.appendChild(edit);
     const mapLine = document.createElement('span');
     mapLine.className = 'dur';
+    // Clips built outside the mocap importer (locomotion, cleanup) may
+    // lack these fields — default to empty instead of throwing on
+    // `.length` of undefined (the crash that surfaced once targetBones
+    // was fixed: the render assumed every library clip is an importMocap
+    // record).
+    const mappedRoles = c.mappedRoles || [];
+    const unmappedRoles = c.unmappedRoles || [];
     mapLine.textContent = t(lang(), 'mocap.mapped', {
-      mapped: c.mappedRoles.length, roles: c.mappedRoles.join(', ') || '—',
-    }) + (c.unmappedRoles.length ? ` · ${t(lang(), 'mocap.unmapped', { roles: c.unmappedRoles.join(', ') })}` : '');
+      mapped: mappedRoles.length, roles: mappedRoles.join(', ') || '—',
+    }) + (unmappedRoles.length ? ` · ${t(lang(), 'mocap.unmapped', { roles: unmappedRoles.join(', ') })}` : '');
     card.appendChild(mapLine);
     if (c.rootMotion) {
       const rm = document.createElement('span');
@@ -381,7 +392,7 @@ function renderMocapLibrary() {
       rm.textContent = `Root motion · x ${c.rootMotionDisp.x} m · y ${c.rootMotionDisp.y} m · z ${c.rootMotionDisp.z} m`;
       card.appendChild(rm);
     }
-    for (const w of c.warnings) {
+    for (const w of (c.warnings || [])) {
       const wEl = document.createElement('span');
       wEl.className = 'dur';
       wEl.textContent = t(lang(), `mocap.warn.${w.code}`, { detail: w.detail }) || w.code;
@@ -1162,22 +1173,40 @@ async function ensureRigForAutogen() {
     return { created: false, neckFixed: false, profile: state.rigProfile || 'existing', joints: joints.length };
   }
   let neckFixed = false;
-  const neck = state.neckCheck || checkNeckHeadGeometry(state.character.positions, state.character.height);
+  let neckFallback = null;
+  // Full positions, not the ~4000-vert sample: the sample falsely refuses
+  // sparse crowns (measured on nhanvat3_1: 13/1024 hidden-test failures
+  // sampled vs 4/1024 full).
+  const neckPos = state.character.positionsFull || state.character.positions;
+  const neck = state.neckCheck || checkNeckHeadGeometry(neckPos, state.character.height);
   if (!neck.usable) {
-    const res = computeNeckAutofix(state.character.positions, state.character.height, {
+    const res = computeNeckAutofix(neckPos, state.character.height, {
       check: state.neckCheck || undefined,
       hasRig: (state.character.skinnedMeshes || 0) > 0,
     });
-    if (!res.ok) throw new Error(res.reason || 'neck fix refused');
-    applyNeckAutofixToViewer(res);
-    neckFixed = true;
+    if (!res.ok) {
+      if (canRigWithoutNeckFix(res)) {
+        // Fallback, not a fake fix: the character IS an upright biped,
+        // only the added neck geometry cannot be hidden — rig on with
+        // height-ratio Neck joints (onGenerateRig + the pipeline record
+        // the fallback as a warning) and let Test Rig measure the real
+        // deformation afterwards. Only a hard refusal (e.g. horizontal
+        // quadruped) still throws.
+        neckFallback = { status: res.status, reason: res.reason };
+      } else {
+        throw new Error(res.reason || 'neck fix refused');
+      }
+    } else {
+      applyNeckAutofixToViewer(res);
+      neckFixed = true;
+    }
   }
   const sel = $('rig-profile-select');
   if (sel) sel.value = 'standard64';
   onGenerateRig();
   const joints2 = currentRigJoints();
   if (!joints2 || !joints2.length) throw new Error('rig generation failed');
-  return { created: true, neckFixed, profile: 'standard64', joints: joints2.length };
+  return { created: true, neckFixed, neckFallback, profile: 'standard64', joints: joints2.length };
 }
 
 // Step 7 dep: p95/max stretch of the clip on the CURRENT rig/skin.
@@ -1589,13 +1618,13 @@ function onAutoGenWithMocap(clipId) {
 // ---------- inspector ----------
 // Auto Rig report (per-step results + measured numbers) in the Rig tab.
 function autoRigReportHtml(report) {
-  const stepIcon = (s) => s.status === 'ok' ? '✓' : s.status === 'fail' ? '✗' : s.status === 'skip' ? '–' : '●';
+  const stepIcon = (s) => s.status === 'ok' ? '✓' : s.status === 'fail' ? '✗' : s.status === 'skip' ? '–' : s.status === 'warn' ? '⚠' : '●';
   const rows = report.steps.map((s) => `<li>${stepIcon(s)} <b>${escHtml(s.label)}</b>${s.detail ? ` — ${escHtml(s.detail)}` : ''}</li>`).join('');
   return `<h4>Auto Rig — ${report.ok ? '✓ ' + t(lang(), 'autoRigDoneShort') : '✗ ' + t(lang(), 'autoRigFailedShort')}</h4><ul>${rows}</ul>`;
 }
 // Standalone Bind report (same per-step shape as the Auto Rig report).
 function bindReportHtml(report) {
-  const stepIcon = (s) => s.status === 'ok' ? '✓' : s.status === 'fail' ? '✗' : s.status === 'skip' ? '–' : '●';
+  const stepIcon = (s) => s.status === 'ok' ? '✓' : s.status === 'fail' ? '✗' : s.status === 'skip' ? '–' : s.status === 'warn' ? '⚠' : '●';
   const rows = report.steps.map((s) => `<li>${stepIcon(s)} <b>${escHtml(s.label)}</b>${s.detail ? ` — ${escHtml(s.detail)}` : ''}</li>`).join('');
   return `<h4>Bind — ${report.ok ? '✓ ' + t(lang(), 'bindDoneShort') : '✗ ' + t(lang(), 'bindFailedShort')}</h4><ul>${rows}</ul>`;
 }
@@ -1813,7 +1842,10 @@ async function onImportFile(file) {
     state.character = stats;
     viewer.setObject(object);
     // Phase 2 — inspect rig
-    const neck = checkNeckHeadGeometry(stats.positions, stats.height);
+    // Neck check on FULL positions (the ~4000-vert sample falsely refuses
+  // sparse crowns: nhanvat3_1 measured 13/1024 hidden-test failures
+  // sampled vs 4/1024 full).
+  const neck = checkNeckHeadGeometry(stats.positionsFull || stats.positions, stats.height);
     if (stats.rigUsable) {
       state.rigUsable = true;
       state.rigStatus = 'RIGGED_NEEDS_MAPPING';
@@ -1834,6 +1866,46 @@ async function onImportFile(file) {
   } catch (e) {
     toast(t(lang(), 'importFailed', { msg: e.message }));
   }
+}
+
+// ---------- Target character (separate slot — never the main character) ----------
+// "Nhập nhân vật mục tiêu" used to click the SAME #file-input as Import, so
+// it silently REPLACED the main character — there was no target character
+// in code at all. It now loads into state.targetCharacter only: the main
+// character, its rig, its mapping and the viewport are untouched. Only the
+// file's stats + mapping are kept (the mesh itself is not shown); the
+// retarget validation (coverage + required roles) runs against the target's
+// mapping while one is set — see retargetMapping(). Playback / export
+// still use the main character: swapping the whole retarget target to a
+// different skeleton is a bigger architecture change, stated honestly in
+// the status line instead of faked.
+async function onImportTargetFile(file) {
+  try {
+    const { stats } = await loadCharacterFile(file);
+    const mapping = autoMap(stats.bones);
+    state.targetCharacter = {
+      name: stats.name, size: stats.size, height: stats.height,
+      jointCount: stats.jointCount, skinnedMeshes: stats.skinnedMeshes,
+      bones: stats.bones, mapping,
+    };
+    const el = $('target-status');
+    if (el) {
+      el.hidden = false;
+      el.className = 'status ok';
+      el.textContent = t(lang(), 'targetStatusLine', { name: stats.name, joints: stats.jointCount, pct: Math.round(mapping.coverage * 100) });
+    }
+    toast(t(lang(), 'targetImportedToast', { name: stats.name, joints: stats.jointCount, pct: Math.round(mapping.coverage * 100) }));
+    renderAll();
+  } catch (e) {
+    toast(t(lang(), 'importFailed', { msg: e.message }));
+  }
+}
+
+// The mapping retarget validates against: the target character's mapping
+// when one is set, else the main character's mapping.
+function retargetMapping() {
+  if (state.targetCharacter && state.targetCharacter.mapping) return state.targetCharacter.mapping;
+  return state.mapping;
 }
 
 // Phase 2 — Generate rig candidate
@@ -1863,24 +1935,66 @@ function onGenerateRig() {
   const segments = rig.joints.filter((j) => j.parent && posByName[j.parent])
     .map((j) => ({ a: posByName[j.parent], b: j.position }));
   const skin = skinWeights(state.character.positions.slice(0, 4000), segments);
-  const neck = checkNeckHeadGeometry(state.character.positions, state.character.height);
+  // Neck check on FULL positions (the ~4000-vert sample falsely refuses
+  // sparse crowns: nhanvat3_1 measured 13/1024 hidden-test failures
+  // sampled vs 4/1024 full). The generated rig is only stashed once the
+  // neck outcome is known: on a hard refusal it is cleared again, so Bind
+  // cannot silently use a rig the check just rejected (that was the old
+  // behaviour — the button toasted an error while state.generatedRig stayed
+  // set and Bind then succeeded on the same file).
+  const neckPos = state.character.positionsFull || state.character.positions;
+  let neck = checkNeckHeadGeometry(neckPos, state.character.height);
   state.neckCheck = neck;
+  let neckFallback = null;
   if (!neck.usable) {
-    state.rigUsable = false;
-    state.rigStatus = 'NOT_USABLE';
-    // neck.error is English data (js/rig.js); neck.fix is VI data — in EN
-    // mode the dictionary translation is used instead.
-    toast(neck.error + ' ' + (lang() === 'en' ? t(lang(), 'neckFixHint') : (neck.fix || '')));
-  } else {
-    state.rigUsable = true;
-    state.rigStatus = 'RIGGED_NEEDS_MAPPING';
-    // Replace the character bone list with the generated rig for mapping.
-    state.character = { ...state.character, bones: rig.joints.map((j) => j.name), jointCount: rig.jointCount, skinnedMeshes: 1 };
-    state.mapping = autoMap(state.character.bones);
-    state.mappingComplete = state.mapping.ready;
-    toast(t(lang(), 'generatedRigToast', { label: rig.label, n: rig.jointCount, dev: skin.maxDev.toFixed(4), u: skin.unweighted }));
-    state.rigOverlayOn = true; // the new rig shows itself in the viewport right away
+    const res = computeNeckAutofix(neckPos, state.character.height, { check: neck, hasRig: (state.character.skinnedMeshes || 0) > 0 });
+    if (res.ok) {
+      applyNeckAutofixToViewer(res);
+      // Re-check the UPDATED positions: applyNeckAutofixToViewer appends
+      // the fix vertices to state.character.positions(Full), but the local
+      // neckPos still points at the pre-fix array — re-checking it always
+      // fails and wrongly reports NOT_USABLE even though the fix is in
+      // place (Bind then succeeds on the same file).
+      neck = checkNeckHeadGeometry(state.character.positionsFull || state.character.positions, state.character.height);
+      state.neckCheck = neck;
+    } else if (canRigWithoutNeckFix(res)) {
+      // Upright biped whose added neck geometry cannot be hidden: keep the
+      // rig and warn — the height-ratio Neck joints bind fine and Test Rig
+      // measures the real deformation afterwards.
+      neckFallback = { status: res.status, reason: res.reason };
+    } else {
+      state.generatedRig = null;
+      state.rigUsable = false;
+      state.rigStatus = 'NOT_USABLE';
+      state.neckFallback = null;
+      // neck.error is English data (js/rig.js); neck.fix is VI data — in EN
+      // mode the dictionary translation is used instead.
+      toast(neck.error + ' ' + (lang() === 'en' ? t(lang(), 'neckFixHint') : (neck.fix || '')));
+      renderAll();
+      return;
+    }
+    if (!neck.usable && !neckFallback) {
+      // Fix applied but the counts still do not reach the bar.
+      state.generatedRig = null;
+      state.rigUsable = false;
+      state.rigStatus = 'NOT_USABLE';
+      state.neckFallback = null;
+      toast(t(lang(), 'neckAutofixStillNotUsable', {
+        neck: neck.neck.counts.join('/'), head: neck.head.counts.join('/') }));
+      renderAll();
+      return;
+    }
   }
+  state.neckFallback = neckFallback;
+  state.rigUsable = true;
+  state.rigStatus = 'RIGGED_NEEDS_MAPPING';
+  // Replace the character bone list with the generated rig for mapping.
+  state.character = { ...state.character, bones: rig.joints.map((j) => j.name), jointCount: rig.jointCount, skinnedMeshes: 1 };
+  state.mapping = autoMap(state.character.bones);
+  state.mappingComplete = state.mapping.ready;
+  toast(t(lang(), 'generatedRigToast', { label: rig.label, n: rig.jointCount, dev: skin.maxDev.toFixed(4), u: skin.unweighted })
+    + (neckFallback ? ' — ' + neckFallback.reason + t(lang(), 'neckFallbackSuffix') : ''));
+  state.rigOverlayOn = true; // the new rig shows itself in the viewport right away
   renderAll();
 }
 
@@ -1934,8 +2048,13 @@ function applyNeckAutofixToViewer(res) {
   // neck check + skinning (state.character.positions), the Test Rig
   // (collectTestRigInput reads characterObj directly), and the GLB export
   // (exportCharacterGLB exports the whole characterObj, fix mesh included).
+  // The full-position list gets the same merge so the neck check stays
+  // consistent whichever list a path uses.
+  const positionsFull = state.character.positionsFull
+    ? [...state.character.positionsFull, ...res.vertices] : undefined;
   state.character = { ...state.character,
     positions: [...state.character.positions, ...res.vertices],
+    ...(positionsFull ? { positionsFull } : {}),
     verts: state.character.verts + res.addedVerts,
     tris: state.character.tris + res.addedTris,
     meshes: state.character.meshes + 1,
@@ -1951,7 +2070,15 @@ function onNeckAutofix() {
   // main thread — same pattern as onAutoGen / onRigAI.
   setTimeout(() => {
     try {
-      const res = computeNeckAutofix(state.character.positions, state.character.height, {
+      // Neck fix on FULL positions, not the ~4000-vert sample: the sample
+      // falsely refuses sparse crowns (nhanvat3_1: 13/1024 hidden-test
+      // failures sampled vs 4/1024 full), so the refusal message must show
+      // the true count. This button still refuses when the fix cannot be
+      // hidden — its job IS the fix; adding unhideable geometry would
+      // create visible artifacts. Rigging on without the fix is the
+      // pipeline's fallback (see runAutoRigPipeline), not this button.
+      const neckPos = state.character.positionsFull || state.character.positions;
+      const res = computeNeckAutofix(neckPos, state.character.height, {
         check: state.neckCheck || undefined,
         hasRig: (state.character.skinnedMeshes || 0) > 0,
       });
@@ -1966,7 +2093,10 @@ function onNeckAutofix() {
       applyNeckAutofixToViewer(res);
       // Re-measure on the merged mesh, then auto-continue into rig
       // generation with the selected profile (the user asked for one press).
-      const neck = checkNeckHeadGeometry(state.character.positions, state.character.height);
+      // NOTE: measure the UPDATED positions — applyNeckAutofixToViewer
+      // appends the fix vertices to state.character.positions(Full); the
+      // local neckPos is still the pre-fix array and would always fail.
+      const neck = checkNeckHeadGeometry(state.character.positionsFull || state.character.positions, state.character.height);
       state.neckCheck = neck;
       if (!neck.usable) {
         toast(t(lang(), 'neckAutofixStillNotUsable', {
@@ -2054,7 +2184,8 @@ function onRigAI() {
         state.rigAISkin = { skinJoints: res.skinJoints, skinWeights: res.skinWeights };
         state.rigProfile = profileId;
         state.rigOverlayOn = true; // the new rig shows itself in the viewport right away
-        const neck = state.neckCheck || checkNeckHeadGeometry(state.character.positions, state.character.height);
+        const neckPos = state.character.positionsFull || state.character.positions;
+        const neck = state.neckCheck || checkNeckHeadGeometry(neckPos, state.character.height);
         state.neckCheck = neck;
         state.rigUsable = true;
         state.rigStatus = 'RIGGED_NEEDS_MAPPING';
@@ -2162,7 +2293,7 @@ function collectTestRigInput() {
     jointPositions = posByName;
     useRealSkin = false;
   }
-  const neck = state.neckCheck || checkNeckHeadGeometry(c.positions, c.height);
+  const neck = state.neckCheck || checkNeckHeadGeometry(c.positionsFull || c.positions, c.height);
   // RIG-AI: a generated rig with a region skin uses THAT skin (not the
   // nearest-bone skin from the segments) — otherwise the Test Rig the app
   // measures after Rig AI would not match the score the button showed.
@@ -2580,14 +2711,15 @@ function masterApi(bar) {
     },
     async retargetBestClip() {
       const candidates = ['basic_idle', 'basic_wave', 'basic_walk', 'basic_attack'];
-      const coverage = state.mapping ? state.mapping.coverage : 0;
+      const rm = retargetMapping(); // target character's mapping when one is set
+      const coverage = rm ? rm.coverage : 0;
       const tried = [];
       for (let i = 0; i < candidates.length; i++) {
         frac('retarget', i / candidates.length, t(lang(), 'agsTryClip', { clip: candidates[i] }));
         await yieldStep();
         const c = resolveClip('basic-states-12', candidates[i]);
         if (!c) continue;
-        const res = generateRetarget([c.clip], { coverage, rigUsable: state.rigUsable, mapping: state.mapping, testRigScore: state.testRig ? state.testRig.score : null, rigAccepted: state.rigAccepted });
+        const res = generateRetarget([c.clip], { coverage, rigUsable: state.rigUsable, mapping: rm, testRigScore: state.testRig ? state.testRig.score : null, rigAccepted: state.rigAccepted });
         if (res.length) tried.push({ clipId: candidates[i], clipName: c.clip.name, result: res[0] });
         const best = tried.slice().sort((a, b) => retargetRank(b.result.status) - retargetRank(a.result.status))[0];
         if (best && best.result.status === 'Ready') break; // good enough — stop early
@@ -2803,6 +2935,17 @@ async function onAgsMapping() {
   }
 }
 
+// Segments (parent -> child joint positions) for a joint list — the same
+// parent->child construction collectTestRigInput uses for an unbound
+// generated rig. Needed by the weights fix whenever the input has no
+// segments (imported / bound rigs).
+function segmentsFromJoints(joints) {
+  const posByName = {};
+  joints.forEach((j) => { posByName[j.name] = j.position; });
+  return joints.filter((j) => j.parent && posByName[j.parent])
+    .map((j) => ({ a: posByName[j.parent], b: j.position, joint: j.name }));
+}
+
 // ---------- item 5 — Auto Gen — Sửa trọng số theo biến dạng ----------
 async function onAgsWeights() {
   if (!state.character) { toast(t(lang(), 'agsNoCharacter')); return; }
@@ -2814,6 +2957,16 @@ async function onAgsWeights() {
   bar.start(3, t(lang(), 'agsWeightsBtn'));
   try {
     const input = collectTestRigInput();
+    // collectTestRigInput only builds segments for an UNBOUND generated
+    // rig: an imported rig (FBX) or a bound rig (after Auto Rig / Bind)
+    // leaves input.segments null, and measureWeightsFix dereferences it
+    // (countCrossRegion does segments.map) — that was the crash
+    // "Cannot read properties of null (reading 'map')" on both paths.
+    // Derive the segments from the current rig joints instead, so the
+    // fix works on any rig; the real skin arrays are still used as-is.
+    const segments = (input.segments && input.segments.length)
+      ? input.segments
+      : segmentsFromJoints(joints);
     // A generated rig carries no skin arrays (Test Rig measures it with
     // nearest-bone internally) — build the same nearest-bone skin here so
     // the fix has real arrays to reassign + smooth. Segment index ->
@@ -2824,7 +2977,7 @@ async function onAgsWeights() {
       await new Promise((r) => setTimeout(r, 0));
       const triples = [];
       for (let i = 0; i < input.positions.length; i += 3) triples.push([input.positions[i], input.positions[i + 1], input.positions[i + 2]]);
-      const sw = skinWeights(triples, input.segments || []);
+      const sw = skinWeights(triples, segments);
       const jointIndex = {};
       input.jointNames.forEach((n, i) => { jointIndex[n] = i; });
       const n = input.positions.length / 3;
@@ -2832,7 +2985,7 @@ async function onAgsWeights() {
       skinWeightsArr = new Array(n * 4).fill(0);
       sw.weights.forEach((wl, vi) => {
         wl.slice(0, 4).forEach((e, k) => {
-          const seg = (input.segments || [])[e.bone];
+          const seg = segments[e.bone];
           skinJoints[vi * 4 + k] = seg ? (jointIndex[seg.joint] ?? 0) : 0;
           skinWeightsArr[vi * 4 + k] = e.w;
         });
@@ -2844,7 +2997,7 @@ async function onAgsWeights() {
       if (controller.signal.aborted) throw new Error('cancelled');
       bar.setProgress(round - 1, 3, t(lang(), 'agsWeightsRound', { round }));
       await new Promise((r) => setTimeout(r, 0));
-      const res = measureWeightsFix({ ...input, skinJoints: cur.skinJoints, skinWeights: cur.skinWeights }, joints);
+      const res = measureWeightsFix({ ...input, segments, skinJoints: cur.skinJoints, skinWeights: cur.skinWeights }, joints);
       rounds.push(res);
       cur = { skinJoints: res.skinJoints, skinWeights: res.skinWeights };
       bar.setProgress(round, 3, t(lang(), 'agsWeightsRoundDone', { round, p95: res.after.stretchP95 != null ? res.after.stretchP95.toFixed(2) : '?' }));
@@ -2869,7 +3022,7 @@ async function onAgsWeights() {
     agsReport(agsTable([
       [t(lang(), 'agsReportWorstRegion'), worstBefore ? `${worstBefore.region}${t(lang(), 'agsReportWorstDetail', { p95: worstBefore.p95.toFixed(2), max: worstBefore.max.toFixed(2), n: worstBefore.n })}` : '—'],
       [t(lang(), 'agsReportWorstAfter'), last.worstRegions[0] ? `${last.worstRegions[0].region} (p95 ${last.worstRegions[0].p95.toFixed(2)}×)` : '—'],
-      [t(lang(), 'agsReportReassigned'), `${last.reassigned}${t(lang(), 'agsCrossChain', { before: last.crossBefore, after: last.crossAfter })}`],
+      [t(lang(), 'agsReportReassigned'), `${last.reassigned}${t(lang(), 'agsCrossChain', { before: last.crossBefore?.count ?? last.crossBefore, after: last.crossAfter?.count ?? last.crossAfter })}`],
       [t(lang(), 'agsReportTestRig'), t(lang(), 'agsReportTestRigDetail', { before: first.before.score, after: last.after.score, pb: first.before.poses, pa: last.after.poses })],
       [t(lang(), 'agsReportRounds'), `${rounds.length}/3`],
     ]));
@@ -2936,6 +3089,28 @@ async function onAgsLocomotion() {
     const slide = measureFootSlide(clip, { speed, strideLength: stride, height, kind });
     if (state.mocapClips.some((c) => c.id === clip.id)) clip.id = `${clip.id}-${Date.now() % 100000}`;
     clip.source = 'locomotion';
+    // The mocap library render refreshes every clip's targetBones from the
+    // current mapping (renderMocapLibrary) — a clip without the targetBones
+    // object crashes that refresh with "Cannot set properties of undefined
+    // (setting 'hips')", AFTER the clip itself measured ĐẠT. Locomotion
+    // clips are built outside the mocap importer, so initialise the
+    // object here, pre-filled from the current mapping like importMocap
+    // does (see js/mocap-import.js).
+    clip.targetBones = {};
+    {
+      const m = state.mapping ? state.mapping.map : null;
+      for (const [key, role] of Object.entries(KEY_TO_ROLE)) clip.targetBones[key] = (m && m[role]) || null;
+    }
+    // The library card renders importMocap-record fields for every clip
+    // (mappedRoles / warnings / mappable / sourceFile): initialise them
+    // so the card renders instead of throwing on the first missing field.
+    // The clip drives 6 roles (hips, spine, both arms, both thighs).
+    clip.mappable = true;
+    clip.mappedRoles = ['hips', 'spine', 'upperArmL', 'upperArmR', 'thighL', 'thighR'];
+    clip.unmappedRoles = [];
+    clip.warnings = [];
+    clip.sourceFile = 'locomotion';
+    clip.sourceJointCount = (currentRigJoints() || []).length;
     state.mocapClips.push(clip);
     bar.complete();
     toast(t(lang(), 'agsLocoDone', { name: clip.name, kind: kind === 'run' ? t(lang(), 'agsLocoRun') : t(lang(), 'agsLocoWalk'), speed, stride, slide: slide.slideMax.toFixed(3) }));
@@ -2979,7 +3154,7 @@ function autoRigApi() {
         const m = /(\d+)\s*\/\s*(\d+)/.exec(s.detail || '');
         if (m && +m[2] > 0) bar.setProgress(idx + Math.min(1, +m[1] / +m[2]), order.length, `${s.label}: ${s.detail}`);
         else bar.setLabel(`${s.label}: ${s.detail || ''}`);
-      } else if (s.status === 'ok' || s.status === 'skip') {
+      } else if (s.status === 'ok' || s.status === 'skip' || s.status === 'warn') {
         bar.setProgress(idx + 1, order.length, s.label);
         if (s.id === 'done') bar.complete();
       } else if (s.status === 'fail') {
@@ -3054,7 +3229,7 @@ async function onBindMesh() {
           const m = /(\d+)\s*\/\s*(\d+)/.exec(s.detail || '');
           if (m && +m[2] > 0) bar.setProgress(Math.min(1, +m[1] / +m[2]), 1, `${s.label}: ${s.detail}`);
           else bar.setLabel(`${s.label}: ${s.detail || ''}`);
-        } else if (s.status === 'ok' || s.status === 'skip') {
+        } else if (s.status === 'ok' || s.status === 'skip' || s.status === 'warn') {
           bar.setProgress(1, 1, s.label);
           bar.complete();
         } else if (s.status === 'fail') {
@@ -3274,10 +3449,21 @@ function previewPose(poseId) {
   skel.update();
 }
 function finalizeRig() {
+  // Gate: Finalize locks a RIG. With no rig at all (fresh import, Auto Rig
+  // never ran / failed) there is nothing to lock — the old code set the
+  // flag and toasted success anyway ("Đã Finalize — rig đã khóa") on a
+  // character with no rig. Returns false so the wizard can report the
+  // real failure instead of the fake success.
+  const joints = currentRigJoints();
+  if (!joints || !joints.length) {
+    toast(t(lang(), 'finalizeNoRig'));
+    return false;
+  }
   state.autoRigFinalized = true;
   if (dragSession) dragSession.disable();
   toast(t(lang(), 'calibrateFinalized'));
   renderAll();
+  return true;
 }
 
 // ---------- AccuRIG wizard glue ----------
@@ -3399,7 +3585,8 @@ function accurigApi() {
 // Phase 5 — Retarget
 function onGenerateRetarget() {
   const clips = [...state.selectedClipIds].map((id) => resolveClip(null, id)?.clip).filter(Boolean);
-  const coverage = state.mapping ? state.mapping.coverage : 0;
+  const mapping = retargetMapping(); // target character's mapping when one is set
+  const coverage = mapping ? mapping.coverage : 0;
   // H6: NO auto-accept. After a failing Test Rig (< 70) the user must press
   // "Vẫn chấp nhận bộ xương" first; Generate is blocked until then.
   if (state.testRig && !state.testRig.passed && !state.rigAccepted) {
@@ -3409,7 +3596,7 @@ function onGenerateRetarget() {
   state.retargetResults = generateRetarget(clips, {
     coverage,
     rigUsable: state.rigUsable,
-    mapping: state.mapping, // unresolved REQUIRED roles (High) -> FAIL
+    mapping, // unresolved REQUIRED roles (High) -> FAIL
     testRigScore: state.testRig ? state.testRig.score : null,
     rigAccepted: state.rigAccepted,
   });
@@ -3912,7 +4099,22 @@ function init() {
   window.__demo3dViewer = viewer; // debug/test hook (browser tests read the overlay state)
   $('file-input').addEventListener('change', (e) => { const f = e.target.files[0]; if (f) onImportFile(f); });
   $('btn-import').onclick = () => $('file-input').click();
-  $('btn-import-target').onclick = () => $('file-input').click();
+  // Target character: its OWN hidden input (never the main #file-input) +
+  // a status line next to the button. Importing a target must not swap
+  // the main character (the old wiring did exactly that).
+  const targetInput = document.createElement('input');
+  targetInput.type = 'file';
+  targetInput.id = 'target-file-input';
+  targetInput.accept = '.glb,.gltf,.fbx';
+  targetInput.hidden = true;
+  document.body.appendChild(targetInput);
+  targetInput.addEventListener('change', (e) => { const f = e.target.files[0]; if (f) onImportTargetFile(f); e.target.value = ''; });
+  $('btn-import-target').onclick = () => targetInput.click();
+  const targetStatus = document.createElement('span');
+  targetStatus.id = 'target-status';
+  targetStatus.className = 'status';
+  targetStatus.hidden = true;
+  $('btn-import-target').after(targetStatus);
   $('btn-mocap-import').onclick = () => $('mocap-file-input').click();
   $('mocap-search').addEventListener('input', renderMocapLibrary);
   $('btn-mocap-camera').onclick = onMocapCameraOpen;
@@ -3956,11 +4158,16 @@ function init() {
     if (!$('btn-open-resource').disabled) toast(t(lang(), 'openResourceToast', { slug: slugInput.value.trim() }));
   });
   // Retarget GLB upload (own file input, not the character import input).
+  // Reads the file for real: a retargeted GLB carries animations, so it
+  // goes through the normal mocap import (loadCharacterFile + importMocap)
+  // and its clips land in "Mocap của tôi" for the retarget flow — the old
+  // handler only toasted the file name and never read or stored it.
   $('btn-upload-retarget-glb').onclick = () => $('retarget-glb-input').click();
   $('btn-import-retarget-glb').onclick = () => $('retarget-glb-input').click();
   $('retarget-glb-input').addEventListener('change', (e) => {
     const f = e.target.files[0];
-    if (f) toast(t(lang(), 'retargetGlbChosen', { name: f.name }));
+    if (f) onMocapImport([f]);
+    e.target.value = ''; // allow re-importing the same file
   });
   $('btn-what').onclick = () => $('what-box').classList.toggle('open');
   $('btn-lang').onclick = () => { state.lang = state.lang === 'vi' ? 'en' : 'vi'; $('btn-lang').textContent = state.lang === 'vi' ? 'VI / EN' : 'EN / VI'; applyI18n(state.lang); renderAll(); };
@@ -4066,7 +4273,7 @@ function init() {
   }
   $('btn-apply-cleanup').onclick = onApplyCleanup;
   $('btn-export-bvh').onclick = () => onExportBVH($('cleanup-clip-select').value, []);
-  window.__autoRig = { state, getReport: () => state.autoRigReport, getBindReport: () => state.bindReport, getBindUndo: () => bindUndoSnapshot, viewer: () => viewer, characterObj: () => characterObj, accurigWizard: () => accurigWizard, paintSession: () => paintSession, dragSession: () => dragSession };
+  window.__autoRig = { state, getReport: () => state.autoRigReport, getBindReport: () => state.bindReport, getBindUndo: () => bindUndoSnapshot, getTargetCharacter: () => state.targetCharacter || null, viewer: () => viewer, characterObj: () => characterObj, accurigWizard: () => accurigWizard, paintSession: () => paintSession, dragSession: () => dragSession };
   $('bone-search').oninput = renderInspector;
   $('btn-gen-retarget').onclick = onGenerateRetarget;
   $('btn-apply-selected').onclick = onApplySelected;

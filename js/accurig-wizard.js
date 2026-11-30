@@ -359,7 +359,13 @@ export function createAccuRigWizard(api, panelEl) {
         status(`Đang phát clip ${clipId} để xem tư thế.`);
       };
       const fin = $('#accurig-finalize');
-      if (fin) fin.onclick = () => { wiz.finalized = true; api.finalizeRig(); status('Đã Finalize — rig đã khóa, sẵn sàng sang Bước 5.'); render(); };
+      if (fin) fin.onclick = () => {
+        // finalizeRig() returns false when there is no rig to lock (see
+        // js/app.js) — report that honestly instead of the old unconditional
+        // "Đã Finalize — rig đã khóa" on a rig-less character.
+        if (api.finalizeRig()) { wiz.finalized = true; status('Đã Finalize — rig đã khóa, sẵn sàng sang Bước 5.'); render(); }
+        else status('Chưa Finalize được — chưa có rig. Hãy tạo rig ở Bước 2 trước.');
+      };
     }
     if (wiz.step === 'motions') {
       const clipSel = $('#accurig-clip');

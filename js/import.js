@@ -27,6 +27,7 @@ function analyzeCharacter(obj, file) {
   let meshes = 0, skinnedMeshes = 0, tris = 0, verts = 0;
   const bones = [];
   const positions = [];
+  const positionsFull = [];
   obj.traverse((o) => {
     if (o.isMesh || o.isSkinnedMesh) {
       meshes++;
@@ -39,9 +40,10 @@ function analyzeCharacter(obj, file) {
           tris += (g.index ? g.index.count : pos.count) / 3;
           const step = Math.max(1, Math.floor(pos.count / 4000));
           const v = new THREE.Vector3();
-          for (let i = 0; i < pos.count; i += step) {
+          for (let i = 0; i < pos.count; i++) {
             v.fromBufferAttribute(pos, i).applyMatrix4(o.matrixWorld);
-            positions.push([v.x, v.y, v.z]);
+            positionsFull.push([v.x, v.y, v.z]);
+            if (i % step === 0) positions.push([v.x, v.y, v.z]);
           }
         }
       }
@@ -58,6 +60,9 @@ function analyzeCharacter(obj, file) {
     bones, jointCount: bones.length,
     height, feetMinY: box.min.y,
     positions, // sampled world positions (for Neck/Head geometry check)
+    positionsFull, // ALL world positions — the neck check/fix MUST use these:
+    // the ~4000-vert sample falsely refuses sparse crowns (measured on
+    // nhanvat3_1: 13/1024 hidden-test failures sampled vs 4/1024 full).
     rigUsable: skinnedMeshes > 0 && bones.length >= 15,
   };
 }

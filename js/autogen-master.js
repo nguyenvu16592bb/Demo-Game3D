@@ -20,15 +20,19 @@ export const MASTER_STEP_LABELS = {
 // ZERO errors. Ready results apply; REVIEW results apply only when their
 // issue list is empty (e.g. attack-kind review with no errors). FAIL /
 // BLOCKED or any result with errors -> never auto-apply, list the errors.
+// Issues are objects ({severity, role, text}) from generateRetarget —
+// joining them raw prints "[object Object]" and hides the real reason
+// (e.g. why the master stops at Apply on a 68/100 Mixamo rig).
+const issueText = (i) => (typeof i === 'string' ? i : (i && (i.text || i.message)) || String(i));
 export function autoApplyDecision(results) {
   const list = Array.isArray(results) ? results : [];
   if (!list.length) return { shouldApply: false, reason: 'no retarget results', errors: ['no retarget results'] };
   const errors = [];
   for (const r of list) {
     if (r.status === 'FAIL' || r.status === 'BLOCKED') {
-      errors.push(`${r.clipId || r.clipName || 'clip'}: ${r.status} — ${(r.issues || []).join('; ') || 'no details'}`);
+      errors.push(`${r.clipId || r.clipName || 'clip'}: ${r.status} — ${(r.issues || []).map(issueText).join('; ') || (r.notes || []).map(issueText).join('; ') || 'no details'}`);
     } else if (r.status === 'REVIEW' && (r.issues || []).length) {
-      errors.push(`${r.clipId || r.clipName || 'clip'}: REVIEW with ${(r.issues || []).length} issue(s) — ${(r.issues || []).join('; ')}`);
+      errors.push(`${r.clipId || r.clipName || 'clip'}: REVIEW with ${(r.issues || []).length} issue(s) — ${(r.issues || []).map(issueText).join('; ')}`);
     }
   }
   if (errors.length) {
@@ -111,8 +115,12 @@ export function createMasterPipeline(api, opts = {}) {
           const decision = autoApplyDecision(results);
           if (!decision.shouldApply) {
             setStep(step, 'failed', decision);
-            log(step, `STOP: ${decision.reason}`);
-            throw new Error(decision.reason);
+            // Name the real reason in the thrown error (the report and the
+            // bar show it): the bare "1 error(s) — stopped…" alone does not
+            // say WHY the pipeline stopped (e.g. which clip was BLOCKED).
+            const detail = decision.errors.length ? `${decision.reason} — ${decision.errors.join('; ')}` : decision.reason;
+            log(step, `STOP: ${detail}`);
+            throw new Error(detail);
           }
           const r = await api.autoApply(decision);
           if (!r || r.ok === false) throw new Error(r?.reason || 'Apply failed');
@@ -164,10 +172,17 @@ export function createMasterPipeline(api, opts = {}) {
 
   // Resume from a failed step: re-run that step, then continue with the
   // remaining steps. Returns the final result.
+  // 'apply' is special: it decides on the retarget result stored in
+  // stepDetail, and that result goes stale the moment the user accepts the
+  // skeleton ("Vẫn chấp nhận bộ xương") or fixes the mapping — a BLOCKED
+  // verdict from before the accept stays BLOCKED forever if apply is
+  // re-run alone. So retrying from 'apply' re-runs 'retarget' first to get
+  // a fresh verdict under the current state, then apply + export.
   async function retryFrom(step) {
     const idx = MASTER_STEPS.indexOf(step);
     if (idx < 0) throw new Error(`unknown step ${step}`);
-    for (let i = idx; i < MASTER_STEPS.length; i++) {
+    const start = step === 'apply' ? MASTER_STEPS.indexOf('retarget') : idx;
+    for (let i = start; i < MASTER_STEPS.length; i++) {
       if (signal && signal.aborted) {
         state.finishedAt = Date.now();
         state.result = { ok: false, cancelled: true, failedStep: MASTER_STEPS[i], error: 'cancelled' };

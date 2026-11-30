@@ -18,9 +18,9 @@ import { generateRig, checkNeckHeadGeometry } from '../js/rig.js';
 import { computeNeckAutofix } from '../js/neck-autofix.js';
 import { normalizeMeshTransforms, characterWorldBBox, collectCharacterMeshes, computeSkinForCharacter, bindRealBones, rebindAutoRig, measureBoneRotation } from '../js/auto-rig.js';
 import { autoMap } from '../js/mapping.js';
-import { generateProceduralClip, PACKS } from '../js/packs.js';
+import { generateProceduralClip, PACKS, getClip } from '../js/packs.js';
 import { ArpProgress, sleep } from '../js/arp-progress.js';
-import { poseAtTime, proceduralToAnimationData, buildFootLockCorrection, measureFootSlide, remapClipKeys, solveTwoBoneIK3D } from '../js/ba-real.js';
+import { poseAtTime, proceduralToAnimationData, buildFootLockCorrection, measureFootSlide, remapClipKeys, solveTwoBoneIK3D, detectArmAxes, adaptClipToRig } from '../js/ba-real.js';
 import { autoPlaceMarkers, guessMarkers, buildArpRig, moveMarker, measureSmartRig } from '../js/arp-smart.js';
 import { ARP_MODULES, ARP_PRESETS, buildCreatureRig, buildQuadrupedRig } from '../js/arp-modular.js';
 import { HAND_POSES, fingerAngles, handCurlScore, footRoll, ikFkBlend, threeBoneIkQuadruped, stretchyLimb, squashStretch } from '../js/arp-ikfk.js';
@@ -248,7 +248,50 @@ function activateRig(mode, joints, boneByName) {
   S.mapping = mapRes;
   S.playBoneMap = buildPlayBoneMap();
   S.legChains = { legL: resolveLegChain('L'), legR: resolveLegChain('R') };
+  S.armAxes = detectArmAxesForRig();
   return mapRes;
+}
+// Đo trục vung tay thật của rig đang kích hoạt (xem detectArmAxes trong
+// js/ba-real.js): tay Mixamo vung tới/lui quanh trục z (dấu ngược nhau 2
+// bên), tay rig sinh ra (ARP/Puppet) vung quanh trục x. Chạy lúc kích hoạt
+// rig, khi tư thế đang ở nghỉ — nếu đang phát clip thì dừng trước để số
+// đo world không bị lệch theo tư thế đang phát.
+function detectArmAxesForRig() {
+  if (!S.object || !S.playBoneMap) return null;
+  if (viewer.playing) viewer.stop();
+  S.object.updateMatrixWorld(true);
+  const hips = S.playBoneMap.hips;
+  const hipsX = hips ? hips.getWorldPosition(new THREE.Vector3()).x : 0;
+  const handFallback = { L: ['mixamorigLeftHand', 'LeftHand', 'hand_L', 'hand_l'], R: ['mixamorigRightHand', 'RightHand', 'hand_R', 'hand_r'] };
+  const foreFallback = { L: ['mixamorigLeftForeArm', 'LeftForeArm', 'elbow_L', 'elbow_l'], R: ['mixamorigRightForeArm', 'RightForeArm', 'elbow_R', 'elbow_r'] };
+  const pickBone = (role, fallbacks) => {
+    const n = S.mapping && S.mapping.map ? S.mapping.map[role] : null;
+    if (n && S.boneByName[n]) return S.boneByName[n];
+    const f = (fallbacks || []).find((x) => S.boneByName[x]);
+    return f ? S.boneByName[f] : null;
+  };
+  const restEulerDeg = (bone) => {
+    const s = viewer.restPose ? viewer.restPose.get(bone) : null;
+    const e = new THREE.Euler().setFromQuaternion(s ? s.quaternion : bone.quaternion, 'XYZ');
+    return [THREE.MathUtils.radToDeg(e.x), THREE.MathUtils.radToDeg(e.y), THREE.MathUtils.radToDeg(e.z)];
+  };
+  const out = {};
+  for (const side of ['L', 'R']) {
+    const hand = pickBone('hand' + side, handFallback[side]);
+    if (!hand) continue;
+    const handPos = hand.getWorldPosition(new THREE.Vector3());
+    for (const [key, mode, bone] of [
+      ['arm' + side, 'swing', S.playBoneMap['arm' + side]],
+      ['foreArm' + side, 'bend', pickBone('foreArm' + side, foreFallback[side])],
+    ]) {
+      if (!bone) continue;
+      const bonePos = bone.getWorldPosition(new THREE.Vector3());
+      const wq = bone.getWorldQuaternion(new THREE.Quaternion());
+      const sideSign = Math.sign(bonePos.x - hipsX) || (side === 'L' ? 1 : -1);
+      out[key] = detectArmAxes(restEulerDeg(bone), [wq.x, wq.y, wq.z, wq.w], [handPos.x - bonePos.x, handPos.y - bonePos.y, handPos.z - bonePos.z], sideSign, mode);
+    }
+  }
+  return Object.keys(out).length ? out : null;
 }
 // Map 7 key clip procedural -> xương THREE thật. Ưu tiên mapping theo vai
 // trò (autoMap), rồi tên Mixamo, rồi tên generic.
@@ -340,6 +383,9 @@ async function rebuildRig(kind, opts = {}) {
         });
         S.puppetRig = pr;
         joints = pr.joints.map((j) => ({ name: j.name, parent: puppetParent(j.name), position: [j.pos[0] + off[0], j.pos[1] + off[1], j.pos[2] + off[2]] }));
+        // Căn khớp Puppet theo rig sẵn có (trước Bone Heat để trọng số da
+        // tính đúng trục thật) — xem snapPuppetJoints.
+        S.puppetSnap = snapPuppetJoints(joints);
       } else if (kind === 'rigify') {
         const r64 = generateRig('standard64', S.height);
         joints = r64.joints.map((j) => ({ ...j, name: rigifyRename(j.name), position: [j.position[0] + off[0], j.position[1] + off[1], j.position[2] + off[2]] }));
@@ -395,12 +441,82 @@ const PUPPET_PARENT = {
   tail1: 'pelvis', tail2: 'tail1', tail3: 'tail2', tail4: 'tail3', tail5: 'tail4', tail6: 'tail5',
 };
 function puppetParent(name) {
+  // 'root' itself has NO parent (null) — it is the skeleton root. Returning
+  // 'root' here used to make bindRealBones call root.add(root), which three.js
+  // refuses ("object can't be added as a child of itself"), so the whole
+  // Puppet skeleton stayed detached from the scene graph: boneInverses were
+  // computed as identity and the mesh shredded on the first render after any
+  // getWorldPosition call (overlay refresh). Fixed 2026-11-30 (Puppet
+  // deformation): root is now a real root, so bindRealBones adds it to the
+  // character and the inverses are correct.
+  if (name === 'root') return null;
   if (PUPPET_PARENT[name]) return PUPPET_PARENT[name];
   const fm = name.match(/^finger(\d+)_seg(\d+)_([LR])$/);
   if (fm) return +fm[2] === 0 ? `hand_${fm[3]}` : `finger${fm[1]}_seg${+fm[2] - 1}_${fm[3]}`;
   const tm = name.match(/^toe(\d+)_([LR])$/);
   if (tm) return `foot_${tm[2]}`;
   return 'root';
+}
+// Puppet joint -> anatomical role (js/mapping.js ROLES). Snaps the Puppet
+// pivots onto the real anatomy when rebuilding from an imported rig: the
+// ratio positions assume human proportions (hips 0.55H, shoulders 0.78H, L
+// at -x), but this chibi has hips at 0.33H, arms out wide, and its left arm
+// at +x — ratio pivots are 0.3-1.06 m off and mirrored, so the Puppet walk
+// shears the torso and folds the legs at the wrong height (2026-11-30).
+// Fingers/toes keep their ratio fan, re-rooted on the snapped hand/foot.
+// The spine chain snaps by stripped bone name (Spine/Spine1/Spine2): autoMap
+// leaves the 'spine' role ambiguous and 'chest' missing on a Mixamo rig.
+const PUPPET_SNAP_ROLE = {
+  pelvis: 'hips', neck: 'neck', head: 'head',
+  shoulder_L: 'upperArmL', shoulder_R: 'upperArmR',
+  elbow_L: 'foreArmL', elbow_R: 'foreArmR',
+  wrist_L: 'handL', wrist_R: 'handR', hand_L: 'handL', hand_R: 'handR',
+  hip_L: 'thighL', hip_R: 'thighR', knee_L: 'calfL', knee_R: 'calfR',
+  ankle_L: 'footL', ankle_R: 'footR', foot_L: 'toeL', foot_R: 'toeR',
+};
+const PUPPET_SNAP_SPINE = { spine1: 'Spine', spine2: 'Spine1', spine3: 'Spine2' };
+function snapPuppetJoints(joints) {
+  // joints: [{name, parent, position}] in world (ratio + off). Mutates the
+  // core joints in place (before Bone Heat, so the skin weights are computed
+  // against the true pivots). Returns {snapped, missing}.
+  if (S.rigMode !== 'existing' || !S.boneByName || !Object.keys(S.boneByName).length) return { snapped: 0, missing: [] };
+  S.object.updateMatrixWorld(true);
+  const byName = S.boneByName;
+  const mapping = autoMap(Object.keys(byName));
+  const stripped = new Map(Object.keys(byName).map((n) => [n.replace(/^mixamorig:?/, ''), n]));
+  const jointByName = new Map(joints.map((j) => [j.name, j]));
+  const ratioPos = new Map(joints.map((j) => [j.name, [...j.position]]));
+  const v = new THREE.Vector3();
+  const worldPos = (boneName) => {
+    const b = boneName && byName[boneName];
+    if (!b) return null;
+    b.getWorldPosition(v);
+    return [v.x, v.y, v.z];
+  };
+  let snapped = 0;
+  const missing = [];
+  const snapOne = (puppetName, world) => {
+    const j = jointByName.get(puppetName);
+    if (!j) return;
+    if (!world) { missing.push(puppetName); return; }
+    j.position = [...world];
+    snapped++;
+  };
+  for (const [pj, role] of Object.entries(PUPPET_SNAP_ROLE)) snapOne(pj, worldPos(mapping.map[role]));
+  for (const [pj, strippedName] of Object.entries(PUPPET_SNAP_SPINE)) snapOne(pj, worldPos(stripped.get(strippedName)));
+  // Fingers/toes: keep the ratio fan, re-rooted on the snapped hand/foot.
+  const reRoot = (name, parentName) => {
+    const j = jointByName.get(name), p = jointByName.get(parentName);
+    const rp = ratioPos.get(name), rpp = ratioPos.get(parentName);
+    if (!j || !p || !rp || !rpp) return;
+    j.position = [p.position[0] + (rp[0] - rpp[0]), p.position[1] + (rp[1] - rpp[1]), p.position[2] + (rp[2] - rpp[2])];
+    snapped++;
+  };
+  for (const side of ['L', 'R']) {
+    for (let f = 0; f < 5; f++) for (let seg = 0; seg < 3; seg++) reRoot(`finger${f}_seg${seg}_${side}`, `hand_${side}`);
+    for (let t = 0; t < 5; t++) reRoot(`toe${t}_${side}`, `foot_${side}`);
+  }
+  return { snapped, missing };
 }
 function rigifyRename(stdName) {
   const m = stdName.match(/^(UpperArm|ForeArm|Hand|Thigh|Calf|Foot|Clavicle|Thumb0[12]|Index0[12]|Middle0[12]|Ring0[12]|Pinky0[12])_(L|R)$/);
@@ -418,9 +534,9 @@ function playClipOnRig(procClip, { loop = true } = {}) {
     setStatus('Rig chưa có bone map — nhập nhân vật trước.');
     return false;
   }
-  S.clip = procClip;
-  viewer.play(procClip, S.playBoneMap, { loop, speed: 1 });
-  $('ba-time-label').textContent = `0.00 / ${procClip.duration.toFixed(2)} s`;
+  S.clip = S.armAxes ? adaptClipToRig(procClip, S.armAxes) : procClip;
+  viewer.play(S.clip, S.playBoneMap, { loop, speed: 1 });
+  $('ba-time-label').textContent = `0.00 / ${S.clip.duration.toFixed(2)} s`;
   return true;
 }
 // Áp 1 pose (clip, thời gian t) lên xương thật rồi đọc vị trí world của
@@ -692,11 +808,10 @@ function exportGLBWithClip() {
   const exp = new GLTFExporter();
   const opts = { binary: true };
   let note = '';
-  // Clip xuất kèm: clip đang phát (S.clip, có thể là bản đã khóa/sửa) —
-  // nếu chưa phát clip nào thì lấy clip đang chọn ở dropdown. Trước đây
-  // chỉ dùng S.clip nên chọn clip rồi bấm Xuất thẳng sẽ ra GLB 0
-  // animation mà không báo gì (probe5a).
-  const clip = S.clip || selectedClipFromDropdown();
+  // Clip xuất kèm: clip đang phát (S.clip — đã adapt trục tay nếu có) —
+  // nếu chưa phát clip nào thì lấy clip đang chọn ở dropdown, adapt rồi
+  // mới xuất (adapt có cờ _armAdapted nên không bao giờ adapt 2 lần).
+  const clip = S.clip || (S.armAxes ? adaptClipToRig(selectedClipFromDropdown(), S.armAxes) : selectedClipFromDropdown());
   if (clip && S.playBoneMap && Object.keys(S.playBoneMap).length) {
     const { baseByKey, nameByKey } = clipBaseData();
     const data = proceduralToAnimationData(clip, baseByKey, nameByKey, clip.id || 'clip');
@@ -1488,7 +1603,7 @@ async function runPuppetRig() {
   const ok = await rebuildRig('puppet', { progressBase: 0.1, puppetTail: +$('ba-puppet-tail').value || 0 });
   if (!ok) { Prog.finish('Puppet Rig thất bại.'); return r; }
   Prog.finish(`Puppet Rig xong — ${S.rigJoints.length} khớp · ${S.unweighted} đỉnh chưa gán`);
-  setResult('ba-puppet-rig-result', `Puppet Rig (Beta) trên file cao ${fmt(S.height)} m: <b>ĐÃ REBUILD + BIND THẬT</b> — rig mới <b>${S.rigJoints.length} khớp</b> (định nghĩa Puppet: ${r.jointCount} khớp, ${r.limbCount} chi: cột sống 3 + cổ/đầu + 2 tay × 19 + 2 chân × 9${r.limbs.some((l) => l.id === 'tail') ? ` + đuôi ${r.limbs.find((l) => l.id === 'tail').segments} đốt` : ''}), <b>${S.unweighted} đỉnh chưa gán</b> (đo trên mesh thật), mapping <b>${S.mapping.mapped}/23</b>. Đối chiếu claim “rig chưa đầy ${PUPPET_INFO.claimRigMinutes} phút”: ${t.verdict}`);
+  setResult('ba-puppet-rig-result', `Puppet Rig (Beta) trên file cao ${fmt(S.height)} m: <b>ĐÃ REBUILD + BIND THẬT</b> — rig mới <b>${S.rigJoints.length} khớp</b> (định nghĩa Puppet: ${r.jointCount} khớp, ${r.limbCount} chi: cột sống 3 + cổ/đầu + 2 tay × 19 + 2 chân × 9${r.limbs.some((l) => l.id === 'tail') ? ` + đuôi ${r.limbs.find((l) => l.id === 'tail').segments} đốt` : ''}), <b>${S.unweighted} đỉnh chưa gán</b> (đo trên mesh thật), mapping <b>${S.mapping.mapped}/23</b>${S.puppetSnap && S.puppetSnap.snapped ? ` — khớp chính đã căn theo rig sẵn có: <b>${S.puppetSnap.snapped} khớp</b> (hông/cột sống/vai/khuỷu/cổ tay/háng/gối/cổ chân/bàn chân khớp đúng vị trí thật; ngón tay/ngón chân giữ hình dạng tỉ lệ)` : ''}. Đối chiếu claim “rig chưa đầy ${PUPPET_INFO.claimRigMinutes} phút”: ${t.verdict}`);
   return r;
 }
 $('btn-ba-puppet-rig').addEventListener('click', runPuppetRig);
@@ -2342,6 +2457,33 @@ $('ba-mgr-file').addEventListener('change', async (e) => {
 });
 $('btn-ba-mgr-cancel').addEventListener('click', () => { if (mgrReader) mgrReader.abort(); });
 
+// ---------- áp pose clip tại thời điểm t rồi GIỮ NGUYÊN (không khôi phục)
+// Dùng cho probe chụp ảnh đúng khung hình: cùng phép toán base+delta như
+// viewer.tick (poseAtTime + rest Euler từ viewer.restPose), nhưng không
+// phụ thuộc vào tốc độ render của animation loop. Gọi viewer.stop() sau
+// để về tư thế nghỉ.
+function applyClipPoseAtTime(clip, t) {
+  if (!clip || !S.object || !S.playBoneMap) return false;
+  const pose = poseAtTime(clip, t);
+  const restQuat = (b) => {
+    const s = viewer.restPose ? viewer.restPose.get(b) : null;
+    return s ? s.quaternion : b.quaternion;
+  };
+  for (const [key, rot] of Object.entries(pose.rot)) {
+    const bone = S.playBoneMap[key];
+    if (!bone) continue;
+    const e = new THREE.Euler().setFromQuaternion(restQuat(bone), 'XYZ');
+    bone.rotation.set(e.x + THREE.MathUtils.degToRad(rot.x || 0), e.y + THREE.MathUtils.degToRad(rot.y || 0), e.z + THREE.MathUtils.degToRad(rot.z || 0));
+  }
+  const hips = S.playBoneMap.hips;
+  if (hips) {
+    const hs = viewer.restPose ? viewer.restPose.get(hips) : null;
+    hips.position.y = (hs ? hs.position.y : (hips.userData.baseY ?? hips.position.y)) + pose.hipsY;
+  }
+  S.object.updateMatrixWorld(true);
+  return true;
+}
+
 // ---------- driver API cho kiểm thử trình duyệt thật ----------
 window.__blenderaddons = {
   get state() {
@@ -2366,6 +2508,33 @@ window.__blenderaddons = {
     const r = viewer.renderer.domElement.getBoundingClientRect();
     return { x: r.left + (v.x * 0.5 + 0.5) * r.width, y: r.top + (-v.y * 0.5 + 0.5) * r.height, behind: v.z > 1 };
   },
+  // --- Đo tay/chân cho kiểm thử (chỉ đọc, không đổi trạng thái) ---
+  // Vị trí world (m) của 1 xương, để đo quãng di chuyển khi phát clip.
+  boneWorldPos(name) {
+    const bone = S.boneByName[name];
+    if (!bone || !S.object) return null;
+    const v = new THREE.Vector3();
+    bone.getWorldPosition(v);
+    return { x: +v.x.toFixed(4), y: +v.y.toFixed(4), z: +v.z.toFixed(4) };
+  },
+  // Góc Euler hiện tại (độ, thứ tự XYZ) của 1 xương, để đo biên độ xoay.
+  boneRotationDeg(name) {
+    const bone = S.boneByName[name];
+    if (!bone) return null;
+    const e = new THREE.Euler().setFromQuaternion(bone.quaternion, 'XYZ');
+    return { x: +(e.x * 180 / Math.PI).toFixed(2), y: +(e.y * 180 / Math.PI).toFixed(2), z: +(e.z * 180 / Math.PI).toFixed(2) };
+  },
+  // Map key clip procedural -> tên xương THREE thật đang dùng.
+  playBoneMapInfo() {
+    const out = {};
+    for (const [k, b] of Object.entries(S.playBoneMap || {})) out[k] = b ? b.name : null;
+    return out;
+  },
+  // Mapping vai trò -> xương + cảnh báo, để kiểm tay có được map không.
+  mappingInfo() {
+    if (!S.mapping) return null;
+    return { map: { ...S.mapping.map }, mapped: S.mapping.mapped, warnings: S.mapping.warnings };
+  },
   measureFootSlideReal(packId, clipId, leg) {
     const clip = generateProceduralClip(getClip(packId, clipId));
     const side = leg === 'legL' ? 'L' : 'R';
@@ -2375,6 +2544,60 @@ window.__blenderaddons = {
     if (!traj) return { ok: false, reason: 'không lấy được quỹ đạo' };
     const m = measureFootSlide(traj[chain.foot.name]);
     return { ...m, l1: chain.l1, l2: chain.l2 };
+  },
+  // --- Đo chuyển động clip bằng sampleBoneTrajectories (thuần toán học,
+  // không render — nhanh; dùng cho kiểm tay đơ + biến dạng Puppet) ---
+  // Trả về mỗi xương: quãng di chuyển lớn nhất (m), biên độ từng trục,
+  // u lúc cổ tay/bàn chân tiến xa nhất về phía trước (+z).
+  sampleClipMotion(packId, clipId, boneNames, samples = 48) {
+    const raw = generateProceduralClip(getClip(packId, clipId));
+    const clip = S.armAxes ? adaptClipToRig(raw, S.armAxes) : raw;
+    const traj = sampleBoneTrajectories(clip, boneNames, samples);
+    if (!traj) return { ok: false, reason: 'không lấy được quỹ đạo' };
+    const out = {};
+    for (const [name, pts] of Object.entries(traj)) {
+      let maxD = 0;
+      const xs = pts.map((p) => p.x), ys = pts.map((p) => p.y), zs = pts.map((p) => p.z);
+      for (let i = 0; i < pts.length; i++) for (let j = i + 1; j < pts.length; j++) {
+        const d = Math.hypot(pts[i].x - pts[j].x, pts[i].y - pts[j].y, pts[i].z - pts[j].z);
+        if (d > maxD) maxD = d;
+      }
+      let maxZ = -Infinity, uMaxZ = 0;
+      pts.forEach((p, i) => { if (p.z > maxZ) { maxZ = p.z; uMaxZ = i / (pts.length - 1); } });
+      out[name] = {
+        travelM: +maxD.toFixed(3),
+        range: { x: +(Math.max(...xs) - Math.min(...xs)).toFixed(3), y: +(Math.max(...ys) - Math.min(...ys)).toFixed(3), z: +(Math.max(...zs) - Math.min(...zs)).toFixed(3) },
+        uMaxForwardZ: +uMaxZ.toFixed(2),
+      };
+    }
+    return { ok: true, clip: clipId, duration: clip.duration, bones: out };
+  },
+  // Áp pose của 1 clip packs tại u (0..1) rồi GIỮ NGUYÊN để chụp ảnh.
+  applyPoseAtU(packId, clipId, u) {
+    const raw = generateProceduralClip(getClip(packId, clipId));
+    const clip = S.armAxes ? adaptClipToRig(raw, S.armAxes) : raw;
+    return applyClipPoseAtTime(clip, Math.max(0, Math.min(1, u)) * clip.duration);
+  },
+  // Áp pose của clip Puppet (walk/run/idle/jump/dance) tại u rồi giữ nguyên.
+  applyPuppetPose(kind, u) {
+    const def = { id: 'puppet_' + kind, name: 'Puppet ' + kind, duration: kind === 'dance' ? 2.4 : kind === 'jump' ? 1.6 : 2, kind: kind === 'dance' ? 'dance' : kind };
+    const raw = generateProceduralClip(def);
+    const clip = S.armAxes ? adaptClipToRig(raw, S.armAxes) : raw;
+    return applyClipPoseAtTime(clip, Math.max(0, Math.min(1, u)) * clip.duration);
+  },
+  // Trục vung tay đã đo cho rig đang kích hoạt (để probe đối chiếu).
+  armAxesInfo() { return S.armAxes || null; },
+  // Dừng clip đang phát + về tư thế nghỉ.
+  stopClip() { viewer.stop(); return true; },
+  // Vị trí world nghỉ của mọi xương (đo độ lệch pivot Puppet vs Mixamo).
+  restBonePositions() {
+    const out = {};
+    for (const [name, bone] of Object.entries(S.boneByName || {})) {
+      const v = new THREE.Vector3();
+      bone.getWorldPosition(v);
+      out[name] = [+v.x.toFixed(4), +v.y.toFixed(4), +v.z.toFixed(4)];
+    }
+    return out;
   },
   async playClip(packId, clipId) {
     const clip = generateProceduralClip(getClip(packId, clipId));

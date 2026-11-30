@@ -18,7 +18,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseGLB, readAccessor, nodeWorlds, applyMat } from './glb-read.js';
 import { generateRig, skinWeights } from '../js/rig.js';
-import { autoMap } from '../js/mapping.js';
+import { autoMap, applyManualFix } from '../js/mapping.js';
 import { measureTestRig, measureTestRigAsync } from '../js/testrig-measure.js';
 import { scoreTestRig } from '../js/testrig.js';
 import { pickBestProfile, profileComparisonRows, winnerMargin } from '../js/autogen-profile.js';
@@ -86,14 +86,55 @@ const approx = (a, b, eps = 1e-9) => Math.abs(a - b) <= eps;
   check('mapping: ambiguous Spine -> lower-deformation candidate Spine1',
     fix.fixed.length === 1 && fix.fixed[0].role === 'spine' && fix.fixed[0].bone === 'Spine1' && fix.fixed[0].p95 === 1.4,
     JSON.stringify(fix.fixed));
-  check('mapping: Chest with no candidate stays unresolved (never guessed)',
-    fix.unresolved.length === 1 && fix.unresolved[0].role === 'chest' && /no candidate/.test(fix.unresolved[0].reason),
+  // Chest on a Mixamo rig now HAS spine-chain candidates (Spine1/Spine2 —
+  // the chest-level bones of that skeleton), but with no smoke measurement
+  // for any of them it still stays unresolved: never guessed, only the
+  // reason changed from "no candidate" to "no smoke-test result".
+  check('mapping: Chest has chain candidates but stays unresolved without smoke (never guessed)',
+    fix.unresolved.length === 1 && fix.unresolved[0].role === 'chest' && /no smoke-test result/.test(fix.unresolved[0].reason),
     JSON.stringify(fix.unresolved));
+  check('mapping: chest candidates are the spine-chain bones Spine1, Spine2',
+    candidatesForRole('chest', mixamo).map((c) => c.bone).join(',') === 'Spine1,Spine2',
+    JSON.stringify(candidatesForRole('chest', mixamo)));
+  check('mapping: chest is fixed once a smoke result exists (lowest p95 wins)',
+    pickMappingFix(mapping, mixamo, { ...smoke, 'chest:Spine1': { p95: 1.1, max: 4.0 } }).fixed.some((f) => f.role === 'chest' && f.bone === 'Spine1'),
+    '');
   check('mapping: fix table lists all 3 candidates with their smoke p95',
     fix.fixed[0].candidates.length === 3 && fix.fixed[0].candidates.some((c) => c.bone === 'Spine' && c.p95 === 2.1)
     && fix.fixed[0].candidates.some((c) => c.bone === 'Spine2' && c.p95 === null));
   const ranked = rankCandidates('spine', mixamo, { Spine: [0, 0.60, 0], Spine1: [0, 0.68, 0] }, 1.0);
   check('mapping: position score keeps Spine first when both sit on the anchor', ranked[0].bone === 'Spine' && ranked[0].posScore === 1);
+}
+
+// ---------- (2b) mapping fix on a Mixamo FBX rig: 20/23 -> 22/23 ----------
+// The real FBX (nhanvat2_1_mixamo_202228, 41 joints) auto-maps 20/23 in the
+// browser: every role maps except Spine (ambiguous) and Chest / UpperChest
+// (missing). The 21-bone list above maps 19/23 only because it lacks the
+// right toe bone; adding RightToeBase reproduces the FBX's 20/23 exactly.
+// With a smoke result for BOTH High roles, the fixer must fix both —
+// spine by smoke, chest by the spine-chain fallback (Spine1/Spine2) —
+// and applying both fixes must land at 22/23 (UpperChest stays Medium).
+{
+  const mixamoFbx = ['Hips', 'Spine', 'Spine1', 'Spine2', 'Neck', 'Head', 'LeftShoulder', 'LeftArm', 'LeftForeArm', 'LeftHand', 'RightShoulder', 'RightArm', 'RightForeArm', 'RightHand', 'LeftUpLeg', 'LeftLeg', 'LeftFoot', 'RightUpLeg', 'RightLeg', 'RightFoot', 'LeftToeBase', 'RightToeBase'];
+  const mFbx = autoMap(mixamoFbx);
+  check('mapping fbx: FBX bone set auto-maps 20/23 (Spine ambiguous, Chest + UpperChest missing)',
+    mFbx.mapped === 20 && mFbx.warnings.filter((w) => w.level === 'High').map((w) => w.role).join(',') === 'spine,chest',
+    mFbx.summary);
+  const smokeFbx = {
+    'spine:Spine': { p95: 2.1, max: 8.0, passed: false },
+    'spine:Spine1': { p95: 1.4, max: 5.0, passed: true },
+    'spine:Spine2': { p95: 1.8, max: 6.0, passed: true },
+    'chest:Spine1': { p95: 1.1, max: 4.0, passed: true },
+    'chest:Spine2': { p95: 1.6, max: 6.0, passed: true },
+  };
+  const fixFbx = pickMappingFix(mFbx, mixamoFbx, smokeFbx);
+  check('mapping fbx: fixer fixes BOTH High roles (spine + chest) when both have smoke',
+    fixFbx.fixed.length === 2 && fixFbx.fixed.some((f) => f.role === 'spine') && fixFbx.fixed.some((f) => f.role === 'chest') && fixFbx.unresolved.length === 0,
+    JSON.stringify(fixFbx.fixed));
+  let next = mFbx;
+  for (const f of fixFbx.fixed) next = applyManualFix(next, f.role, f.bone);
+  check('mapping fbx: applying both fixes lands at 22/23', next.mapped === 22 && Math.abs(next.coverage - 22 / 23) < 1e-9, next.summary);
+  check('mapping fbx: only the Medium UpperChest warning remains', next.warnings.length === 1 && next.warnings[0].role === 'upperChest', JSON.stringify(next.warnings.map((w) => w.role)));
 }
 
 // ---------- (4) LOD by budget (synthetic bumpy grid, ~51k tris) ----------
@@ -394,6 +435,38 @@ function fakeMasterApi(overrides = {}) {
   check('master: cancel between steps stops cleanly (no export, cancelled flag)',
     res4.ok === false && res4.cancelled === true && !api4.calls.includes('export') && !api4.calls.includes('retarget'),
     `calls=${api4.calls.join(',')}`);
+
+  // S2: a 68/100 Mixamo rig — retarget is BLOCKED until the skeleton is
+  // accepted, so the master stops at apply; retrying from 'apply' AFTER
+  // accepting must re-run retarget (fresh verdict: REVIEW) and then
+  // finish apply + export. Re-running apply alone against the stale
+  // BLOCKED result would fail forever.
+  let accepted5 = false;
+  const api5 = fakeMasterApi({
+    retargetBestClip: async () => {
+      api5.calls.push('retarget');
+      if (!accepted5) {
+        return { ok: true, clipId: 'basic_idle', clipName: 'Idle', status: 'BLOCKED',
+          result: { clipId: 'basic_idle', status: 'BLOCKED', issues: [{ severity: 'High', role: null, text: 'Test Rig 68/100 < 70 — skeleton not accepted yet.' }] } };
+      }
+      return { ok: true, clipId: 'basic_idle', clipName: 'Idle', status: 'REVIEW',
+        result: { clipId: 'basic_idle', status: 'REVIEW', issues: [] } };
+    },
+  });
+  const pipe5 = createMasterPipeline(api5);
+  const res5 = await pipe5.runAll();
+  check('master: BLOCKED retarget stops the pipeline at apply (never auto-applied, no export)',
+    res5.ok === false && res5.failedStep === 'apply' && !api5.calls.includes('export'), `failed at ${res5.failedStep}, calls=${api5.calls.join(',')}`);
+  check('master: apply error names the BLOCKED reason (no [object Object])',
+    /Test Rig 68\/100 < 70/.test(res5.error || '') && !/\[object Object\]/.test(res5.error || ''), res5.error);
+  accepted5 = true; // the user pressed "Vẫn chấp nhận bộ xương"
+  const res5b = await pipe5.retryFrom('apply');
+  check("master: retryFrom('apply') after accept re-runs retarget, then applies + exports",
+    res5b.ok === true && api5.calls.filter((c) => c === 'retarget').length === 2 && api5.calls.includes('apply') && api5.calls.includes('export'),
+    `calls=${api5.calls.join(',')}`);
+  check("master: retryFrom('apply') leaves retarget + apply done (fresh REVIEW verdict)",
+    pipe5.state.stepStatus.retarget === 'done' && pipe5.state.stepStatus.apply === 'done' && pipe5.state.stepDetail.retarget.status === 'REVIEW',
+    `retarget=${pipe5.state.stepDetail.retarget.status}`);
 }
 
 // ---------- real file: async Test Rig == sync Test Rig ----------
