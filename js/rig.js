@@ -348,14 +348,26 @@ export function countVertsNear(positions, point, radius = 0.05) {
   return n;
 }
 
+// BUGFIX 2026-11-30 (blender-addons rewrite): the check radius MUST scale
+// with the character height. It was a fixed 0.05 m while the neck-autofix
+// geometry is built in fractions of H (cylinder radius 0.045H, balls
+// 0.035H). For H=1.0 that fits (0.045 < 0.05); for the user's FBX (H=1.8 m)
+// the fix geometry sits at 0.081/0.063 m — OUTSIDE the 0.05 m check radius —
+// so computeNeckAutofix measured minCount 38 < 50, refused, and the whole
+// import aborted before any rig was built (65/88 buttons dead). With the
+// radius at 0.05*H the invariant "fix geometry is inside the check radius
+// by construction" (0.045H < 0.05H, 0.035H < 0.05H) holds at every height.
+// For H=1.0 the radius is exactly 0.05 as before, so existing tests/scores
+// on nv2 files are unchanged.
 export function checkNeckHeadGeometry(positions, height) {
+  const checkR = 0.05 * height;
   const candidates = {
     neck: [[0, 0.80*height, 0], [0, 0.78*height, 0], [0, 0.82*height, 0]],
     head: [[0, 0.90*height, 0], [0, 0.88*height, 0], [0, 0.92*height, 0]],
   };
   const out = {};
   for (const [key, pts] of Object.entries(candidates)) {
-    const counts = pts.map((pt) => countVertsNear(positions, pt, 0.05));
+    const counts = pts.map((pt) => countVertsNear(positions, pt, checkR));
     out[key] = { counts, max: Math.max(...counts), ok: Math.max(...counts) > 0 };
   }
   out.usable = out.neck.ok && out.head.ok;

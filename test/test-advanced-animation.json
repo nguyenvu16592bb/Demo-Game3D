@@ -4,8 +4,8 @@
   "failed": [],
   "measured": {
     "mmQueryMs": {
-      "median": 0.020842000000016014,
-      "p95": 0.49406199999998535
+      "median": 0.032788999999866064,
+      "p95": 0.9326489999998557
     },
     "mmSim": {
       "seams": 17,
@@ -27,7 +27,7 @@
       "total": 35,
       "coverage": 1
     },
-    "retarget2TimeMs": 1.1878229999999803,
+    "retarget2TimeMs": 3.029654000000164,
     "warpReachM": 0.0014959105962084813,
     "inertialIdleRun": [
       {

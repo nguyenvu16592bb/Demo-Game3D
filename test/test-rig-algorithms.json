@@ -84,7 +84,7 @@
         {
           "solver": "Jacobian-DLS",
           "it": 18,
-          "ms": 2,
+          "ms": 5,
           "errMm": 0.96,
           "limitsOk": true,
           "jerk": 14.32

@@ -78,6 +78,6 @@
     "cancelDone": 10,
     "cancelTotal": 63
   },
-  "generatedAt": "2026-11-30T04:45:18.008Z",
+  "generatedAt": "2026-11-30T07:23:26.914Z",
   "note": "Basic Rig page pure modules: two-bone IK, Bone Heat automatic weights, keyframe interpolation, Step-1 prepare checks, BVH parse, Test Rig smoke on real nv2 files (read-only)."
 }

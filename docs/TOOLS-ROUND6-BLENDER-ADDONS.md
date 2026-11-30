@@ -156,3 +156,156 @@ Xem chi tiết đầy đủ: `docs/TOOLS-ROUND6-REALMOTION.md`.
   bên nên có khoảng trống dưới panel ARP ở desktop (cố ý, align-items:
   start); viewer ở 1280px cao 707px (16/9 toàn hàng) nên phải cuộn mới tới
   panel; chỉ kiểm chứng bằng headless Chromium, chưa thử điện thoại thật.
+
+## 10. Viết lại cho chạy thật trên nhân vật (2026-11-30) — Giai đoạn 1 đo + Giai đoạn 2 viết lại
+
+File nhân vật: `nhanvat2_1_mixamo_202228-28230600.fbx` (user gửi 30-11-2026,
+4.727.888 B, FBX binary 7700) — **KHÔNG phải mesh-only**: chứa sẵn bộ xương
+Mixamo (41 khớp, 34 khớp trong skin), 47.000 tris · 141.000 verts · cao 1,80 m.
+Chứng cứ đo: `~/workspace/blender-addons-functional-test/phase1-report.json`,
+`probe3..probe5d` (headless Chromium, server local, three CDN chặn về module
+three local; màn 1280×900 / 1024×768; 0 console error mọi lần chạy).
+
+### 10.1 Trước khi viết lại — Giai đoạn 1 (đo thật, 30-11-2026)
+
+- Nhập FBX thành công (47.000 tris · 141.000 verts · 1,80 m, 4,7 s) NHƯNG
+  cổng kiểm cổ (neck gate) HỦY pipeline rig: "Cổ không sửa được: Sau khi sửa
+  vẫn chưa đủ đỉnh: điểm thấp nhất 38 (cần >= 50)" — `hasModel=true,
+  hasArpRig=false`. Nguyên nhân gốc: `checkNeckHeadGeometry` dùng bán kính
+  cố định 0,05 m trong khi hình học sửa cổ xây theo tỉ lệ chiều cao H (trụ
+  0,045H, bi 0,035H) — với H=1,8 m, hình sửa ở 0,081/0,063 m, nằm NGOÀI bán
+  kính kiểm, nên `computeNeckAutofix` đo minCount 38 < 50 và từ chối;
+  `importAndRig` dừng ngay trước khi tạo rig, Bone Heat, bind,
+  `enableAfterImport()`.
+- Sau nhập lỗi: **65/88 tính năng vẫn KHÓA** (toàn bộ Modular, Facial,
+  Skinning, IK/FK, Spline, Secondary, Custom, Rigify, Pipeline, Puppet,
+  RealMotion). 22 nút bấm được chỉ tính số/chữ hoặc tải script: Smart =
+  chỉ số marker (8 marker, tin cậy 0,946, "64 deform + 18 controls" là
+  CHỮ — không tạo xương); Remap = chỉ số (39/64 map, 60,9%); Export =
+  chỉ số + tải script Python; Compare/Paths/Goals = chữ gợi ý.
+- Phát clip walk: pixel-diff **0%** (không phát gì — không có rig, boneMap
+  rỗng). Nút Dừng **LÀM HỎNG tư thế nghỉ Mixamo**: pixel-diff 6,81% sau
+  Dừng — `Viewer.resetPose()` zero mọi góc xoay xương, trong khi xương
+  Mixamo có góc nghỉ khác 0.
+- Export GLB (nút header): tải được, 43 node, 1 mesh, 1 skin, **0
+  animation** (export không truyền animation nào).
+
+### 10.2 Sau khi viết lại — số đo thật (probe3 / probe4b / probe5a / probe5b / probe5c / probe5d)
+
+| Tính năng | Trước | Sau (đo thật) |
+|---|---|---|
+| Nhập FBX user | Có mesh, rig bị hủy ở cổng cổ | Rig Mixamo sẵn dùng luôn: `rigMode='existing'`, 41 khớp, `unweighted: 0` (10,4 s); mesh-only: cổng cổ KHÔNG còn chặn (cảnh báo rồi tiếp tục) |
+| Smart Rig | Chỉ chữ "64+18" | Rig thật 64 deform + 18 control = 82 khớp, Bone Heat + bind thật, mapping **23/23** (trước 21/23), 0 đỉnh chưa gán trên mesh thật 141k verts, ~70–118 s |
+| Phát clip | 0% (không phát) | Walk trên rig Mixamo: pixel-diff **5,86%**, chân di chuyển 7 px; Run trên rig ARP: **6,4%**, chân 43,4 px; Puppet walk: **2,88%**, chân 15,6 px |
+| Dừng → tư thế nghỉ | Hỏng 6,81% | **0%** — `resetPose()` khôi phục tư thế nghỉ thật (snapshot position+quaternion) |
+| Chọn xương bằng click viewport | Không | Click thật bằng chuột: chọn `mixamorigLeftArm`, nhãn hiện tên; FK driver xoay z=45°: diff 1,62%; thanh trượt FK: 1,54%; nút Reset FK: **0%** (trước 26,93%) |
+| Xem skin weights | 0% | **6,11%** (tô màu đỉnh theo trọng số xương đã chọn, xanh→đỏ); tắt: 0% |
+| Puppet Rig | Chỉ chữ | Rebuild thật 63 khớp, **mapping 20/23** (trước 2/23), 0 đỉnh chưa gán, ~144–260 s |
+| Puppet Motion Path | Không có | Đường thật của bàn chân: 48 điểm lấy mẫu trên rig, dài **1,90 m**, đường xanh lá vẽ trên viewport, diff 2,46% |
+| RealMotion áp clip | Chỉ dummy không mesh | Áp `basic_walk` lên rig ARP: **5/5 track map**, phát thật |
+| RealMotion Foot Lock | Chỉ số mô phỏng (375→0 mm) | Đo thật trên rig: slide **236 mm → 0 mm** (dự đoán 0 mm), 13/48 frame stance, gối bù tối đa 0,2° |
+| RealMotion IK/FK snap | Chỉ số mô phỏng | Sai số đầu tay thật **108 mm → 0 mm** (solver IK 2 xương 3D); Bake: độ lệch tối đa **0,00 mm** |
+| Export GLB | 0 animation | **1 animation "basic_walk", 5 track**, 43 node, 1 mesh, 1 skin 34 khớp, 11.996.600 B — kể cả khi chỉ chọn clip trong dropdown mà chưa bấm Phát (trước: 0 animation) |
+| Bố cục 390/768/1919 | — | Giữ nguyên 3 cột redesign: 0 tràn ngang, 0 nút chồng (kiểm 110–113 nút), 0 console error |
+
+### 10.3 Lỗi thật tìm ra khi viết lại (đã sửa, có test hồi quy)
+
+1. **Bán kính kiểm cổ cố định 0,05 m** (`js/rig.js`): đổi sang `0,05 × H`
+   — khôi phục bất biến "hình sửa nằm trong bán kính kiểm" ở mọi chiều cao
+   (H=1,0 giữ nguyên 0,05 m như cũ). Test hồi quy H=1,8 trong
+   `test-blender-addons-real.js`.
+2. **`resetPose()` zero góc xoay** (`js/viewer.js`): giờ khôi phục snapshot
+   tư thế nghỉ thật; `play()`/`tick()` áp track dạng DELTA trên `baseRot`
+   (rig tạo mới baseRot=0 nên hành vi cũ không đổi). Thêm `snapshotRestPose`,
+   `pickJoint` (raycast dot overlay), `highlightJoint`, `addMarker`,
+   `showPath`.
+3. **FK đặt góc TUYỆT ĐỐI** (`js/blender-addons.js`): thanh trượt giờ là
+   DELTA so với tư thế nghỉ (xương Mixamo có góc nghỉ ~26°); nút Reset gọi
+   `viewer.resetPose()` thay vì chỉ zero thanh trượt.
+4. **Puppet rig PHẲNG**: `buildPuppetRig` không có trường `parent` → mọi
+   khớp parent=null. Thêm bản đồ `PUPPET_PARENT` (ngón → bàn tay/đốt trước,
+   đuôi, cột sống/cổ/đầu); sửa fallback loại chân sai `'humanoid'` →
+   `'legHuman'`.
+5. **Foot Lock sai chỉ số thời gian** (`js/ba-real.js`): bản đầu lập chỉ mục
+   quỹ đạo 48 mẫu bằng chỉ số keyframe 29 của track → khóa sai thời điểm,
+   slide 236→276 mm (tệ hơn). Sửa bằng nội suy theo thời gian +
+   khoảng stance theo THỜI GIAN + track hiệu chỉnh xây trên hợp thời gian
+   (key gốc + biên stance + biên fade). Lần 2: đo lại bằng `detectStance`
+   mới trên clip đã khóa nhặt thêm frame chuyển tiếp → 187 mm ảo; sửa bằng
+   đo lại trên ĐÚNG frame stance gốc (`measureFootSlide(traj, stanceFrames)`).
+   Kết quả cuối: **236→0 mm**.
+6. **IK 2 xương 2D sai với tay xòe ngang** (`js/ba-real.js`): solver mặt
+   phẳng dọc bỏ qua độ xòe ngang ~24° → sai số 108 mm. Thêm
+   `solveTwoBoneIK3D` (xoay vai quanh pháp tuyến mặt phẳng cong, rồi xoay
+   khuỷu quanh trục tính SAU khi xoay vai) — sai số 0,00 mm (Node + trình
+   duyệt thật).
+7. **autoMap không biết tên Puppet/ARP** (`js/mapping.js`): Puppet 2/23,
+   ARP 21/23. Thêm alias chữ thường (`spine1`, `neck`, `hand_L`,
+   `shoulder_L` = cánh tay trên, `hip_L` = đùi, `knee_L` = cẳng chân,
+   `forearm_l`…) — Puppet **20/23**, ARP **23/23**, standard64 23/23,
+   Mixamo21 19/23 (không đổi). Lần thử đầu (khớp không phân biệt hoa/thường)
+   làm rớt standard64 xuống 21/23 (toe mơ hồ) — đã hoàn lại, dùng alias
+   tường minh phân biệt hoa/thường.
+8. **Weight view không hiện màu**: `paintWeights` đặt `vertexColors=true`
+   mà không `material.needsUpdate=true` → three.js giữ shader cũ. Sửa ở
+   cả `paintWeights` và `clearWeightView` (0% → 6,11%).
+9. **Export GLB 0 animation**: `exportGLBWithClip` chỉ dùng `S.clip`
+   (chỉ có khi đã bấm Phát). Thêm fallback `selectedClipFromDropdown()` —
+   xuất đúng clip đang chọn trong dropdown; báo rõ khi không có clip nào.
+
+### 10.4 File đổi (chưa đẩy — theo yêu cầu user)
+
+- `js/rig.js` — bán kính kiểm cổ `0,05 × H`.
+- `js/viewer.js` — snapshot tư thế nghỉ, resetPose thật, play dạng delta,
+  pickJoint/highlightJoint, marker, path. (Engine dùng chung — đổi tương
+  thích ngược.)
+- `js/ba-real.js` (MỚI, thuần — không THREE/DOM, test được bằng Node) —
+  `poseAtTime`, `proceduralToAnimationData`, `solveTwoBoneIK2D/3D`,
+  `detectStance`, `measureFootSlide`, `buildFootLockCorrection`,
+  `remapClipKeys`, `sampleTrajectoryAt`.
+- `js/blender-addons.js` — viết lại handler: nhập (dùng rig sẵn / mesh-only
+  không chặn), `rebuildRig` (arp/puppet/rigify), `activateRig`,
+  `playClipOnRig`, `sampleBoneTrajectories`, `paintWeights`,
+  `selectBone`/`fkRotateSelected`, `exportGLBWithClip`; trụ cột 1 (1.1–1.10),
+  2.4 Rigify, 3 Puppet, 5 RealMotion. Panel FK mới trong
+  `tools/blender-addons.html` (`#ba-panel-fk`: tên xương + 3 thanh trượt +
+  Reset + Weight + Overlay). Manager (trụ 4) giữ nguyên — đã chạy thật.
+- `js/mapping.js` — alias Puppet/ARP.
+- `test/test-blender-addons-real.js` (MỚI) — **57 PASS / 0 FAIL**.
+
+### 10.5 Test
+
+- `test-blender-addons.js` **146/0**, `test-blender-addons-realmotion.js`
+  **79/0**, `test-blender-addons-real.js` **57/0** (mới). **Full suite
+  (run-full-suite.sh, 2026-11-30 ~07:35): 4.487 PASS / 0 FAIL, 51 suite**
+  (trước vòng này: 4.421/0, 50 suite; +57 test mới + 9 test hồi quy cổ
+  H=1,8 trong test-neck-autofix 16→25).
+- 10 suite bị ảnh hưởng bởi sửa autoMap chạy lại sau sửa: 0 FAIL
+  (test-animation-recheck 86/0, test-accurig 34/0, test-basicaccurig 73/0,
+  test-basicaccurig-advanced 55/0, test-basicaccurig-max 66/0,
+  test-testrig 38/0, test-testrig-3dlabtools 35/0, test-blender-addons 146/0,
+  test-blender-addons-realmotion 79/0, test-blender-addons-real 55/0 lúc đó).
+
+### 10.6 Giới hạn còn lại (trung thực)
+
+- **Trình duyệt headless trên VM này chết 3 lần** (probe4b, probe5b, probe5c)
+  giữa chừng khi chạy 2 lần Bone Heat liên tiếp trên mesh 141k verts trong
+  cùng 1 phiên + có driver khác chạy song song (RAM ~7,9 GB, lúc chết chỉ
+  còn ~1 GB trống) — lỗi môi trường kiểm thử, KHÔNG phải lỗi trang: mỗi
+  bước chết đều chạy lại được ở phiên mới (Puppet ở probe5c, export ở
+  probe5d). Trên điện thoại thật của user mỗi lần chỉ làm 1 việc nên không
+  gặp tình trạng này — vẫn cần user thử thật trên điện thoại để xác nhận.
+- Puppet mapping 20/23 (thiếu upperChest, shoulderL, shoulderR — Puppet
+  không có xương đòn/ngực trên, đúng thiết kế Puppet).
+- Mixamo21 mapping 19/23, 2 High — xương Mixamo thiếu ngực trên/đòn, đúng
+  giới hạn file gốc.
+- IK chân 3 xương (1.5) vẫn dùng solver 2D — mục tiêu nằm trong mặt phẳng
+  dọc, chân gần thẳng đứng nên đủ chính xác; chưa đo sai số thật trên rig.
+- Facial: Standard 64/Mixamo KHÔNG có xương mặt (mày/mí/môi/má/hàm) nên
+  chớp mắt/mím môi là không thể trên các rig này — chỉ xoay được xương
+  đầu/cổ theo giá trị hàm.
+- Modular Quadruped từ chối đúng (mesh 2 chân không bind được rig 4 chân);
+  Kilt/Wing chỉ là định nghĩa.
+- Xuất FBX vẫn KHÔNG làm được trong trình duyệt — GLB rồi mở bằng Blender
+  để xuất FBX; nút FBX trong trang báo rõ lý do.
+- Chưa thử trên điện thoại thật.

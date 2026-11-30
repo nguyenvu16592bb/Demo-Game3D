@@ -33,6 +33,15 @@ export class Viewer {
     // "Bộ xương" button shows for generated rigs.
     this.rigOverlay = null;
     this.rigOverlayKey = null;
+    this.overlayJoints = null; // joints passed to setRigOverlay (for picking)
+    this.highlightedJoint = -1;
+    this.markers = new THREE.Group(); // small spheres: Smart markers, cues
+    this.markers.name = 'BaMarkers';
+    this.scene.add(this.markers);
+    this.paths = new THREE.Group(); // lines: motion path, onion-skin chains
+    this.paths.name = 'BaPaths';
+    this.scene.add(this.paths);
+    this.restPose = new Map(); // bone -> {position, quaternion} at load/bind
     this.displayMode = 'material';
     this.clock = new THREE.Clock();
     this.onTick = null; // hook: called every frame for AnimationMixer updates
@@ -50,9 +59,27 @@ export class Viewer {
   setObject(obj) {
     if (this.model) { this.scene.remove(this.model); this.setSkeletonVisible(false); }
     this.clearRigOverlay();
+    this.clearMarkers();
+    this.clearPaths();
     this.model = obj;
     this.scene.add(obj);
+    this.snapshotRestPose();
     this.fitModel();
+  }
+  // Snapshot the TRUE rest pose (position + rotation) of every bone in the
+  // model. BUGFIX 2026-11-30: resetPose() used to zero every bone rotation,
+  // which corrupts an imported rig whose rest pose has non-zero rotations
+  // (Mixamo: measured 6.81% viewport change after Play then Stop on the
+  // user's FBX — the character's pose was mangled). Call again after a
+  // rebind, when new bones exist.
+  snapshotRestPose() {
+    this.restPose.clear();
+    if (!this.model) return;
+    this.model.updateMatrixWorld(true);
+    this.model.traverse((o) => {
+      if (!o.isBone) return;
+      this.restPose.set(o, { position: o.position.clone(), quaternion: o.quaternion.clone() });
+    });
   }
   fitModel() {
     if (!this.model) return;
@@ -114,6 +141,7 @@ export class Viewer {
     const key = joints.length + ':' + joints.map((j) => j.position.join(',')).join(';');
     if (this.rigOverlay && this.rigOverlayKey === key) return;
     this.clearRigOverlay();
+    this.overlayJoints = joints;
     const data = buildRigOverlayData(joints);
     const group = new THREE.Group();
     group.name = 'RigOverlay';
@@ -174,6 +202,83 @@ export class Viewer {
     });
     this.rigOverlay = null;
     this.rigOverlayKey = null;
+    this.overlayJoints = null;
+    this.highlightedJoint = -1;
+  }
+  // Click-select a bone: raycast the overlay joint dots (InstancedMesh —
+  // instanceId maps to the joint list). Returns {index, name, position} or
+  // null. The dots are X-ray (depthTest off) so they stay clickable even
+  // when the joint sits inside the mesh.
+  pickJoint(clientX, clientY) {
+    if (!this.rigOverlay || !this.overlayJoints) return null;
+    const inst = this.rigOverlay.children.find((c) => c.isInstancedMesh);
+    if (!inst) return null;
+    const rect = this.renderer.domElement.getBoundingClientRect();
+    const ndc = new THREE.Vector2(
+      ((clientX - rect.left) / rect.width) * 2 - 1,
+      -((clientY - rect.top) / rect.height) * 2 + 1);
+    const ray = new THREE.Raycaster();
+    ray.setFromCamera(ndc, this.camera);
+    const hits = ray.intersectObject(inst, false);
+    if (!hits.length || hits[0].instanceId === undefined) return null;
+    const i = hits[0].instanceId;
+    const j = this.overlayJoints[i];
+    if (!j) return null;
+    return { index: i, name: j.name, position: [...j.position] };
+  }
+  // Highlight one overlay joint (selected bone) by recolouring its dot.
+  highlightJoint(index) {
+    if (!this.rigOverlay) return;
+    const inst = this.rigOverlay.children.find((c) => c.isInstancedMesh);
+    if (!inst || !this.overlayJoints) return;
+    const col = new THREE.Color();
+    const prev = this.highlightedJoint;
+    if (prev >= 0 && this.overlayJoints[prev]) {
+      inst.setColorAt(prev, col.setHex(this.overlayJoints[prev].isRoot ? OVERLAY_COLORS.root : OVERLAY_COLORS.joint));
+    }
+    this.highlightedJoint = index;
+    if (index >= 0 && this.overlayJoints[index]) {
+      inst.setColorAt(index, col.setHex(0xffd400));
+    }
+    if (inst.instanceColor) inst.instanceColor.needsUpdate = true;
+  }
+  // Small marker spheres in the scene (Smart markers, silhouette cues,
+  // onion-skin points). Positions are world coordinates.
+  addMarker(name, position, color = 0x00ff88, radius = 0.02) {
+    this.removeMarker(name);
+    const m = new THREE.Mesh(
+      new THREE.SphereGeometry(radius, 12, 8),
+      new THREE.MeshBasicMaterial({ color, depthTest: false, transparent: true, opacity: 0.95 }));
+    m.name = 'marker:' + name;
+    m.position.set(position[0], position[1], position[2]);
+    m.renderOrder = 998;
+    this.markers.add(m);
+    return m;
+  }
+  removeMarker(name) {
+    const m = this.markers.children.find((c) => c.name === 'marker:' + name);
+    if (m) { this.markers.remove(m); m.geometry.dispose(); m.material.dispose(); }
+  }
+  clearMarkers() {
+    for (const c of [...this.markers.children]) { this.markers.remove(c); c.geometry?.dispose?.(); c.material?.dispose?.(); }
+  }
+  // A polyline in the scene (motion path, onion-skin bone chain).
+  showPath(name, points, color = 0x00e5ff) {
+    this.clearPath(name);
+    if (!points || points.length < 2) return null;
+    const geo = new THREE.BufferGeometry().setFromPoints(points.map((p) => new THREE.Vector3(p[0], p[1], p[2])));
+    const line = new THREE.Line(geo, new THREE.LineBasicMaterial({ color, depthTest: false, transparent: true, opacity: 0.9 }));
+    line.name = 'path:' + name;
+    line.renderOrder = 998;
+    this.paths.add(line);
+    return line;
+  }
+  clearPath(name) {
+    const l = this.paths.children.find((c) => c.name === 'path:' + name);
+    if (l) { this.paths.remove(l); l.geometry.dispose(); l.material.dispose(); }
+  }
+  clearPaths() {
+    for (const c of [...this.paths.children]) { this.paths.remove(c); c.geometry?.dispose?.(); c.material?.dispose?.(); }
   }
   setDisplayMode(mode) {
     this.displayMode = mode;
@@ -207,9 +312,18 @@ export class Viewer {
     if (!this.model) return;
     this.model.traverse((o) => {
       if (!o.isBone) return;
-      if (o.userData.baseRot) o.rotation.set(...o.userData.baseRot);
-      else o.rotation.set(0, 0, 0);
-      if (o.userData.baseY !== undefined) o.position.y = o.userData.baseY;
+      const rest = this.restPose.get(o);
+      if (rest) {
+        // True rest pose (imported rigs have non-zero rest rotations).
+        o.position.copy(rest.position);
+        o.quaternion.copy(rest.quaternion);
+      } else {
+        // Bone added after the snapshot (generated rig): bind rotation is
+        // identity, bind position must NOT be touched (except the hips bob,
+        // which play() snapshots as baseY).
+        o.rotation.set(0, 0, 0);
+        if (o.userData.baseY !== undefined) o.position.y = o.userData.baseY;
+      }
     });
   }
   tick() {
@@ -229,7 +343,15 @@ export class Viewer {
         const idx = Math.min(tr.times.length - 1, Math.floor(u * (tr.times.length - 1)));
         const val = tr.values[idx];
         if (tr.unit === 'm') bone.position.y = (bone.userData.baseY ?? bone.position.y) + val;
-        else bone.rotation[tr.axis] = THREE.MathUtils.degToRad(val);
+        // BUGFIX 2026-11-30: track values are DELTAS on the pose at play()
+        // time, not absolute rotations. Absolute assignment overwrote the
+        // non-zero rest rotations of imported (Mixamo) rigs. For generated
+        // rigs baseRot is 0, so behaviour is unchanged.
+        else {
+          const base = bone.userData.baseRot || [0, 0, 0];
+          const ai = tr.axis === 'x' ? 0 : tr.axis === 'y' ? 1 : 2;
+          bone.rotation[tr.axis] = base[ai] + THREE.MathUtils.degToRad(val);
+        }
       }
     }
     this.renderer.render(this.scene, this.camera);

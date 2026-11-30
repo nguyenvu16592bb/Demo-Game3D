@@ -29,7 +29,7 @@
     <a href="basicaccurig.html">AccuRIG</a>
     <a href="meshy-pipeline.html">Meshy Pipeline</a>
   </div>
-  <div class="note"><b>MÔ PHỎNG VIẾT LẠI TỪ ĐẦU trong trình duyệt</b> theo danh sách tính năng công khai của Auto-Rig Pro, Puppet Studio và RealMotion Pro — <b>KHÔNG phải code gốc</b> của các add-on này (code đóng/trả phí, không lấy được và không được sao chép). Các add-on thật chạy trong Blender; muốn dùng thật thì mua/ủng hộ chính thức trên Superhive — không dùng bản lậu. Giá kiểm tra ngày <b>2026-11-30</b> trên Superhive: <b>ARP Lite $25 / Full $50</b> (một lần, cập nhật trọn đời; sale Black Friday 27/11/2026: Full $32.50 / Lite $16.25 — giá sale thay đổi theo đợt); <b>Puppet Studio (Beta): $21 (giảm từ $30), miễn phí trên Discord khi còn Beta</b>; <b>RealMotion Pro: $22.75 (Cyber Sale 35%; gốc $35)</b>, 5 sao từ 20 đánh giá (xem mục 5.9 — số “800+ lượt mua” chưa kiểm chứng được). <b>KHÔNG có bản ARP miễn phí</b> — nhân vật demo "Mike" miễn phí để thử rig mẫu; các bản "free" khác là lậu (rủi ro malware + vi phạm bản quyền). Chạy local trong trình duyệt — file không tải lên máy chủ. <b>Xuất FBX trong trình duyệt KHÔNG làm được</b> — trang sinh script Python để chạy export thật trong Blender. <b>Trình quản lý Add-ons (mục 4) KHÔNG tự cài được gì vào Blender thật của bạn</b> — việc cài diễn ra bằng script .py sinh ra chạy trong Blender hoặc cài tay theo hướng dẫn.</div>
+  <div class="note"><b>BẢN VIẾT LẠI (30-11-2026) — CÁC TÍNH NĂNG CHẠY THẬT TRÊN NHÂN VẬT:</b> nhập FBX/GLB có xương thì dùng xương sẵn có để phát clip ngay; Smart Rig tạo xương ARP thật + gán da thật (Bone Heat); bấm chọn xương trên viewport rồi xoay FK — mesh biến dạng theo; clip đi/chạy/nhảy phát thật trên rig; Foot Lock đo trượt chân thật rồi khóa; xuất GLB có xương + clip. <b>MÔ PHỎNG VIẾT LẠI TỪ ĐẦU trong trình duyệt</b> theo danh sách tính năng công khai của Auto-Rig Pro, Puppet Studio và RealMotion Pro — <b>KHÔNG phải code gốc</b> của các add-on này (code đóng/trả phí, không lấy được và không được sao chép). Các add-on thật chạy trong Blender; muốn dùng thật thì mua/ủng hộ chính thức trên Superhive — không dùng bản lậu. Giá kiểm tra ngày <b>2026-11-30</b> trên Superhive: <b>ARP Lite $25 / Full $50</b> (một lần, cập nhật trọn đời; sale Black Friday 27/11/2026: Full $32.50 / Lite $16.25 — giá sale thay đổi theo đợt); <b>Puppet Studio (Beta): $21 (giảm từ $30), miễn phí trên Discord khi còn Beta</b>; <b>RealMotion Pro: $22.75 (Cyber Sale 35%; gốc $35)</b>, 5 sao từ 20 đánh giá (xem mục 5.9 — số “800+ lượt mua” chưa kiểm chứng được). <b>KHÔNG có bản ARP miễn phí</b> — nhân vật demo "Mike" miễn phí để thử rig mẫu; các bản "free" khác là lậu (rủi ro malware + vi phạm bản quyền). Chạy local trong trình duyệt — file không tải lên máy chủ. <b>Xuất FBX trong trình duyệt KHÔNG làm được</b> — trang sinh script Python để chạy export thật trong Blender, hoặc xuất GLB rồi import vào Blender để xuất FBX. <b>Trình quản lý Add-ons (mục 4) KHÔNG tự cài được gì vào Blender thật của bạn</b> — việc cài diễn ra bằng script .py sinh ra chạy trong Blender hoặc cài tay theo hướng dẫn. <b>Chưa thử trên điện thoại thật.</b></div>
   </div>
 
   <div id="ba-progress-host"></div>
@@ -55,7 +55,24 @@
         <button id="btn-ba-play-clip">Phát clip</button>
         <button id="btn-ba-export">Xuất GLB clip đang phát</button>
       </div>
-      <div class="muted" id="ba-view-hint">Kéo chuột: xoay camera · Lăn: zoom · Xương cam hiện sau khi tạo rig (overlay). Marker Smart hiển thị bằng chấm màu trên viewport khi chạy Smart.</div>
+      <div class="muted" id="ba-view-hint">Kéo chuột: xoay camera · Lăn: zoom · <b>Bấm vào 1 chấm cam trên nhân vật để chọn xương</b> (như Blender Pose Mode), rồi kéo thanh trượt FK bên dưới để xoay — mesh biến dạng theo thật. Xương cam hiện sau khi nhập nhân vật (rig sẵn có) hoặc tạo rig.</div>
+      <section class="panel" id="ba-panel-fk">
+        <h2>Xoay xương tay (FK) — như Blender Pose Mode</h2>
+        <div class="row">
+          <span>Xương đang chọn: <b id="ba-bone-name">chưa chọn — bấm 1 chấm cam trên nhân vật</b></span>
+        </div>
+        <div class="row">
+          <label>Xoay X <input type="range" id="ba-fk-x" min="-90" max="90" value="0" step="1"> <span id="ba-fk-x-label">0°</span></label>
+          <label>Xoay Y <input type="range" id="ba-fk-y" min="-90" max="90" value="0" step="1"> <span id="ba-fk-y-label">0°</span></label>
+          <label>Xoay Z <input type="range" id="ba-fk-z" min="-90" max="90" value="0" step="1"> <span id="ba-fk-z-label">0°</span></label>
+        </div>
+        <div class="row">
+          <button id="btn-ba-fk-reset">Về tư thế gốc</button>
+          <button id="btn-ba-weight">Xem skin weights</button>
+          <button id="btn-ba-overlay">Ẩn/hiện xương</button>
+        </div>
+        <div class="result" id="ba-fk-result">Chưa chọn xương.</div>
+      </section>
       <section class="panel" id="ba-panel-compare-quick">
         <h2>So sánh nhanh — ARP vs AccuRIG vs Meshy.ai</h2>
         <div class="result" id="ba-compare-quick-result">Chưa chạy. Bấm “Chạy bảng so sánh” ở mục 2.2.</div>

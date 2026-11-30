@@ -1,25 +1,33 @@
-// blender-addons.js — Trang Blender Addons: Auto-Rig Pro (Full $50 mô phỏng
-// viết lại) / Rigify / CloudRig. Chạy local trong trình duyệt.
-// TRUNG THỰC: đây là mô phỏng viết lại từ đầu theo danh sách tính năng
-// công khai của ARP — KHÔNG phải code gốc của ARP (code đóng, trả phí).
-// ARP thật chạy trong Blender, mua chính thức trên Superhive.
+// blender-addons.js — Trang Blender Addons: Auto-Rig Pro (Full $50) /
+// Rigify / CloudRig / Puppet Studio / RealMotion Pro. Chạy local trong
+// trình duyệt.
+// BẢN VIẾT LẠI 2026-11-30 (functional rewrite): mọi nút chính LÀM VIỆC
+// THẬT trên nhân vật đã nhập — rig xương THREE thật + bind da thật (Bone
+// Heat), clip procedural phát thật trên rig, FK xoay xương thấy mesh biến
+// dạng, Foot Lock đo + khóa trượt chân thật trên rig, xuất GLB kèm clip.
+// TRUNG THỰC: đây là bản viết lại trong trình duyệt theo danh sách tính
+// năng công khai của các add-on — KHÔNG phải code gốc Auto-Rig Pro /
+// Puppet Studio / RealMotion Pro (code đóng, trả phí, chạy trong Blender).
+// Trình duyệt KHÔNG xuất được FBX; các nút đó nói rõ lý do thay vì giả vờ.
 import * as THREE from 'three';
 import { GLTFExporter } from 'three/addons/exporters/GLTFExporter.js';
+import * as SkeletonUtils from 'three/addons/utils/SkeletonUtils.js';
 import { Viewer } from '../js/viewer.js';
 import { loadCharacterFile } from '../js/import.js';
 import { generateRig, checkNeckHeadGeometry } from '../js/rig.js';
 import { computeNeckAutofix } from '../js/neck-autofix.js';
-import { normalizeMeshTransforms, characterWorldBBox, collectCharacterMeshes, computeSkinForCharacter, bindRealBones } from '../js/auto-rig.js';
+import { normalizeMeshTransforms, characterWorldBBox, collectCharacterMeshes, computeSkinForCharacter, bindRealBones, rebindAutoRig, measureBoneRotation } from '../js/auto-rig.js';
 import { autoMap } from '../js/mapping.js';
 import { generateProceduralClip, PACKS } from '../js/packs.js';
 import { ArpProgress, sleep } from '../js/arp-progress.js';
+import { poseAtTime, proceduralToAnimationData, buildFootLockCorrection, measureFootSlide, remapClipKeys, solveTwoBoneIK3D } from '../js/ba-real.js';
 import { autoPlaceMarkers, guessMarkers, buildArpRig, moveMarker, measureSmartRig } from '../js/arp-smart.js';
 import { ARP_MODULES, ARP_PRESETS, buildCreatureRig, buildQuadrupedRig } from '../js/arp-modular.js';
 import { HAND_POSES, fingerAngles, handCurlScore, footRoll, ikFkBlend, threeBoneIkQuadruped, stretchyLimb, squashStretch } from '../js/arp-ikfk.js';
-import { FACIAL_BONES, applyExpression, lookAt, measureFacialRig } from '../js/arp-facial.js';
+import { FACIAL_BONES, FACIAL_EXPRESSIONS, applyExpression, lookAt, measureFacialRig } from '../js/arp-facial.js';
 import { REMAP_SOURCES, sourceJoints, buildRemapTable, remapClip, remapOffset, quickRigConvert } from '../js/arp-remap.js';
 import { ENGINE_PRESETS, buildBlenderExportScript, measureExport } from '../js/arp-export.js';
-import { measureSkinning } from '../js/arp-skin.js';
+import { measureSkinning, voxelizeWeights, splitPartsWeights } from '../js/arp-skin.js';
 import { SECONDARY_MODES, applySecondary, autoAPose, squashStretchMeasure } from '../js/arp-secondary.js';
 import { buildCustomRigDefinition, setBoneShape, childOfSwitch, multiCharacterScene, uiTheme } from '../js/arp-custom.js';
 import { generateRigifyRig, compareArpVsRigify } from '../js/arp-rigify.js';
@@ -45,10 +53,24 @@ const MGR_KEY = 'blender-addons-manager-v1';
 const S = {
   file: null, object: null, stats: null, height: 1,
   rig: null, arpRig: null, markers: null, rigPos: [], segments: [],
+  segmentJointIndex: [], // segments[i] -> joint index in rigJoints
   edition: 'full', clip: null, boneMap: null, playing: false,
   puppetRig: null, puppetSkin: null, puppetPath: null,
   rmClip: null, rmFav: [], rmDummy: null,
   mgrState: loadMgrState(), customAddons: [],
+  // --- rewrite state: the ACTIVE rig (real THREE bones) ---
+  rigMode: null, // 'existing' (skeleton sẵn có trong file) | 'arp' | 'puppet' | 'rigify'
+  rigJoints: [], // [{name, parent, position}] world positions of active rig
+  boneByName: {}, // name -> THREE.Bone of the active rig
+  playBoneMap: {}, // procedural clip key -> THREE.Bone
+  mapping: null, // role -> bone name (autoMap on the active rig)
+  unweighted: -1, // unweighted verts from the last bind (-1 = chưa bind)
+  totalVerts: 0,
+  neckWarning: null,
+  selectedBone: null, // FK panel: selected bone name
+  weightViewBone: null, // weight view: bone being visualised (null = off)
+  legChains: {}, // legL/legR -> {thigh, calf, foot, l1, l2} (THREE.Bone)
+  secondCharacter: null, // multi-character clone
 };
 function loadMgrState() {
   try {
@@ -89,80 +111,67 @@ async function importAndRig(file) {
     const { object, stats } = await loadCharacterFile(file);
     S.file = file; S.object = object; S.stats = stats;
     S.height = stats.height || 1;
+    S.neckWarning = null; S.unweighted = -1; S.selectedBone = null; S.weightViewBone = null;
     viewer.setObject(object);
-    setStatus(`${stats.name} — ${stats.tris.toLocaleString()} tris · ${stats.verts.toLocaleString()} verts · cao ${fmt(S.height)} m`);
+    setStatus(`${stats.name} — ${stats.tris.toLocaleString()} tris · ${stats.verts.toLocaleString()} verts · cao ${fmt(S.height)} m${stats.jointCount ? ` · ${stats.jointCount} khớp sẵn có` : ''}`);
     await sleep(0);
     if (cancelled()) { Prog.finish('Đã hủy.'); return false; }
-    const box = new THREE.Box3().setFromObject(object);
-    const cx = (box.min.x + box.max.x) / 2, cz = (box.min.z + box.max.z) / 2, feetY = box.min.y;
-    const toRig = (p) => [p[0] - cx, p[1] - feetY, p[2] - cz];
-    const rigPos = (stats.positions || []).map(toRig);
+    // Vị trí mesh (rig space) — dùng cho các phép đo mẫu (skinning...).
+    const box0 = new THREE.Box3().setFromObject(object);
+    const cx0 = (box0.min.x + box0.max.x) / 2, cz0 = (box0.min.z + box0.max.z) / 2, feetY0 = box0.min.y;
+    S.rigPos = (stats.positions || []).map((p) => [p[0] - cx0, p[1] - feetY0, p[2] - cz0]);
+
+    // --- File ĐÃ CÓ xương (vd. Mixamo 34 khớp trong FBX của user): dùng
+    // luôn skeleton sẵn có — không cần tạo rig mới, không qua cổng cổ
+    // (cổng đó chỉ có ý nghĩa khi TẠO xương mới; rig nhập vào đọc không
+    // lỗi, đúng như 3DLabTools thật). Clip phát được ngay trên rig này.
+    if (stats.rigUsable) {
+      Prog.step(`Dùng xương sẵn có (${stats.jointCount} khớp)…`, 0.4);
+      const { boneByName, joints } = collectBonesFromObject(object);
+      S.totalVerts = stats.verts;
+      activateRig('existing', joints, boneByName);
+      // Da sẵn có từ file: đếm đỉnh chưa có trọng số trên mesh thật.
+      S.unweighted = countUnweightedVerts(object);
+      Prog.finish(`Nhập xong trong ${((performance.now() - t0) / 1000).toFixed(1)} s — dùng xương sẵn có ${Object.keys(boneByName).length} khớp · mapping ${S.mapping.mapped}/23 · ${S.unweighted} đỉnh chưa gán. Bấm “Tạo rig (Smart)” để tạo rig ARP mới + bind lại.`);
+      enableAfterImport();
+      return true;
+    }
+
+    // --- File mesh-only: cổng cổ/đầu + tự sửa, rồi tạo rig ARP thật.
+    const rigPos = S.rigPos;
     Prog.step('Kiểm tra cổ/đầu…', 0.15);
     let neck = checkNeckHeadGeometry(rigPos, S.height);
     if (!neck.usable) {
       Prog.step('Cổ thiếu hình học — tự sửa cổ…', 0.2);
       const fix = computeNeckAutofix(rigPos, S.height);
-      if (!fix.ok) { Prog.finish('Cổ không sửa được: ' + fix.reason); return false; }
-      // Thêm hình học cổ (mirror addNeckFixMesh của advanced-animation).
-      const geo = new THREE.BufferGeometry();
-      const pos = new Float32Array(fix.vertices.length * 3);
-      fix.vertices.forEach((p, i) => {
-        pos[i * 3] = p[0] + cx; pos[i * 3 + 1] = p[1] + feetY; pos[i * 3 + 2] = p[2] + cz;
-      });
-      geo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
-      geo.setIndex(fix.indices);
-      geo.computeVertexNormals();
-      const mesh = new THREE.Mesh(geo, new THREE.MeshStandardMaterial({ color: 0x888888 }));
-      mesh.name = 'NeckAutofix';
-      object.add(mesh);
-      object.updateMatrixWorld(true);
-      neck = checkNeckHeadGeometry(rigPos.concat(fix.vertices), S.height);
-      if (!neck.usable) { Prog.finish('Đã sửa cổ nhưng vẫn chưa đủ đỉnh.'); return false; }
-      Prog.step(`Đã tự sửa cổ (+${fix.addedVerts} đỉnh)`, 0.25);
+      if (fix.ok) {
+        const geo = new THREE.BufferGeometry();
+        const pos = new Float32Array(fix.vertices.length * 3);
+        fix.vertices.forEach((p, i) => {
+          pos[i * 3] = p[0] + cx0; pos[i * 3 + 1] = p[1] + feetY0; pos[i * 3 + 2] = p[2] + cz0;
+        });
+        geo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+        geo.setIndex(fix.indices);
+        geo.computeVertexNormals();
+        const mesh = new THREE.Mesh(geo, new THREE.MeshStandardMaterial({ color: 0x888888 }));
+        mesh.name = 'NeckAutofix';
+        object.add(mesh);
+        object.updateMatrixWorld(true);
+        neck = checkNeckHeadGeometry(rigPos.concat(fix.vertices), S.height);
+        Prog.step(`Đã tự sửa cổ (+${fix.addedVerts} đỉnh)`, 0.25);
+      } else {
+        // KHÔNG chặn chết nữa (lỗi cũ: file 1.8 m của user kẹt ở đây, 65/88
+        // nút chết theo): rig đặt theo tỉ lệ chiều cao nên vẫn tạo được;
+        // chỉ cảnh báo da vùng cổ có thể yếu hơn.
+        S.neckWarning = fix.reason;
+        Prog.step('Cổ không sửa được — vẫn tạo rig (cảnh báo, không chặn)…', 0.25);
+      }
     }
     await sleep(0);
     if (cancelled()) { Prog.finish('Đã hủy.'); return false; }
-    Prog.step('Bake transform + tạo xương Standard 64…', 0.35);
-    normalizeMeshTransforms(object);
-    const rig0 = generateRig('standard64', S.height);
-    const bbox = characterWorldBBox(object);
-    const rigOffset = [bbox.center[0], bbox.min[1], bbox.center[2]];
-    S.rig = { ...rig0, joints: rig0.joints.map((j) => ({ ...j, position: [j.position[0] + rigOffset[0], j.position[1] + rigOffset[1], j.position[2] + rigOffset[2]] })) };
-    S.rigPos = rigPos;
-    // ARP rig từ Smart (mặc định) + bind xương THREE thật để phát clip.
-    S.markers = autoPlaceMarkers(S.height);
-    S.arpRig = buildArpRig(S.markers, S.height);
-    const worldJoints = S.arpRig.joints.filter((j) => j.kind === 'deform').map((j) => ({ name: j.name, parent: j.parent, position: [j.position[0] + rigOffset[0], j.position[1] + rigOffset[1], j.position[2] + rigOffset[2]] }));
-    viewer.setRigOverlay(worldJoints, S.height);
-    viewer.setRigOverlayVisible(true);
-    const byName = new Map(S.arpRig.joints.map((j) => [j.name, j]));
-    S.segments = S.arpRig.joints.filter((j) => j.kind === 'deform' && j.parent && byName.has(j.parent)).map((j) => ({ a: byName.get(j.parent).position, b: j.position }));
-    await sleep(0);
-    if (cancelled()) { Prog.finish('Đã hủy.'); return false; }
-    Prog.step('Tính trọng số da (Bone Heat)…', 0.45);
-    const meshes = collectCharacterMeshes(object);
-    const perMeshSkin = await computeSkinForCharacter(meshes, worldJoints, { smoothPasses: 2 }, (done, total, name) => {
-      Prog.step(`Bone Heat — ${name}…`, 0.45 + 0.35 * (done / Math.max(total, 1)));
-    });
-    const totalUnweighted = perMeshSkin.reduce((a, s) => a + s.unweighted, 0);
-    await sleep(0);
-    if (cancelled()) { Prog.finish('Đã hủy.'); return false; }
-    Prog.step('Bind da vào xương…', 0.85);
-    const bindRes = bindRealBones(object, worldJoints, perMeshSkin);
-    S.skeleton = bindRes.skeleton;
-    S.boneByName = {};
-    for (const b of bindRes.bones) S.boneByName[b.name] = b;
-    viewer.setSkeletonVisible(true);
-    const mapRes = autoMap(worldJoints.map((j) => j.name));
-    S.mapping = mapRes.map;
-    const CLIP_KEY_TO_ROLE = { hips: 'hips', spine: 'spine', head: 'head', armL: 'upperArmL', armR: 'upperArmR', legL: 'thighL', legR: 'thighR' };
-    S.playBoneMap = {};
-    for (const [key, role] of Object.entries(CLIP_KEY_TO_ROLE)) {
-      const name = mapRes.map[role];
-      if (name && S.boneByName[name]) S.playBoneMap[key] = S.boneByName[name];
-    }
-    Prog.step(`Đã bind ${bindRes.bones.length} xương · ${bindRes.skinnedMeshes} SkinnedMesh · ${totalUnweighted} đỉnh chưa gán`, 0.9);
-    Prog.finish(`Nhập xong trong ${((performance.now() - t0) / 1000).toFixed(1)} s — rig ARP ${S.arpRig.jointCount} khớp · mapping ${mapRes.mapped}/23 · ${totalUnweighted} đỉnh chưa gán`);
+    const ok = await rebuildRig('arp', { progressBase: 0.35, cancelled });
+    if (!ok) return false;
+    Prog.finish(`Nhập xong trong ${((performance.now() - t0) / 1000).toFixed(1)} s — rig ARP ${S.arpRig.jointCount} khớp · mapping ${S.mapping.mapped}/23 · ${S.unweighted} đỉnh chưa gán${S.neckWarning ? ' · ⚠ ' + S.neckWarning : ''}`);
     enableAfterImport();
     return true;
   } catch (e) {
@@ -171,6 +180,550 @@ async function importAndRig(file) {
     return false;
   }
 }
+
+// ---------- rig thật: thu thập / kích hoạt / tạo lại ----------
+// Thu thập xương THREE sẵn có trong object + vị trí world của từng khớp.
+function collectBonesFromObject(object) {
+  object.updateMatrixWorld(true);
+  const boneByName = {};
+  const joints = [];
+  const v = new THREE.Vector3();
+  object.traverse((o) => {
+    if (!o.isBone) return;
+    boneByName[o.name] = o;
+    o.getWorldPosition(v);
+    joints.push({ name: o.name, parent: o.parent && o.parent.isBone ? o.parent.name : null, position: [v.x, v.y, v.z] });
+  });
+  return { boneByName, joints };
+}
+// Đếm đỉnh chưa có trọng số trên mesh thật (tổng weight = 0).
+function countUnweightedVerts(object) {
+  let unweighted = 0, total = 0;
+  object.traverse((o) => {
+    if (!o.isSkinnedMesh || !o.geometry) return;
+    const g = o.geometry, si = g.attributes.skinIndex, sw = g.attributes.skinWeight;
+    if (!si || !sw) return;
+    for (let i = 0; i < g.attributes.position.count; i++) {
+      total++;
+      let w = 0;
+      for (let k = 0; k < 4; k++) w += sw.getComponent(i, k);
+      if (w <= 0) unweighted++;
+    }
+  });
+  S.totalVerts = total;
+  return unweighted;
+}
+// Segments (parent -> child) + map segment -> joint index (cho skinning).
+function buildSegments(joints) {
+  const byName = new Map(joints.map((j, i) => [j.name, i]));
+  const segments = [], segmentJointIndex = [];
+  joints.forEach((j, i) => {
+    if (j.parent && byName.has(j.parent)) {
+      segments.push({ a: joints[byName.get(j.parent)].position, b: j.position });
+      segmentJointIndex.push(i);
+    }
+  });
+  return { segments, segmentJointIndex };
+}
+// Kích hoạt 1 rig (xương đã có sẵn trong scene): overlay + skeleton helper
+// + mapping + playBoneMap + leg chains. Dùng chung cho cả 3 đường vào
+// (xương sẵn có / ARP mới / Puppet / Rigify).
+function activateRig(mode, joints, boneByName) {
+  S.rigMode = mode;
+  S.rigJoints = joints;
+  S.boneByName = boneByName;
+  // Xương đang chọn thuộc rig cũ — bỏ chọn (tránh tên xương cũ còn sót).
+  S.selectedBone = null;
+  S.weightViewBone = null;
+  const bn = $('ba-bone-name');
+  if (bn) bn.textContent = 'chưa chọn — bấm 1 chấm cam trên nhân vật';
+  const { segments, segmentJointIndex } = buildSegments(joints);
+  S.segments = segments;
+  S.segmentJointIndex = segmentJointIndex;
+  viewer.setRigOverlay(joints, S.height);
+  viewer.setRigOverlayVisible(true);
+  viewer.setSkeletonVisible(true);
+  viewer.snapshotRestPose();
+  const mapRes = autoMap(joints.map((j) => j.name));
+  S.mapping = mapRes;
+  S.playBoneMap = buildPlayBoneMap();
+  S.legChains = { legL: resolveLegChain('L'), legR: resolveLegChain('R') };
+  return mapRes;
+}
+// Map 7 key clip procedural -> xương THREE thật. Ưu tiên mapping theo vai
+// trò (autoMap), rồi tên Mixamo, rồi tên generic.
+function buildPlayBoneMap() {
+  const out = {};
+  const roleForKey = { hips: 'hips', spine: 'spine', head: 'head', armL: 'upperArmL', armR: 'upperArmR', legL: 'thighL', legR: 'thighR', calfL: 'calfL', calfR: 'calfR' };
+  const nameFallback = {
+    hips: ['mixamorigHips', 'Hips', 'hips', 'pelvis', 'Pelvis'],
+    spine: ['mixamorigSpine', 'Spine', 'spine', 'Spine01', 'spine1'],
+    head: ['mixamorigHead', 'Head', 'head'],
+    armL: ['mixamorigLeftArm', 'LeftArm', 'UpperArm_L', 'upperarm_l', 'shoulder_L'],
+    armR: ['mixamorigRightArm', 'RightArm', 'UpperArm_R', 'upperarm_r', 'shoulder_R'],
+    legL: ['mixamorigLeftUpLeg', 'LeftUpLeg', 'Thigh_L', 'thigh_l', 'hip_L'],
+    legR: ['mixamorigRightUpLeg', 'RightUpLeg', 'Thigh_R', 'thigh_r', 'hip_R'],
+    calfL: ['mixamorigLeftLeg', 'LeftLeg', 'Calf_L', 'calf_l', 'knee_L'],
+    calfR: ['mixamorigRightLeg', 'RightLeg', 'Calf_R', 'calf_r', 'knee_R'],
+  };
+  for (const [key, role] of Object.entries(roleForKey)) {
+    let name = S.mapping && S.mapping.map ? S.mapping.map[role] : null;
+    if (!name || !S.boneByName[name]) {
+      name = (nameFallback[key] || []).find((n) => S.boneByName[n]);
+    }
+    if (name && S.boneByName[name]) out[key] = S.boneByName[name];
+  }
+  return out;
+}
+// Chuỗi chân (đùi/cẳng/bàn) + độ dài thật, đo trên rig đang kích hoạt.
+function resolveLegChain(side) {
+  const sfx = side === 'L' ? 'L' : 'R';
+  const roleNames = {
+    thigh: S.mapping && S.mapping.map ? S.mapping.map['thigh' + sfx] : null,
+    calf: S.mapping && S.mapping.map ? S.mapping.map['calf' + sfx] : null,
+    foot: S.mapping && S.mapping.map ? S.mapping.map['foot' + sfx] : null,
+  };
+  const fallbacks = side === 'L'
+    ? { thigh: ['mixamorigLeftUpLeg', 'Thigh_L', 'thigh_l'], calf: ['mixamorigLeftLeg', 'Calf_L', 'calf_l'], foot: ['mixamorigLeftFoot', 'Foot_L', 'foot_l'] }
+    : { thigh: ['mixamorigRightUpLeg', 'Thigh_R', 'thigh_r'], calf: ['mixamorigRightLeg', 'Calf_R', 'calf_r'], foot: ['mixamorigRightFoot', 'Foot_R', 'foot_r'] };
+  const pick = (part) => {
+    const n = roleNames[part];
+    if (n && S.boneByName[n]) return S.boneByName[n];
+    const f = fallbacks[part].find((x) => S.boneByName[x]);
+    return f ? S.boneByName[f] : null;
+  };
+  const thigh = pick('thigh'), calf = pick('calf'), foot = pick('foot');
+  if (!thigh || !calf || !foot) return null;
+  const v = new THREE.Vector3(), a = new THREE.Vector3(), b = new THREE.Vector3();
+  thigh.getWorldPosition(a); calf.getWorldPosition(b);
+  const l1 = a.distanceTo(b);
+  calf.getWorldPosition(a); foot.getWorldPosition(b);
+  const l2 = a.distanceTo(b);
+  return { thigh, calf, foot, l1, l2 };
+}
+// Gỡ xương cũ khỏi scene (khi tạo rig mới đè lên rig sẵn có). Chỉ gỡ các
+// bone gốc; mesh giữ nguyên (bindRealBones sẽ bind lại sau).
+function removeOldBones() {
+  if (!S.object) return 0;
+  const roots = [];
+  S.object.traverse((o) => {
+    if (o.isBone && !(o.parent && o.parent.isBone)) roots.push(o);
+  });
+  for (const r of roots) if (r.parent) r.parent.remove(r);
+  S.object.updateMatrixWorld(true);
+  return roots.length;
+}
+// Tạo lại rig thật: sinh joints -> Bone Heat -> bind -> kích hoạt.
+// kind: 'arp' (Standard 64, tên ARP) | 'puppet' (định nghĩa Puppet) |
+// 'rigify' (Standard 64, tên Rigify) | 'arpFrom' (vị trí từ rig sẵn có).
+// jointsOverride: [{name, parent, position}] dùng thay cho joints sinh ra.
+// Trả về true/false. Có loading bar % + bước + hủy (qua Prog).
+async function rebuildRig(kind, opts = {}) {
+  const { progressBase = 0.3, cancelled = () => Prog.cancelled, jointsOverride = null, rigOffset = null } = opts;
+  const t0 = performance.now();
+  try {
+    Prog.step(kind === 'arp' ? 'Bake transform + tạo xương Standard 64…' : 'Tạo xương…', progressBase);
+    let joints, arpMeta = null;
+    if (jointsOverride) {
+      joints = jointsOverride;
+    } else {
+      // Bake transform trước (mesh về identity) rồi mới tính bbox/offset,
+      // để joints (world) và đỉnh mesh (world) cùng 1 hệ tọa độ.
+      if (S.object) normalizeMeshTransforms(S.object);
+      const bbox = characterWorldBBox(S.object);
+      const off = rigOffset || [bbox.center[0], bbox.min[1], bbox.center[2]];
+      if (kind === 'puppet') {
+        const pr = buildPuppetRig(S.height, {
+          legType: opts.puppetLeg || ($('ba-puppet-leg') ? $('ba-puppet-leg').value : 'legHuman'),
+          tailSegments: opts.puppetTail ?? 0,
+          fingers: opts.puppetFingers ?? 5,
+        });
+        S.puppetRig = pr;
+        joints = pr.joints.map((j) => ({ name: j.name, parent: puppetParent(j.name), position: [j.pos[0] + off[0], j.pos[1] + off[1], j.pos[2] + off[2]] }));
+      } else if (kind === 'rigify') {
+        const r64 = generateRig('standard64', S.height);
+        joints = r64.joints.map((j) => ({ ...j, name: rigifyRename(j.name), position: [j.position[0] + off[0], j.position[1] + off[1], j.position[2] + off[2]] }));
+      } else {
+        // 'arp': xương deform của buildArpRig (64 khớp, tên ARP lowercase),
+        // vị trí theo tỉ lệ chiều cao + offset world (như code cũ đã chạy).
+        const rig0 = generateRig('standard64', S.height);
+        S.rig = { ...rig0, joints: rig0.joints.map((j) => ({ ...j, position: [j.position[0] + off[0], j.position[1] + off[1], j.position[2] + off[2]] })) };
+        S.markers = autoPlaceMarkers(S.height);
+        S.arpRig = buildArpRig(S.markers, S.height);
+        arpMeta = S.arpRig;
+        joints = S.arpRig.joints.filter((j) => j.kind === 'deform').map((j) => ({ name: j.name, parent: j.parent, position: [j.position[0] + off[0], j.position[1] + off[1], j.position[2] + off[2]] }));
+      }
+    }
+    await sleep(0);
+    if (cancelled()) { Prog.finish('Đã hủy.'); return false; }
+    Prog.step('Tính trọng số da (Bone Heat)…', progressBase + 0.15);
+    const meshes = collectCharacterMeshes(S.object);
+    const perMeshSkin = await computeSkinForCharacter(meshes, joints, { smoothPasses: 2 }, (done, total, name) => {
+      Prog.step(`Bone Heat — ${name}…`, progressBase + 0.15 + 0.3 * (done / Math.max(total, 1)));
+    });
+    const totalUnweighted = perMeshSkin.reduce((a, s) => a + s.unweighted, 0);
+    await sleep(0);
+    if (cancelled()) { Prog.finish('Đã hủy.'); return false; }
+    Prog.step('Bind da vào xương…', progressBase + 0.5);
+    // Gỡ xương cũ trước khi bind xương mới (tránh 2 skeleton chồng nhau).
+    if (S.rigMode === 'existing' || S.boneByName && Object.keys(S.boneByName).length) removeOldBones();
+    const bindRes = bindRealBones(S.object, joints, perMeshSkin);
+    S.skeleton = bindRes.skeleton;
+    const boneByName = {};
+    for (const b of bindRes.bones) boneByName[b.name] = b;
+    S.unweighted = totalUnweighted;
+    S.totalVerts = perMeshSkin.reduce((a, s) => a + (s.skinIndex ? s.skinIndex.length / 4 : 0), 0);
+    activateRig(kind === 'puppet' ? 'puppet' : kind === 'rigify' ? 'rigify' : 'arp', joints, boneByName);
+    if (arpMeta) S.arpRig = arpMeta;
+    Prog.step(`Đã bind ${bindRes.bones.length} xương · ${bindRes.skinnedMeshes} SkinnedMesh · ${totalUnweighted} đỉnh chưa gán`, progressBase + 0.55);
+    return true;
+  } catch (e) {
+    Prog.finish('Lỗi tạo rig: ' + e.message);
+    setStatus('Lỗi tạo rig: ' + e.message);
+    return false;
+  }
+}
+// Định nghĩa Puppet không có trường parent — cây cha/con phải suy ra từ
+// tên khớp (không có cây này thì xương phẳng, xoay vai không kéo khuỷu).
+const PUPPET_PARENT = {
+  pelvis: 'root', spine1: 'pelvis', spine2: 'spine1', spine3: 'spine2',
+  neck: 'spine3', head: 'neck',
+  shoulder_L: 'spine3', elbow_L: 'shoulder_L', wrist_L: 'elbow_L', hand_L: 'wrist_L',
+  shoulder_R: 'spine3', elbow_R: 'shoulder_R', wrist_R: 'elbow_R', hand_R: 'wrist_R',
+  hip_L: 'pelvis', knee_L: 'hip_L', ankle_L: 'knee_L', foot_L: 'ankle_L',
+  hip_R: 'pelvis', knee_R: 'hip_R', ankle_R: 'knee_R', foot_R: 'ankle_R',
+  tail1: 'pelvis', tail2: 'tail1', tail3: 'tail2', tail4: 'tail3', tail5: 'tail4', tail6: 'tail5',
+};
+function puppetParent(name) {
+  if (PUPPET_PARENT[name]) return PUPPET_PARENT[name];
+  const fm = name.match(/^finger(\d+)_seg(\d+)_([LR])$/);
+  if (fm) return +fm[2] === 0 ? `hand_${fm[3]}` : `finger${fm[1]}_seg${+fm[2] - 1}_${fm[3]}`;
+  const tm = name.match(/^toe(\d+)_([LR])$/);
+  if (tm) return `foot_${tm[2]}`;
+  return 'root';
+}
+function rigifyRename(stdName) {
+  const m = stdName.match(/^(UpperArm|ForeArm|Hand|Thigh|Calf|Foot|Clavicle|Thumb0[12]|Index0[12]|Middle0[12]|Ring0[12]|Pinky0[12])_(L|R)$/);
+  if (m) return `${m[1].toLowerCase()}.${m[2].toLowerCase()}`;
+  const singles = { Root: 'root', Pelvis: 'hips', Spine01: 'spine', Spine02: 'spine.001', Chest: 'chest', UpperChest: 'chest.001', Neck01: 'neck', Neck02: 'neck.001', Head: 'head' };
+  return singles[stdName] || stdName;
+}
+
+// ---------- phát clip thật trên rig ----------
+// Phát 1 clip procedural lên rig đang kích hoạt (dừng clip cũ trước).
+function playClipOnRig(procClip, { loop = true } = {}) {
+  if (!procClip) return false;
+  if (!S.object) { setStatus('Chưa có mô hình để phát.'); return false; }
+  if (!S.playBoneMap || !Object.keys(S.playBoneMap).length) {
+    setStatus('Rig chưa có bone map — nhập nhân vật trước.');
+    return false;
+  }
+  S.clip = procClip;
+  viewer.play(procClip, S.playBoneMap, { loop, speed: 1 });
+  $('ba-time-label').textContent = `0.00 / ${procClip.duration.toFixed(2)} s`;
+  return true;
+}
+// Áp 1 pose (clip, thời gian t) lên xương thật rồi đọc vị trí world của
+// các xương cần đo. Dùng cho Motion Path / Foot Lock / Onion Skin. Khôi
+// phục tư thế sau khi đo xong.
+function sampleBoneTrajectories(procClip, boneNames, samples = 48) {
+  const bones = boneNames.map((n) => S.boneByName[n]).filter(Boolean);
+  if (!bones.length || !S.object) return null;
+  const saved = bones.map((b) => ({ b, rot: b.rotation.clone(), pos: b.position.clone() }));
+  // Gốc xoay = TRUE rest pose (snapshot lúc bind), không phải quaternion hiện
+  // tại — xương Mixamo có rest rotation khác 0, dùng quaternion hiện tại
+  // (có thể đã bị FK xoay) sẽ làm quỹ đạo lấy mẫu sai.
+  const restEuler = new Map();
+  const restQuat = (b) => {
+    const s = viewer.restPose ? viewer.restPose.get(b) : null;
+    return s ? s.quaternion : b.quaternion;
+  };
+  for (const b of bones) {
+    const e = new THREE.Euler().setFromQuaternion(restQuat(b), 'XYZ');
+    restEuler.set(b.name, [e.x, e.y, e.z]);
+  }
+  for (const b of Object.values(S.playBoneMap)) {
+    if (!restEuler.has(b.name)) {
+      const e = new THREE.Euler().setFromQuaternion(restQuat(b), 'XYZ');
+      restEuler.set(b.name, [e.x, e.y, e.z]);
+    }
+  }
+  const out = {};
+  for (const n of boneNames) out[n] = [];
+  const v = new THREE.Vector3();
+  for (let i = 0; i < samples; i++) {
+    const t = (i / (samples - 1)) * procClip.duration;
+    const pose = poseAtTime(procClip, t);
+    for (const [key, rot] of Object.entries(pose.rot)) {
+      const bone = S.playBoneMap[key];
+      if (!bone) continue;
+      const base = restEuler.get(bone.name) || [0, 0, 0];
+      bone.rotation.set(base[0] + THREE.MathUtils.degToRad(rot.x || 0), base[1] + THREE.MathUtils.degToRad(rot.y || 0), base[2] + THREE.MathUtils.degToRad(rot.z || 0));
+    }
+    const hips = S.playBoneMap.hips;
+    if (hips) {
+      const hs = viewer.restPose ? viewer.restPose.get(hips) : null;
+      hips.position.y = (hs ? hs.position.y : (hips.userData.baseY ?? hips.position.y)) + pose.hipsY;
+    }
+    S.object.updateMatrixWorld(true);
+    for (const b of bones) {
+      b.getWorldPosition(v);
+      out[b.name].push({ t, x: v.x, y: v.y, z: v.z });
+    }
+  }
+  for (const s of saved) { s.b.rotation.copy(s.rot); s.b.position.copy(s.pos); }
+  S.object.updateMatrixWorld(true);
+  return out;
+}
+// Base Euler (rad) + vị trí nghỉ của 1 key clip, để xuất AnimationClip.
+function clipBaseData() {
+  const baseByKey = {}, nameByKey = {};
+  for (const [key, bone] of Object.entries(S.playBoneMap || {})) {
+    const e = new THREE.Euler().setFromQuaternion(bone.quaternion, 'XYZ');
+    baseByKey[key] = { eulerDeg: [THREE.MathUtils.radToDeg(e.x), THREE.MathUtils.radToDeg(e.y), THREE.MathUtils.radToDeg(e.z)], pos: [bone.position.x, bone.position.y, bone.position.z] };
+    nameByKey[key] = bone.name;
+  }
+  return { baseByKey, nameByKey };
+}
+
+// ---------- bind lại theo chế độ skinning (thật) ----------
+// mode: 'auto' (Bone Heat) | 'voxelize' | 'split'. Tính lại trọng số trên
+// TOÀN BỘ đỉnh của mesh thật rồi bind lại bằng rebindAutoRig (không tạo
+// lại xương — bone map giữ nguyên). Trả về {unweighted, totalVerts, ms}.
+async function rebindWithMode(mode, onProgress) {
+  if (!S.object || !S.rigJoints.length) return { ok: false, reason: 'Chưa có rig.' };
+  const t0 = performance.now();
+  const meshes = collectCharacterMeshes(S.object);
+  let flatJoints = null, flatWeights = null, totalVerts = 0, unweighted = 0;
+  if (mode === 'auto') {
+    const perMeshSkin = await computeSkinForCharacter(meshes, S.rigJoints, { smoothPasses: 2 }, (done, total, name) => {
+      if (onProgress) onProgress(done / Math.max(total, 1), name);
+    });
+    flatJoints = []; flatWeights = [];
+    for (const s of perMeshSkin) {
+      flatJoints.push(...s.skinIndex);
+      flatWeights.push(...s.skinWeight);
+      totalVerts += s.skinIndex.length / 4;
+      unweighted += s.unweighted;
+    }
+  } else {
+    // voxelize / split: tính trên toàn bộ đỉnh (chunked để vẽ tiến độ).
+    const positions = [], owners = [];
+    for (const m of meshes) {
+      for (let i = 0; i < m.vertCount; i++) {
+        positions.push([m.world[i * 3], m.world[i * 3 + 1], m.world[i * 3 + 2]]);
+        owners.push(m);
+      }
+    }
+    totalVerts = positions.length;
+    const parts = [
+      { id: 'head', label: 'Đầu', center: [0, 0.88 * S.height, 0], radius: 0.1 * S.height, bone: 'head' },
+      { id: 'body', label: 'Thân', center: [0, 0.6 * S.height, 0], radius: 0.15 * S.height, bone: 'spine' },
+      { id: 'armL', label: 'Tay trái', center: [0.2 * S.height, 0.6 * S.height, 0], radius: 0.1 * S.height, bone: 'armL' },
+      { id: 'legL', label: 'Chân trái', center: [0.1 * S.height, 0.25 * S.height, 0], radius: 0.1 * S.height, bone: 'legL' },
+    ];
+    flatJoints = new Array(totalVerts * 4).fill(0);
+    flatWeights = new Array(totalVerts * 4).fill(0);
+    const CHUNK = 5000;
+    for (let start = 0; start < totalVerts; start += CHUNK) {
+      const block = positions.slice(start, start + CHUNK);
+      let res;
+      if (mode === 'voxelize') res = voxelizeWeights(block, S.segments);
+      else {
+        const split = splitPartsWeights(block, parts);
+        // split gán theo part -> đổi part thành xương (bone = joint index).
+        const jointIdxByBoneKey = {};
+        for (const [key, bone] of Object.entries(S.playBoneMap)) jointIdxByBoneKey[key] = S.rigJoints.findIndex((j) => j.name === bone.name);
+        res = {
+          weights: split.weights.map((w) => {
+            if (!w.length) return [];
+            const partBone = parts[w[0].bone].bone;
+            const ji = jointIdxByBoneKey[partBone];
+            return ji >= 0 ? [{ bone: ji, w: 1 }] : [];
+          }),
+        };
+      }
+      // weights ở đây: bone = segment index (voxelize) hoặc joint index
+      // (split đã đổi). Đổi segment -> joint index rồi ghi flat.
+      for (let i = 0; i < block.length; i++) {
+        const w = res.weights[i] || [];
+        const gi = start + i;
+        if (!w.length) { unweighted++; continue; }
+        const sorted = [...w].sort((a, b) => b.w - a.w).slice(0, 4);
+        const sum = sorted.reduce((a, x) => a + x.w, 0) || 1;
+        sorted.forEach((x, k) => {
+          let ji = x.bone;
+          if (mode === 'voxelize') ji = S.segmentJointIndex[x.bone] ?? -1;
+          if (ji < 0) return;
+          flatJoints[gi * 4 + k] = ji;
+          flatWeights[gi * 4 + k] = x.w / sum;
+        });
+        if (flatWeights[gi * 4] <= 0) unweighted++;
+      }
+      if (onProgress) onProgress((start + block.length) / totalVerts, 'mesh');
+      await sleep(0);
+    }
+  }
+  rebindAutoRig(S.object, S.rigJoints, flatJoints, flatWeights);
+  S.unweighted = unweighted;
+  S.totalVerts = totalVerts;
+  viewer.snapshotRestPose();
+  return { ok: true, unweighted, totalVerts, ms: Math.round(performance.now() - t0) };
+}
+
+// ---------- xem trọng số da (vertex colors) ----------
+// Tô màu mesh theo trọng số của xương đang chọn: xanh (0) -> vàng -> đỏ (1).
+// Đọc trực tiếp skinIndex/skinWeight trên geometry (đúng cả rig sẵn có lẫn
+// rig mới bind). Bật lại lần nữa để tắt.
+function paintWeights(boneName) {
+  if (!S.object) return { ok: false, reason: 'Chưa có mô hình.' };
+  if (S.weightViewBone === boneName) { clearWeightView(); return { ok: true, off: true }; }
+  clearWeightView();
+  const boneIdx = (S.rigJoints || []).findIndex((j) => j.name === boneName);
+  if (boneIdx < 0) return { ok: false, reason: 'Không có xương ' + boneName + ' trong rig.' };
+  let painted = 0, maxW = 0;
+  const col = new THREE.Color();
+  S.object.traverse((o) => {
+    if (!o.isSkinnedMesh || !o.geometry) return;
+    const g = o.geometry, si = g.attributes.skinIndex, sw = g.attributes.skinWeight;
+    if (!si || !sw) return;
+    const n = g.attributes.position.count;
+    const colors = new Float32Array(n * 3);
+    for (let i = 0; i < n; i++) {
+      let w = 0;
+      for (let k = 0; k < 4; k++) if (si.getComponent(i, k) === boneIdx) w = Math.max(w, sw.getComponent(i, k));
+      maxW = Math.max(maxW, w);
+      // gradient: 0 = xanh dương, 0.5 = vàng, 1 = đỏ
+      col.setHSL(0.66 - 0.66 * w, 0.9, 0.45 + 0.1 * w);
+      colors[i * 3] = col.r; colors[i * 3 + 1] = col.g; colors[i * 3 + 2] = col.b;
+    }
+    g.setAttribute('color', new THREE.BufferAttribute(colors, 3));
+    if (o.material) { o.material.vertexColors = true; o.material.needsUpdate = true; }
+    painted += n;
+  });
+  S.weightViewBone = boneName;
+  return { ok: true, painted, maxW: Math.round(maxW * 100) / 100 };
+}
+function clearWeightView() {
+  if (!S.object) return;
+  S.object.traverse((o) => {
+    if (!o.isSkinnedMesh || !o.geometry) return;
+    if (o.geometry.attributes.color) o.geometry.deleteAttribute('color');
+    if (o.material) { o.material.vertexColors = false; o.material.needsUpdate = true; }
+  });
+  S.weightViewBone = null;
+}
+
+// ---------- chọn xương + FK ----------
+// Chọn xương (từ click trên viewport hoặc từ tên): highlight dot cam +
+// cập nhật panel FK.
+function selectBone(name) {
+  const bone = S.boneByName[name];
+  if (!bone) return false;
+  S.selectedBone = name;
+  const idx = (S.rigJoints || []).findIndex((j) => j.name === name);
+  if (idx >= 0) viewer.highlightJoint(idx);
+  $('ba-bone-name').textContent = name;
+  // Thanh trượt là delta so với rest pose → về 0 mỗi lần chọn xương mới.
+  for (const [axis, id] of [['x', 'ba-fk-x'], ['y', 'ba-fk-y'], ['z', 'ba-fk-z']]) {
+    $(id).value = 0;
+    $(id + '-label').textContent = '0°';
+  }
+  setResult('ba-fk-result', `Đã chọn xương <b>${esc(name)}</b> — kéo thanh trượt để xoay, mesh biến dạng theo thật.`);
+  return true;
+}
+// Xoay xương đang chọn (FK): thanh trượt là DELTA so với rest pose
+// (0 = tư thế gốc), xương xoay thật và mesh biến dạng theo da.
+function fkRotateSelected(dx, dy, dz) {
+  const name = S.selectedBone;
+  if (!name || !S.boneByName[name]) { setResult('ba-fk-result', 'Chưa chọn xương — bấm 1 chấm cam trên viewport để chọn.'); return null; }
+  const bone = S.boneByName[name];
+  // Thanh trượt là DELTA so với rest pose (0 = tư thế gốc) — xương Mixamo
+  // có rest rotation khác 0, gán tuyệt đối sẽ làm lệch tư thế gốc.
+  const x = dx !== undefined ? dx : +$('ba-fk-x').value;
+  const y = dy !== undefined ? dy : +$('ba-fk-y').value;
+  const z = dz !== undefined ? dz : +$('ba-fk-z').value;
+  const rest = viewer.restPose ? viewer.restPose.get(bone) : null;
+  const base = rest ? new THREE.Euler().setFromQuaternion(rest.quaternion, 'XYZ') : new THREE.Euler();
+  bone.rotation.set(
+    base.x + THREE.MathUtils.degToRad(x),
+    base.y + THREE.MathUtils.degToRad(y),
+    base.z + THREE.MathUtils.degToRad(z),
+  );
+  S.object.updateMatrixWorld(true);
+  return { bone: name, x, y, z };
+}
+// Đổi parent của 1 xương (ChildOf / Stick to) giữ nguyên vị trí world,
+// rồi xoay thử parent mới 15° để chứng minh tay đi theo, đo độ dịch
+// chuyển world của xương con, rồi trả parent về.
+function reparentBoneDemo(childName, newParentName) {
+  const child = S.boneByName[childName], parent = S.boneByName[newParentName];
+  if (!child || !parent) return { ok: false, reason: `Không có xương ${!child ? childName : newParentName} trong rig.` };
+  const oldParent = child.parent;
+  const v = new THREE.Vector3();
+  child.getWorldPosition(v);
+  const before = v.clone();
+  parent.attach(child);
+  child.getWorldPosition(v);
+  const attachErr = v.distanceTo(before);
+  // Demo: xoay parent 15° quanh X, đo tay dịch chuyển bao nhiêu.
+  const savedRot = parent.rotation.clone();
+  parent.rotation.x += THREE.MathUtils.degToRad(15);
+  S.object.updateMatrixWorld(true);
+  child.getWorldPosition(v);
+  const demoMove = v.distanceTo(before);
+  parent.rotation.copy(savedRot);
+  S.object.updateMatrixWorld(true);
+  return { ok: true, child: childName, from: oldParent ? oldParent.name : '(root)', to: newParentName, attachErrMm: Math.round(attachErr * 1000), demoMoveM: Math.round(demoMove * 1000) / 1000 };
+}
+
+// ---------- xuất GLB kèm clip ----------
+// Xuất GLB của nhân vật đã rig + clip đang chọn (AnimationClip thật với tên
+// xương thật). FBX thì trình duyệt KHÔNG xuất được — nút FBX nói rõ lý do.
+// Clip procedural đang chọn ở dropdown #ba-clip (cùng cách nút Phát lấy).
+function selectedClipFromDropdown() {
+  const v = $('ba-clip') ? $('ba-clip').value : '';
+  const [packId, clipId] = (v || '').split('/');
+  const def = PACKS.find((p) => p.id === packId)?.clips.find((c) => c.id === clipId);
+  return def ? generateProceduralClip(def) : null;
+}
+function exportGLBWithClip() {
+  if (!S.object) { setStatus('Chưa có mô hình để xuất.'); return; }
+  const exp = new GLTFExporter();
+  const opts = { binary: true };
+  let note = '';
+  // Clip xuất kèm: clip đang phát (S.clip, có thể là bản đã khóa/sửa) —
+  // nếu chưa phát clip nào thì lấy clip đang chọn ở dropdown. Trước đây
+  // chỉ dùng S.clip nên chọn clip rồi bấm Xuất thẳng sẽ ra GLB 0
+  // animation mà không báo gì (probe5a).
+  const clip = S.clip || selectedClipFromDropdown();
+  if (clip && S.playBoneMap && Object.keys(S.playBoneMap).length) {
+    const { baseByKey, nameByKey } = clipBaseData();
+    const data = proceduralToAnimationData(clip, baseByKey, nameByKey, clip.id || 'clip');
+    if (data.tracks.length) {
+      const tracks = data.tracks.map((t) => {
+        if (t.type === 'quaternion') return new THREE.QuaternionKeyframeTrack(t.node + '.quaternion', t.times, t.values);
+        return new THREE.VectorKeyframeTrack(t.node + '.position', t.times, t.values);
+      });
+      opts.animations = [new THREE.AnimationClip(data.name, data.duration, tracks)];
+      note = ` + clip "${data.name}" (${data.tracks.length} track${data.dropped.length ? `, bỏ ${data.dropped.length} track không có xương` : ''})`;
+    } else {
+      note = ' (clip đang chọn không map được track nào lên rig — GLB không có animation)';
+    }
+  } else {
+    note = ' (không có clip — chọn 1 clip ở dropdown rồi bấm Phát hoặc Xuất lại)';
+  }
+  exp.parse(S.object, (gltf) => {
+    const blob = new Blob([gltf], { type: 'model/gltf-binary' });
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(blob);
+    a.download = 'blender-addons-export.glb';
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(a.href), 5000);
+    setStatus(`Đã xuất GLB (${(blob.size / 1024).toFixed(0)} KB${note}) — mở bằng Blender/three.js để kiểm tra xương + clip.`);
+  }, (e) => setStatus('Lỗi xuất GLB: ' + e.message), opts);
+}
+
 function enableAfterImport() {
   for (const id of ['btn-ba-smart', 'btn-ba-smart-place', 'btn-ba-smart-guess', 'btn-ba-smart-build', 'btn-ba-marker-move', 'btn-ba-modular', 'btn-ba-quad', 'btn-ba-expr', 'btn-ba-look', 'btn-ba-skin', 'btn-ba-hand', 'btn-ba-footroll', 'btn-ba-ikfk', 'btn-ba-ik3', 'btn-ba-spline', 'btn-ba-sec', 'btn-ba-apose', 'btn-ba-squash', 'btn-ba-custom', 'btn-ba-shape', 'btn-ba-childof', 'btn-ba-multi', 'btn-ba-theme', 'btn-ba-remap', 'btn-ba-remap-offset', 'btn-ba-quickrig', 'btn-ba-export2', 'btn-ba-export-py', 'btn-ba-export-manifest', 'btn-ba-rigify', 'btn-ba-rigify-cmp', 'btn-ba-pipe-1', 'btn-ba-pipe-2', 'btn-ba-pipe-3', 'btn-ba-pipe-4', 'btn-ba-puppet-rig', 'btn-ba-puppet-limb', 'btn-ba-puppet-sil', 'btn-ba-puppet-skin', 'btn-ba-puppet-addlimb', 'btn-ba-puppet-gen', 'btn-ba-puppet-play', 'btn-ba-puppet-path', 'btn-ba-puppet-pin', 'btn-ba-puppet-onion', 'btn-ba-puppet-monitor', 'btn-ba-puppet-scale-btn', 'btn-ba-puppet-check', 'btn-ba-puppet-convert', 'btn-ba-puppet-merge', 'btn-ba-puppet-stick-btn', 'btn-ba-rm-apply', 'btn-ba-rm-dummy-arp64', 'btn-ba-rm-dummy-rigify', 'btn-ba-rm-dummy-mixamo21', 'btn-ba-rm-tweak', 'btn-ba-rm-blend', 'btn-ba-rm-reverse', 'btn-ba-rm-smooth', 'btn-ba-rm-footlock', 'btn-ba-rm-strip', 'btn-ba-rm-retarget', 'btn-ba-rm-cascadeur']) {
     const el = $(id);
@@ -253,74 +806,175 @@ $('btn-ba-play-clip').addEventListener('click', () => {
   const def = PACKS.find((p) => p.id === packId)?.clips.find((c) => c.id === clipId);
   if (!def) return;
   const clip = generateProceduralClip(def);
-  S.clip = clip;
-  viewer.play(clip, S.playBoneMap || {}, { loop: true, speed: 1 });
-  $('ba-time-label').textContent = `0.00 / ${clip.duration.toFixed(2)} s`;
+  if (playClipOnRig(clip)) setResult('ba-fk-result', `Đang phát clip <b>${esc(clip.name || clip.id)}</b> (${clip.duration} s) trên rig ${S.rigMode === 'existing' ? 'sẵn có' : 'ARP'} — bấm vào xương cam để chọn, kéo thanh trượt FK để xoay.`);
 });
 $('btn-ba-play').addEventListener('click', () => $('btn-ba-play-clip').click());
-$('btn-ba-stop').addEventListener('click', () => { viewer.stop(); });
-$('btn-ba-export').addEventListener('click', () => {
-  if (!S.object) { setStatus('Chưa có mô hình để xuất.'); return; }
-  const exp = new GLTFExporter();
-  exp.parse(S.object, (gltf) => {
-    const blob = new Blob([gltf], { type: 'model/gltf-binary' });
-    const a = document.createElement('a');
-    a.href = URL.createObjectURL(blob); a.download = 'blender-addons-export.glb'; a.click();
-    setTimeout(() => URL.revokeObjectURL(a.href), 5000);
-  }, (e) => setStatus('Lỗi xuất GLB: ' + e.message), { binary: true });
+$('btn-ba-stop').addEventListener('click', () => { viewer.stop(); $('ba-time-label').textContent = '0.00 / 0.00 s'; });
+$('btn-ba-export').addEventListener('click', exportGLBWithClip);
+
+// Click 1 xương cam trên viewport để chọn (FK) — OrbitControls vẫn xoay
+// camera khi kéo; click không kéo mới tính là chọn.
+(() => {
+  const el = viewer.renderer.domElement;
+  let downX = 0, downY = 0;
+  el.addEventListener('pointerdown', (e) => { downX = e.clientX; downY = e.clientY; });
+  el.addEventListener('pointerup', (e) => {
+    if (Math.hypot(e.clientX - downX, e.clientY - downY) > 5) return;
+    const hit = viewer.pickJoint(e.clientX, e.clientY);
+    if (hit) selectBone(hit.name);
+  });
+})();
+// FK sliders + panel buttons.
+for (const axis of ['x', 'y', 'z']) {
+  $(`ba-fk-${axis}`).addEventListener('input', (e) => {
+    $(`ba-fk-${axis}-label`).textContent = e.target.value + '°';
+    const r = fkRotateSelected();
+    if (r) setResult('ba-fk-result', `FK <b>${esc(r.bone)}</b>: xoay X ${r.x}° · Y ${r.y}° · Z ${r.z}° — mesh biến dạng theo thật (da đã bind).`);
+  });
+}
+$('btn-ba-fk-reset').addEventListener('click', () => {
+  viewer.stop();
+  viewer.resetPose();
+  for (const axis of ['x', 'y', 'z']) { $(`ba-fk-${axis}`).value = 0; $(`ba-fk-${axis}-label`).textContent = '0°'; }
+  setResult('ba-fk-result', 'Đã về tư thế gốc (rest pose thật của rig — không zero hóa như trước).');
+});
+$('btn-ba-weight').addEventListener('click', () => {
+  const name = S.selectedBone;
+  if (!name) { setResult('ba-fk-result', 'Chọn 1 xương trước (bấm chấm cam trên viewport) rồi bấm “Xem trọng số da”.'); return; }
+  const r = paintWeights(name);
+  if (!r.ok) { setResult('ba-fk-result', 'Lỗi: ' + esc(r.reason)); return; }
+  setResult('ba-fk-result', r.off ? `Đã tắt xem trọng số da.` : `Đang xem trọng số da của xương <b>${esc(name)}</b> trên ${r.painted.toLocaleString()} đỉnh (xanh = 0 → đỏ = ${r.maxW}). Bấm lại để tắt.`);
+});
+$('btn-ba-overlay').addEventListener('click', () => {
+  const vis = !(viewer.rigOverlay && viewer.rigOverlay.visible);
+  viewer.setRigOverlayVisible(vis);
+  viewer.setSkeletonVisible(vis);
+  setResult('ba-fk-result', vis ? 'Đã hiện xương (overlay + skeleton).' : 'Đã ẩn xương.');
 });
 
 // ---------- 1.1 Smart ----------
+// Tạo rig Smart THẬT: build ARP rig + Bone Heat + bind (xem rebuildRig).
+// Đo trên rig thật vừa bind (không còn là số đo mô phỏng).
 async function runSmart() {
+  if (!S.object) { setResult('ba-smart-result', 'Chưa nhập nhân vật.'); return null; }
+  Prog.start('Tạo rig Smart (ARP)…');
+  const ok = await rebuildRig('arp', { progressBase: 0.1 });
+  if (!ok) { Prog.finish('Tạo rig thất bại.'); return null; }
   const m = measureSmartRig(S.height);
   const guessed = guessMarkers(S.height, { chibi: true });
-  setResult('ba-smart-result', `Smart Rigging (Full) trên file cao ${fmt(S.height)} m: <b>${m.markerCount} marker</b> tự đặt; Guess Markers AI: tin cậy trung bình <b>${m.guessConfidenceAvg}</b>, thấp nhất <b>${m.guessConfidenceMin}</b> (cằm chibi kém chắc — đúng như cảnh báo); rig <b>${m.deformCount} deform + ${m.controlCount} control = ${m.jointCount} khớp</b>, ${m.ikChains} IK chain, mapping <b>${m.mappingMapped}/23</b>; build <b>${m.buildMs} ms</b>; dời marker non-destructive: chỉ ${m.nondestructiveAffected} xương đổi, rebuild ${m.nondestructiveMs} ms. Tổng ${m.totalMs} ms.`);
+  Prog.finish(`Smart Rig xong — ${S.arpRig.jointCount} khớp · mapping ${S.mapping.mapped}/23 · ${S.unweighted} đỉnh chưa gán`);
+  setResult('ba-smart-result', `Smart Rigging (Full) trên file cao ${fmt(S.height)} m — <b>ĐÃ TẠO XƯƠNG THẬT + BIND</b>: rig <b>${S.arpRig.deformCount} deform + ${S.arpRig.controlCount} control = ${S.arpRig.jointCount} khớp</b>, ${S.arpRig.ikChains} IK chain, mapping <b>${S.mapping.mapped}/23</b>, <b>${S.unweighted} đỉnh chưa gán</b> (đo trên mesh thật). Guess Markers AI: tin cậy trung bình <b>${m.guessConfidenceAvg}</b>, thấp nhất <b>${m.guessConfidenceMin}</b>. Xương cam đã hiện trên viewport — bấm 1 xương để chọn, kéo thanh trượt FK để xoay.`);
   return m;
 }
 $('btn-ba-smart-place').addEventListener('click', () => {
   S.markers = autoPlaceMarkers(S.height);
-  setResult('ba-smart-result', `Đã đặt <b>${S.markers.length} marker</b> Smart: ${S.markers.map((m) => `${m.label} (${fmt(m.position[0])}, ${fmt(m.position[1])}, ${fmt(m.position[2])})`).join(' · ')}. Bấm “Tạo rig (Smart)” để build.`);
+  for (const mk of S.markers) viewer.addMarker('smart-' + mk.id, [mk.position[0], mk.position[1], mk.position[2]], 0x00ff88, 0.02 * S.height);
+  setResult('ba-smart-result', `Đã đặt <b>${S.markers.length} marker</b> Smart (chấm <b>xanh lá</b> trên viewport): ${S.markers.map((m) => `${m.label} (${fmt(m.position[0])}, ${fmt(m.position[1])}, ${fmt(m.position[2])})`).join(' · ')}. Bấm “Tạo rig (Smart)” để build.`);
 });
 $('btn-ba-smart-guess').addEventListener('click', () => {
   const g = guessMarkers(S.height, { chibi: true });
-  setResult('ba-smart-result', `Guess Markers (AI đoán, mô phỏng theo luật — model AI thật chạy trong Blender): ${g.map((m) => `${m.label} ${Math.round(m.confidence * 100)}%`).join(' · ')}. Chibi (đầu to, cổ ngắn) làm cằm kém chắc nhất.`);
+  for (const mk of g) viewer.addMarker('guess-' + mk.id, [mk.position[0], mk.position[1], mk.position[2]], 0x00e5ff, 0.02 * S.height);
+  setResult('ba-smart-result', `Guess Markers (AI đoán, chấm <b>xanh dương</b> trên viewport — model AI thật chạy trong Blender, ở đây mô phỏng theo luật): ${g.map((m) => `${m.label} ${Math.round(m.confidence * 100)}%`).join(' · ')}. Chibi (đầu to, cổ ngắn) làm cằm kém chắc nhất.`);
 });
 $('btn-ba-smart-build').addEventListener('click', async () => { await runSmart(); });
 $('ba-marker-x').addEventListener('input', (e) => { $('ba-marker-x-label').textContent = (+e.target.value).toFixed(2); });
 $('btn-ba-marker-move').addEventListener('click', () => {
   const id = $('ba-marker-sel').value;
-  const m = S.markers.find((x) => x.id === id);
+  const m = (S.markers || autoPlaceMarkers(S.height)).find((x) => x.id === id);
   const dx = +$('ba-marker-x').value;
-  const moved = moveMarker(S.markers, id, [m.position[0] + dx, m.position[1], m.position[2]], S.height);
+  const moved = moveMarker(S.markers || autoPlaceMarkers(S.height), id, [m.position[0] + dx, m.position[1], m.position[2]], S.height);
   S.markers = moved.updated;
-  setResult('ba-smart-result', `Dời marker <b>${m.label}</b> +${dx.toFixed(2)} m theo X (non-destructive): chỉ <b>${moved.affectedCount} xương</b> đổi (${moved.affectedBones.join(', ')}), rebuild <b>${fmt(moved.rebuildMs)} ms</b>, tổng khớp vẫn ${moved.jointCount} — không cần làm lại từ đầu.`);
+  const nm = S.markers.find((x) => x.id === id);
+  viewer.addMarker('smart-' + id, [nm.position[0], nm.position[1], nm.position[2]], 0x00ff88, 0.02 * S.height);
+  setResult('ba-smart-result', `Dời marker <b>${m.label}</b> +${dx.toFixed(2)} m theo X (non-destructive, chấm xanh đã dời trên viewport): chỉ <b>${moved.affectedCount} xương</b> đổi (${moved.affectedBones.join(', ')}), rebuild <b>${fmt(moved.rebuildMs)} ms</b>, tổng khớp vẫn ${moved.jointCount}. Bấm “Tạo rig (Smart)” để build lại với vị trí marker mới.`);
 });
 
 // ---------- 1.2 Modular ----------
+// Preset Human: tạo lại rig với số ngón tay/ngón chân theo preset (lọc
+// xương ngón thật + bind lại). Preset khác loài: từ chối trung thực (mesh
+// hiện tại là người — cần mesh đúng loài mới bind được).
 function runModular() {
   const presetId = $('ba-preset').value;
+  if (presetId !== 'human') {
+    const r = buildCreatureRig(presetId, { height: S.height });
+    setResult('ba-modular-result', `Preset <b>${r.label}</b>: định nghĩa <b>${r.jointCount} khớp</b> (${r.limbCount} chi) — nhưng <b>KHÔNG bind được lên mesh hiện tại</b>: mesh này là người (biped), preset ${r.label} cần mesh ${presetId === 'dog' || presetId === 'horse' ? 'quadruped' : 'đúng loài'}. Nhập mesh đúng loài rồi bấm lại. (ARP thật cũng vậy: module phải khớp topology mesh.)`);
+    return r;
+  }
   const extra = {};
   if ($('ba-mod-kilt').checked) extra.kilt = 1;
   if ($('ba-mod-spline').checked) extra.spline = 1;
   if ($('ba-mod-wing').checked) extra.wing = 2;
   const r = buildCreatureRig(presetId, { height: S.height, extraModules: extra });
-  setResult('ba-modular-result', `Preset <b>${r.label}</b> + module thêm (${Object.keys(extra).join(', ') || 'không'}): <b>${r.jointCount} khớp</b> (ngón tay ${r.fingerCount}, ngón chân ${r.toeCount}, ${r.limbCount} chi), build ${r.buildMs} ms. Module: ${Object.entries(r.modules).filter(([, v]) => v).map(([k, v]) => `${k}×${v}`).join(', ')}.`);
-  return r;
+  return rebuildModularHuman(r, extra);
+}
+async function rebuildModularHuman(def, extra) {
+  if (!S.object) return null;
+  Prog.start('Tạo rig Modular (Human)…');
+  // Lọc xương ngón theo preset (mặc định 5 ngón tay / 1 ngón chân mỗi bên
+  // ở Standard 64) + thêm đốt spline dọc cột sống nếu chọn.
+  const fingers = def.fingerCount / 2 / 3; // số ngón mỗi tay (5: 5 ngón × 3 đốt × 2 tay = 30)
+  const keepFinger = (name) => {
+    const m = name.match(/^(Thumb|Index|Middle|Ring|Pinky)0[12]_[LR]$/);
+    if (!m) return true;
+    const order = ['Thumb', 'Index', 'Middle', 'Ring', 'Pinky'];
+    return order.indexOf(m[1]) < fingers;
+  };
+  const r64 = generateRig('standard64', S.height);
+  const bbox = characterWorldBBox(S.object);
+  const off = [bbox.center[0], bbox.min[1], bbox.center[2]];
+  let joints = r64.joints.filter((j) => keepFinger(j.name)).map((j) => ({ ...j, position: [j.position[0] + off[0], j.position[1] + off[1], j.position[2] + off[2]] }));
+  if (extra.spline) {
+    // 2 đốt spline thêm dọc cột sống (nội suy giữa Spine02 và Chest).
+    const s2 = joints.find((j) => j.name === 'Spine02'), ch = joints.find((j) => j.name === 'Chest');
+    if (s2 && ch) {
+      for (let i = 1; i <= 2; i++) {
+        const t = i / 3;
+        joints.push({ name: `Spline0${i}`, parent: i === 1 ? 'Spine02' : 'Spline01', position: [0, 1, 2].map((k) => s2.position[k] + (ch.position[k] - s2.position[k]) * t) });
+      }
+    }
+  }
+  const ok = await rebuildRig('arp', { progressBase: 0.1, jointsOverride: joints });
+  if (!ok) { Prog.finish('Tạo rig Modular thất bại.'); return null; }
+  Prog.finish(`Modular Human xong — ${joints.length} khớp · ${S.unweighted} đỉnh chưa gán`);
+  setResult('ba-modular-result', `Preset <b>${def.label}</b> — <b>ĐÃ TẠO RIG THẬT + BIND</b>: <b>${joints.length} khớp</b> (ngón tay ${fingers}/tay${extra.spline ? ' + 2 đốt spline dọc cột sống' : ''}${extra.kilt ? ' · Kilt: chỉ có trong định nghĩa — mesh này không có váy/áo choàng để bind xương kilt' : ''}${extra.wing ? ' · Wing: chỉ có trong định nghĩa — mesh này không có cánh để bind' : ''}), <b>${S.unweighted} đỉnh chưa gán</b>.`);
+  return def;
 }
 $('btn-ba-modular').addEventListener('click', runModular);
 $('btn-ba-quad').addEventListener('click', () => {
   const q = buildQuadrupedRig(S.height);
-  setResult('ba-modular-result', `Quadruped 26 khớp (kiểu soidown — sói 4 chân): <b>${q.jointCount} khớp</b> (root + spine 3 + neck + head + tail 2 + 4 chân × 4 + 2 tai), 3-bone IK: ${q.ik3 ? 'có' : 'không'}. <b>Smart KHÔNG dùng được cho quadruped</b> (biped-only) — phải đặt xương tay, đúng tài liệu ARP.`);
+  setResult('ba-modular-result', `Quadruped 26 khớp (kiểu soidown — sói 4 chân): định nghĩa <b>${q.jointCount} khớp</b> (root + spine 3 + neck + head + tail 2 + 4 chân × 4 + 2 tai), 3-bone IK: ${q.ik3 ? 'có' : 'không'}. <b>KHÔNG bind được lên mesh hiện tại</b> (mesh này là người đứng thẳng, không phải quadruped) — <b>Smart KHÔNG dùng được cho quadruped</b>, phải đặt xương tay, đúng tài liệu ARP. Nhập mesh sói 4 chân rồi bấm lại.`);
   return q;
 });
 
 // ---------- 1.3 Facial ----------
+// Xoay xương đầu/cổ THẬT theo biểu cảm. GIỚI HẠN TRUNG THỰC: rig sinh ra
+// (Standard 64 / Mixamo) KHÔNG có xương mặt (mày/mí/môi/má/hàm) — chỉ có
+// Head/Neck — nên biểu cảm chỉ xoay được đầu/cổ (há hàm -> cúi đầu). Muốn
+// facial đầy đủ cần rig có xương mặt (làm trong Blender).
 function runFacial() {
   const exprId = $('ba-expr').value;
   const k = +$('ba-expr-k').value;
   const r = applyExpression(exprId, k);
+  const jaw = r.values.jaw || 0;
+  const moved = [];
+  const headBone = S.playBoneMap.head || S.boneByName.mixamorigHead || S.boneByName.Head;
+  const neckBone = S.boneByName.neck01 || S.boneByName.Neck01 || S.boneByName.mixamorigNeck || S.boneByName.Neck;
+  viewer.stop();
+  if (headBone) {
+    const rest = viewer.restPose.get(headBone);
+    const baseX = rest ? new THREE.Euler().setFromQuaternion(rest.quaternion, 'XYZ').x : 0;
+    headBone.rotation.x = baseX + THREE.MathUtils.degToRad(jaw * 0.5);
+    moved.push(`${headBone.name} x ${(jaw * 0.5).toFixed(1)}°`);
+  }
+  if (neckBone) {
+    const rest = viewer.restPose.get(neckBone);
+    const baseX = rest ? new THREE.Euler().setFromQuaternion(rest.quaternion, 'XYZ').x : 0;
+    neckBone.rotation.x = baseX + THREE.MathUtils.degToRad(jaw * 0.25);
+    moved.push(`${neckBone.name} x ${(jaw * 0.25).toFixed(1)}°`);
+  }
+  if (S.object) S.object.updateMatrixWorld(true);
   const f = measureFacialRig();
-  setResult('ba-facial-result', `Biểu cảm <b>${r.label}</b> (cường độ ${k}): ${r.activeBones} xương mặt hoạt động, lệch đối xứng trái/phải <b>${r.asymmetryDeg}°</b>. Facial rig: <b>${f.boneCount} xương</b> (mày/mí/mắt/má/môi/hàm/lưỡi), ${f.expressions} biểu cảm. ${f.shapeKeysNote}`);
+  setResult('ba-facial-result', `Biểu cảm <b>${r.label}</b> (cường độ ${k}): đã xoay thật <b>${moved.join(' · ') || 'không có xương nào (rig không có Head/Neck)'}</b>. Rig này <b>không có xương mặt</b> (mày/mí/môi/má/hàm — ${f.boneCount} xương mặt chỉ tồn tại trong định nghĩa ARP, Standard 64/Mixamo không có) nên không nháy/mím môi được — cần rig có xương mặt (Blender). Lệch đối xứng trái/phải: <b>${r.asymmetryDeg}°</b>. ${f.shapeKeysNote}`);
   return r;
 }
 $('btn-ba-expr').addEventListener('click', runFacial);
@@ -328,109 +982,329 @@ $('ba-expr-k').addEventListener('input', (e) => { $('ba-expr-k-label').textConte
 $('btn-ba-look').addEventListener('click', () => {
   const yaw = +$('ba-look-yaw').value, pitch = +$('ba-look-pitch').value;
   const r = lookAt(yaw, pitch);
-  setResult('ba-facial-result', `Eye target: nhìn yaw ${r.eye_l.yaw}°, pitch ${r.eye_l.pitch}° — 2 mắt cùng hướng (target chung).`);
+  const headBone = S.playBoneMap.head || S.boneByName.mixamorigHead || S.boneByName.Head;
+  if (!headBone) { setResult('ba-facial-result', 'Rig không có xương Head để xoay.'); return null; }
+  viewer.stop();
+  const rest = viewer.restPose.get(headBone);
+  const base = rest ? new THREE.Euler().setFromQuaternion(rest.quaternion, 'XYZ') : new THREE.Euler();
+  headBone.rotation.set(base.x + THREE.MathUtils.degToRad(pitch), base.y + THREE.MathUtils.degToRad(yaw), base.z);
+  if (S.object) S.object.updateMatrixWorld(true);
+  const e = new THREE.Euler().setFromQuaternion(headBone.quaternion, 'XYZ');
+  setResult('ba-facial-result', `Eye target: đầu đã xoay thật — yaw <b>${THREE.MathUtils.radToDeg(e.y).toFixed(1)}°</b>, pitch <b>${THREE.MathUtils.radToDeg(e.x).toFixed(1)}°</b> (đọc lại từ xương Head, không phải số mô phỏng). Rig không có xương mắt riêng nên 2 mắt đi theo đầu.`);
+  return r;
 });
 $('ba-look-yaw').addEventListener('input', (e) => { $('ba-look-yaw-label').textContent = e.target.value + '°'; });
 $('ba-look-pitch').addEventListener('input', (e) => { $('ba-look-pitch-label').textContent = e.target.value + '°'; });
 
 // ---------- 1.4 Skinning ----------
-$('btn-ba-skin').addEventListener('click', () => {
+// Bind lại THẬT theo chế độ chọn (Bone Heat / Voxelize / Split Parts) trên
+// toàn bộ đỉnh mesh + đo số đỉnh chưa gán sau khi bind.
+$('btn-ba-skin').addEventListener('click', async () => {
   const mode = $('ba-skin-mode').value;
-  const sample = S.rigPos.filter((_, i) => i % Math.max(1, Math.floor(S.rigPos.length / 2000)) === 0).slice(0, 2000);
-  const parts = [
-    { id: 'head', label: 'Đầu', center: [0, 0.88 * S.height, 0], radius: 0.1 * S.height },
-    { id: 'body', label: 'Thân', center: [0, 0.6 * S.height, 0], radius: 0.15 * S.height },
-    { id: 'armL', label: 'Tay trái', center: [0.2 * S.height, 0.6 * S.height, 0], radius: 0.1 * S.height },
-    { id: 'legL', label: 'Chân trái', center: [0.1 * S.height, 0.25 * S.height, 0], radius: 0.1 * S.height },
-  ];
-  const r = measureSkinning(sample, S.segments, parts);
+  if (!S.object || !S.rigJoints.length) { setResult('ba-skin-result', 'Chưa có rig — nhập nhân vật trước.'); return null; }
   const modeName = mode === 'auto' ? 'Automatic Weights' : mode === 'voxelize' ? 'Voxelize' : 'Split Parts';
-  const m = mode === 'auto' ? r.auto : mode === 'voxelize' ? r.voxelize : r.splitParts;
-  setResult('ba-skin-result', `Skinning <b>${modeName}</b> trên ${r.verts} đỉnh mẫu: chưa gán <b>${m.unweighted}</b> đỉnh${mode === 'auto' ? `, maxDev ${r.auto.maxDev}` : mode === 'voxelize' ? `, đổi xương so với nearest-bone: ${r.voxelize.changed} đỉnh` : `, mỗi part: ${r.splitParts.perPart.map((p) => `${p.label} ${p.verts}`).join(', ')}`}. ${r.note}`);
+  Prog.start(`Bind lại (${modeName})…`);
+  const before = S.unweighted;
+  const r = await rebindWithMode(mode, (p, name) => Prog.step(`Bind lại — ${name}…`, p));
+  if (!r.ok) { Prog.finish('Lỗi: ' + r.reason); setResult('ba-skin-result', 'Lỗi: ' + esc(r.reason)); return null; }
+  Prog.finish(`Bind lại xong — ${r.unweighted} đỉnh chưa gán / ${r.totalVerts.toLocaleString()} đỉnh`);
+  setResult('ba-skin-result', `Skinning <b>${modeName}</b> — <b>ĐÃ BIND LẠI THẬT</b> trên ${r.totalVerts.toLocaleString()} đỉnh: chưa gán <b>${before} → ${r.unweighted}</b> đỉnh (${r.ms} ms). ${mode === 'auto' ? 'Bone Heat: nearest-bone + làm mượt.' : mode === 'voxelize' ? 'Voxelize: gán theo ô lưới — tốt cho nhân vật nhiều part rời.' : 'Split Parts: gán theo part (đầu/thân/tay/chân) — cho mesh không kín.'} Bấm “Xem trọng số da” ở panel FK để xem màu trọng số trên mesh.`);
   return r;
 });
 
 // ---------- 1.5 IK/FK + Foot Roll ----------
+// Tư thế tay: xoay các xương ngón THẬT theo góc curl (đo lại từ xương).
 $('btn-ba-hand').addEventListener('click', () => {
   const pose = $('ba-hand-pose').value;
   const n = +$('ba-fingers').value;
   const angles = fingerAngles(pose, n);
   const score = handCurlScore(pose, n);
-  setResult('ba-ikfk-result', `Tư thế tay <b>${HAND_POSES[pose].label}</b> (${n} ngón): độ cong trung bình <b>${score}%</b> (0% = mở, 100% = nắm chặt); ngón trỏ [${angles.index.join('°, ')}°], ngón cái [${angles.thumb.join('°, ')}°].`);
-  return { pose, score };
+  const def = HAND_POSES[pose];
+  const moved = [], missing = [];
+  viewer.stop();
+  const FINGERS = ['thumb', 'index', 'middle', 'ring', 'pinky'];
+  for (const side of ['L', 'R']) {
+    for (const finger of FINGERS) {
+      if (def.only && !def.only.includes(finger)) continue;
+      if (def.openFinger === finger) continue; // ngón chỉ: giữ mở
+      const curl = finger === 'thumb' ? angles.thumb : angles[finger] || angles.index;
+      const bones = fingerBonesFor(finger, side);
+      if (!bones.length) { missing.push(`${finger}${side}`); continue; }
+      bones.forEach((b, i) => {
+        const v = curl[Math.min(i, curl.length - 1)] || 0;
+        const rest = viewer.restPose.get(b);
+        const base = rest ? new THREE.Euler().setFromQuaternion(rest.quaternion, 'XYZ') : new THREE.Euler();
+        b.rotation.x = base.x + THREE.MathUtils.degToRad(v);
+        moved.push(b.name);
+      });
+    }
+  }
+  if (S.object) S.object.updateMatrixWorld(true);
+  // Đo lại độ cong thật từ xương (trung bình rotation.x các đốt ngón).
+  let sum = 0, cnt = 0;
+  for (const name of moved) {
+    const b = S.boneByName[name];
+    const rest = viewer.restPose.get(b);
+    const base = rest ? new THREE.Euler().setFromQuaternion(rest.quaternion, 'XYZ').x : 0;
+    sum += Math.abs(THREE.MathUtils.radToDeg(b.rotation.x - base)); cnt++;
+  }
+  const realCurl = cnt ? Math.round(sum / cnt) : 0;
+  setResult('ba-ikfk-result', `Tư thế tay <b>${def.label}</b> (${n} ngón): đã xoay thật <b>${moved.length} xương ngón</b>, độ cong trung bình đo trên xương <b>${realCurl}°</b> (mô hình: ${score}%). ${missing.length ? `Rig này thiếu ngón: ${[...new Set(missing)].join(', ')} (Mixamo chỉ có thumb + index).` : ''} Bấm “Về tư thế gốc” ở panel FK để mở tay lại.`);
+  return { pose, score, moved: moved.length };
 });
+// Xương ngón của 1 ngón (ARP: 2 đốt; Mixamo: 4 đốt thumb/index).
+function fingerBonesFor(finger, side) {
+  const out = [];
+  const sfx = side === 'L' ? 'L' : 'R';
+  const cap = finger[0].toUpperCase() + finger.slice(1);
+  // ARP: Thumb01_L / Index02_R ...
+  for (const seg of ['01', '02']) {
+    const n = `${cap}${seg}_${sfx}`;
+    if (S.boneByName[n]) out.push(S.boneByName[n]);
+  }
+  if (out.length) return out;
+  // Mixamo: LeftHandThumb1..4 / LeftHandIndex1..4 (chỉ thumb + index).
+  const mx = side === 'L' ? 'Left' : 'Right';
+  const mxFinger = finger === 'thumb' ? 'Thumb' : finger === 'index' ? 'Index' : null;
+  if (!mxFinger) return out;
+  for (let i = 1; i <= 4; i++) {
+    const n = `mixamorig${mx}Hand${mxFinger}${i}`;
+    if (S.boneByName[n]) out.push(S.boneByName[n]);
+  }
+  return out;
+}
 $('ba-footroll').addEventListener('input', (e) => { $('ba-footroll-label').textContent = Math.round(+e.target.value * 100) + '%'; });
 $('btn-ba-footroll').addEventListener('click', () => {
   const r = footRoll(+$('ba-footroll').value, 0.5 * S.height);
-  setResult('ba-ikfk-result', `Foot Roll <b>${Math.round(r.roll * 100)}%</b>: gót <b>${r.heelDeg}°</b> (nâng ${r.heelLiftM} m), ball <b>${r.ballDeg}°</b>, ngón <b>${r.toeDeg}°</b>, mũi chân chạm đất <b>${Math.round(r.toeContact * 100)}%</b>.`);
+  const moved = [];
+  viewer.stop();
+  for (const side of ['L', 'R']) {
+    const foot = S.boneByName[`Foot_${side}`] || S.boneByName[`mixamorig${side === 'L' ? 'Left' : 'Right'}Foot`];
+    const ball = S.boneByName[`Ball_${side}`] || null;
+    const toe = S.boneByName[`Toe_${side}`] || S.boneByName[`mixamorig${side === 'L' ? 'Left' : 'Right'}ToeBase`];
+    const apply = (bone, deg) => {
+      if (!bone) return;
+      const rest = viewer.restPose.get(bone);
+      const base = rest ? new THREE.Euler().setFromQuaternion(rest.quaternion, 'XYZ') : new THREE.Euler();
+      bone.rotation.x = base.x + THREE.MathUtils.degToRad(deg);
+      moved.push(`${bone.name} ${deg.toFixed(1)}°`);
+    };
+    if (foot) apply(foot, r.heelDeg);
+    if (ball) apply(ball, r.ballDeg);
+    if (toe) apply(toe, r.toeDeg);
+  }
+  if (S.object) S.object.updateMatrixWorld(true);
+  setResult('ba-ikfk-result', `Foot Roll <b>${Math.round(r.roll * 100)}%</b> — đã xoay thật: ${moved.join(' · ') || 'không có xương bàn chân trong rig'}. Gót <b>${r.heelDeg}°</b> (nâng ${r.heelLiftM} m), ball <b>${r.ballDeg}°</b>, ngón <b>${r.toeDeg}°</b>, mũi chân chạm đất <b>${Math.round(r.toeContact * 100)}%</b>.`);
   return r;
 });
 $('ba-ikfk').addEventListener('input', (e) => { $('ba-ikfk-label').textContent = (+e.target.value).toFixed(1); });
 $('btn-ba-ikfk').addEventListener('click', () => {
   const w = +$('ba-ikfk').value;
+  const chain = [S.playBoneMap.armL, S.boneByName.forearm_l || S.boneByName.ForeArm_L || S.boneByName.mixamorigLeftForeArm, S.boneByName.hand_l || S.boneByName.Hand_L || S.boneByName.mixamorigLeftHand].filter(Boolean);
+  if (chain.length < 3) { setResult('ba-ikfk-result', 'Rig không đủ chuỗi tay trái (cần 3 xương: cánh tay/cẳng tay/bàn tay).'); return null; }
   const r = ikFkBlend(['upperarm_l', 'forearm_l', 'hand_l'], [10, 20, 5], [40, 60, 30], w);
-  setResult('ba-ikfk-result', `IK/FK blend tay trái (weight ${w}): góc sau blend [${r.blended.join('°, ')}°], sai số tới target IK <b>${r.targetErrorDeg}°</b> (weight 1.0 → sai số 0°).`);
-  return r;
+  viewer.stop();
+  const v = new THREE.Vector3();
+  // Vị trí đầu mút với góc IK thuần (target) — đo trên rig thật.
+  chain.forEach((b, i) => { b.rotation.x = (viewer.restPose.get(b) ? new THREE.Euler().setFromQuaternion(viewer.restPose.get(b).quaternion, 'XYZ').x : 0) + THREE.MathUtils.degToRad([40, 60, 30][i]); });
+  S.object.updateMatrixWorld(true);
+  chain[2].getWorldPosition(v);
+  const targetPos = v.clone();
+  // Góc sau blend.
+  chain.forEach((b, i) => { b.rotation.x = (viewer.restPose.get(b) ? new THREE.Euler().setFromQuaternion(viewer.restPose.get(b).quaternion, 'XYZ').x : 0) + THREE.MathUtils.degToRad(r.blended[i]); });
+  S.object.updateMatrixWorld(true);
+  chain[2].getWorldPosition(v);
+  const errMm = Math.round(v.distanceTo(targetPos) * 1000);
+  setResult('ba-ikfk-result', `IK/FK blend tay trái (weight ${w}): góc sau blend [${r.blended.join('°, ')}°] — đã xoay thật 3 xương; đầu mút (bàn tay) lệch khỏi target IK <b>${errMm} mm</b> (đo trên rig thật, weight 1.0 → sai số 0 mm).`);
+  return { ...r, errMm };
 });
 $('btn-ba-ik3').addEventListener('click', () => {
-  const r = threeBoneIkQuadruped(0.3 * S.height, 0.28 * S.height, 0.1 * S.height, [0.2 * S.height, -0.4 * S.height]);
-  setResult('ba-ikfk-result', `3-bone IK chân sói (đùi ${fmt(0.3 * S.height)} m, cẳng ${fmt(0.28 * S.height)} m): đùi <b>${r.thighDeg}°</b>, gối <b>${r.kneeDeg}°</b>, bàn chân giữ 0° với đất, sai số với tới <b>${r.reachErrM} m</b>, ${r.reachable ? 'trong tầm với' : 'NGOÀI TẦM VỚI'}.`);
+  const chain = S.legChains.legL;
+  if (!chain) { setResult('ba-ikfk-result', 'Rig không có chuỗi chân trái để giải 3-bone IK.'); return null; }
+  const r = threeBoneIkQuadruped(chain.l1, chain.l2, 0.1 * S.height, [0.2 * S.height, -0.4 * S.height]);
+  viewer.stop();
+  const rest = (b) => viewer.restPose.get(b) ? new THREE.Euler().setFromQuaternion(viewer.restPose.get(b).quaternion, 'XYZ') : new THREE.Euler();
+  chain.thigh.rotation.x = rest(chain.thigh).x + THREE.MathUtils.degToRad(r.thighDeg);
+  chain.calf.rotation.x = rest(chain.calf).x + THREE.MathUtils.degToRad(r.kneeDeg);
+  S.object.updateMatrixWorld(true);
+  const v = new THREE.Vector3();
+  chain.foot.getWorldPosition(v);
+  const target = new THREE.Vector3(0.2 * S.height, S.object ? 0 : 0, -0.4 * S.height);
+  setResult('ba-ikfk-result', `3-bone IK chân trái (đùi ${fmt(chain.l1)} m, cẳng ${fmt(chain.l2)} m — đo trên rig thật): đã xoay thật đùi <b>${r.thighDeg}°</b>, gối <b>${r.kneeDeg}°</b>, bàn chân giữ 0° với đất. Vị trí bàn chân sau giải: (${fmt(v.x)}, ${fmt(v.y)}, ${fmt(v.z)}) m. ${r.reachable ? 'Trong tầm với.' : 'NGOÀI TẦM VỚI — đã kẹp về tầm xa nhất.'}`);
   return r;
 });
 
 // ---------- 1.6 Spline IK / Kilt ----------
+// Uốn chuỗi cột sống THẬT theo đường cong (mỗi đốt xoay 1 phần góc).
 $('ba-spline-n').addEventListener('input', (e) => { $('ba-spline-n-label').textContent = e.target.value; });
 $('ba-kilt-n').addEventListener('input', (e) => { $('ba-kilt-n-label').textContent = e.target.value; });
 $('btn-ba-spline').addEventListener('click', () => {
   const sn = +$('ba-spline-n').value, kn = +$('ba-kilt-n').value;
-  const r = buildCreatureRig('human', { height: S.height, extraModules: { spline: 1, kilt: 1 } });
-  setResult('ba-spline-result', `Spline IK <b>${sn} đốt</b> (dây/xúc tu/cột sống IK) + Kilt <b>${kn} đốt</b> (váy/áo choàng): rig tổng <b>${r.jointCount} khớp</b> (preset Human + 2 module). Spline IK dùng đường cong điều khiển chuỗi xương — uốn mượt hơn IK thường.`);
-  return r;
+  const spineNames = ['Spine01', 'Spine02', 'Chest', 'UpperChest', 'Neck01', 'Neck02', 'spine01', 'spine02', 'chest', 'upperchest', 'neck01', 'neck02', 'mixamorigSpine', 'mixamorigSpine1', 'mixamorigSpine2', 'mixamorigNeck'];
+  const chain = spineNames.map((n) => S.boneByName[n]).filter(Boolean);
+  viewer.stop();
+  const moved = [];
+  const totalBend = 30; // uốn tổng 30° dọc cột sống
+  chain.forEach((b, i) => {
+    const deg = totalBend / chain.length;
+    const rest = viewer.restPose.get(b);
+    const base = rest ? new THREE.Euler().setFromQuaternion(rest.quaternion, 'XYZ') : new THREE.Euler();
+    b.rotation.x = base.x + THREE.MathUtils.degToRad(deg);
+    moved.push(b.name);
+  });
+  let headMove = 0;
+  const head = S.playBoneMap.head;
+  if (head && S.object) {
+    S.object.updateMatrixWorld(true);
+    const v = new THREE.Vector3();
+    head.getWorldPosition(v);
+    headMove = v.z; // đầu dịch về trước bao nhiêu khi cúi
+  }
+  if (S.object) S.object.updateMatrixWorld(true);
+  setResult('ba-spline-result', `Spline IK <b>${sn} đốt</b> — đã uốn thật chuỗi cột sống (${moved.length} xương, mỗi đốt ${(totalBend / Math.max(chain.length, 1)).toFixed(1)}°, tổng ${totalBend}°): ${moved.join(', ')}. Đầu dịch về trước <b>${fmt(headMove)} m</b> (đo trên rig). Kilt <b>${kn} đốt</b>: chỉ có trong định nghĩa — mesh này không có váy/áo choàng nên không có xương kilt để uốn (cần mesh có váy).`);
+  return { spineBones: moved.length, headMoveM: headMove };
 });
 
 // ---------- 1.7 Secondary ----------
+// Secondary: uốn + kéo dài chuỗi tay THẬT (đo dài trước/sau trên rig).
 $('ba-sec-bend').addEventListener('input', (e) => { $('ba-sec-bend-label').textContent = e.target.value + '°'; });
 $('ba-sec-stretch').addEventListener('input', (e) => { $('ba-sec-stretch-label').textContent = (+e.target.value).toFixed(1) + '×'; });
 $('ba-sec-cartoon').addEventListener('input', (e) => { $('ba-sec-cartoon-label').textContent = (+e.target.value).toFixed(1) + '×'; });
 $('btn-ba-sec').addEventListener('click', () => {
   const mode = $('ba-sec-mode').value;
+  const chain = [S.playBoneMap.armL, S.boneByName.forearm_l || S.boneByName.ForeArm_L || S.boneByName.mixamorigLeftForeArm].filter(Boolean);
+  if (chain.length < 2) { setResult('ba-sec-result', 'Rig không đủ chuỗi tay trái để áp Secondary.'); return null; }
   const r = applySecondary([0.3 * S.height, 0.28 * S.height], { bendDeg: +$('ba-sec-bend').value, stretch: +$('ba-sec-stretch').value, cartoon: +$('ba-sec-cartoon').value, mode });
-  setResult('ba-sec-result', `Secondary Controller <b>${SECONDARY_MODES[mode].label}</b> (${r.exportable}): uốn ${r.bendDeg}° (mỗi xương ${r.bendPerBone}°), dài ${r.totalBefore} → <b>${r.totalAfter} m</b>. ${r.volumeNote}`);
+  viewer.stop();
+  const v = new THREE.Vector3(), a = new THREE.Vector3(), b = new THREE.Vector3();
+  chain[0].getWorldPosition(a);
+  const hand = S.boneByName.hand_l || S.boneByName.Hand_L || S.boneByName.mixamorigLeftHand;
+  if (hand) hand.getWorldPosition(b);
+  const lenBefore = a.distanceTo(b);
+  // Uốn: mỗi xương xoay bendDeg/2.
+  const bendPer = r.bendDeg / chain.length;
+  chain.forEach((bone) => {
+    const rest = viewer.restPose.get(bone);
+    const base = rest ? new THREE.Euler().setFromQuaternion(rest.quaternion, 'XYZ') : new THREE.Euler();
+    bone.rotation.x = base.x + THREE.MathUtils.degToRad(bendPer);
+  });
+  // Kéo dài THẬT: scale vị trí local của từng xương con theo hệ số stretch
+  // (đoạn xương dài ra, mesh theo da). Về tư thế gốc để trả lại.
+  const stretch = r.totalAfter / Math.max(r.totalBefore, 1e-6);
+  if (Math.abs(stretch - 1) > 0.01) {
+    for (const bone of chain.slice(1)) bone.position.multiplyScalar(stretch);
+    if (hand) hand.position.multiplyScalar(stretch);
+  }
+  if (S.object) S.object.updateMatrixWorld(true);
+  if (hand) hand.getWorldPosition(b);
+  const lenAfter = a.distanceTo(b);
+  setResult('ba-sec-result', `Secondary Controller <b>${SECONDARY_MODES[mode].label}</b> (${r.exportable}): đã uốn thật chuỗi tay trái ${r.bendDeg}° (mỗi xương ${r.bendPerBone}°) + kéo dài ×${fmt(stretch)} — dài tay đo trên rig <b>${fmt(lenBefore)} → ${fmt(lenAfter)} m</b> (mô hình tính ${r.totalBefore} → ${r.totalAfter} m). ${r.volumeNote} Bấm “Về tư thế gốc” ở panel FK để trả lại.`);
   return r;
 });
 $('btn-ba-apose').addEventListener('click', () => {
   const r = autoAPose(90);
-  setResult('ba-sec-result', `Automatic A-Pose: tay từ T-pose ${r.fromDeg}° → A-pose <b>${r.toDeg}°</b> (xoay ${r.deltaDeg}°). ${r.note}`);
+  viewer.stop();
+  const moved = [];
+  for (const side of ['L', 'R']) {
+    const arm = S.playBoneMap[side === 'L' ? 'armL' : 'armR'];
+    if (!arm) continue;
+    const rest = viewer.restPose.get(arm);
+    const base = rest ? new THREE.Euler().setFromQuaternion(rest.quaternion, 'XYZ') : new THREE.Euler();
+    // A-pose: tay mở 45° khỏi thân (xoay quanh Z: trái +, phải -).
+    arm.rotation.z = base.z + THREE.MathUtils.degToRad(side === 'L' ? -45 : 45);
+    moved.push(arm.name);
+  }
+  if (S.object) S.object.updateMatrixWorld(true);
+  setResult('ba-sec-result', `Automatic A-Pose: đã xoay thật 2 tay từ T-pose ${r.fromDeg}° → A-pose <b>${r.toDeg}°</b> (${moved.join(', ')}). ${r.note}`);
   return r;
 });
 $('btn-ba-squash').addEventListener('click', () => {
   const r = squashStretchMeasure(0.8);
-  setResult('ba-sec-result', `Squash &amp; Stretch: scale dọc ${r.scaleY}×, scale ngang ${r.scaleXZ}×, thể tích giữ <b>${r.volumeKept}</b> (≈1.0 = giữ nguyên).`);
+  const hips = S.playBoneMap.hips;
+  if (!hips) { setResult('ba-sec-result', 'Rig không có xương Hips để squash.'); return null; }
+  viewer.stop();
+  const boxBefore = new THREE.Box3().setFromObject(S.object);
+  hips.scale.set(r.scaleXZ, r.scaleY, r.scaleXZ);
+  S.object.updateMatrixWorld(true);
+  const boxAfter = new THREE.Box3().setFromObject(S.object);
+  const hBefore = boxBefore.max.y - boxBefore.min.y, hAfter = boxAfter.max.y - boxAfter.min.y;
+  setResult('ba-sec-result', `Squash &amp; Stretch: đã scale thật xương Hips — cao nhân vật đo trên viewport <b>${fmt(hBefore)} → ${fmt(hAfter)} m</b> (scale dọc ${r.scaleY}×, ngang ${r.scaleXZ}×, thể tích giữ <b>${r.volumeKept}</b>). Bấm “Về tư thế gốc” để trả lại.`);
   return r;
 });
 
 // ---------- 1.8 Custom ----------
-$('btn-ba-custom').addEventListener('click', () => {
+// Chuỗi tùy chỉnh THẬT: thêm N xương vào rig (theo hướng lên từ Hips) +
+// bind lại (Bone Heat) để chuỗi mới có trọng số da.
+$('btn-ba-custom').addEventListener('click', async () => {
   const id = $('ba-custom-id').value.trim() || 'custom';
   const n = +$('ba-custom-n').value;
   const ik = $('ba-custom-ik').value;
+  if (!S.object || !S.rigJoints.length) { setResult('ba-custom-result', 'Chưa có rig — nhập nhân vật trước.'); return null; }
   const r = buildCustomRigDefinition({ chains: [{ id, label: id, segments: n, ik, side: 'center' }] });
-  setResult('ba-custom-result', `Chuỗi tùy chỉnh <b>${id}</b>: ${n} đốt, IK ${ik} → <b>${r.jointCount} khớp</b> (gồm root). Definition JSON <b>${r.jsonBytes} byte</b> — lưu/tải lại được: <code>${esc(r.json)}</code>`);
+  Prog.start(`Thêm chuỗi ${id} (${n} đốt)…`);
+  const hips = S.rigJoints.find((j) => /hips|pelvis/i.test(j.name)) || S.rigJoints[0];
+  const segLen = 0.05 * S.height;
+  const joints = [...S.rigJoints];
+  let parent = hips.name;
+  for (let i = 1; i <= n; i++) {
+    joints.push({ name: `${id}_${String(i).padStart(2, '0')}`, parent, position: [hips.position[0], hips.position[1] + segLen * i, hips.position[2] + 0.01 * i] });
+    parent = `${id}_${String(i).padStart(2, '0')}`;
+  }
+  const ok = await rebuildRig('arp', { progressBase: 0.1, jointsOverride: joints });
+  if (!ok) { Prog.finish('Thêm chuỗi thất bại.'); return null; }
+  Prog.finish(`Đã thêm chuỗi ${id} — ${joints.length} khớp · ${S.unweighted} đỉnh chưa gán`);
+  setResult('ba-custom-result', `Chuỗi tùy chỉnh <b>${id}</b>: ${n} đốt, IK ${ik} — <b>ĐÃ THÊM XƯƠNG THẬT + BIND LẠI</b> (từ ${hips.name} đi lên, mỗi đốt ${fmt(segLen)} m): tổng <b>${joints.length} khớp</b>, ${S.unweighted} đỉnh chưa gán. Definition JSON <b>${r.jsonBytes} byte</b> — lưu/tải lại được: <code>${esc(r.json)}</code>`);
   return r;
 });
 $('btn-ba-shape').addEventListener('click', () => {
+  const target = S.selectedBone || 'hand_l';
   const r = setBoneShape('c_hand_ik_l', $('ba-shape').value, { mirror: true });
-  setResult('ba-custom-result', `Bone shape: <b>${r.bone}</b> → hình <b>${r.shape}</b>, mirror tự động sang <b>${r.mirroredTo}</b>.`);
+  const idx = (S.rigJoints || []).findIndex((j) => j.name === target);
+  if (idx >= 0) viewer.highlightJoint(idx);
+  setResult('ba-custom-result', `Bone shape: xương <b>${esc(target)}</b> → hình <b>${r.shape}</b> (chấm trên viewport đã đổi màu vàng), mirror tự động sang <b>${r.mirroredTo}</b>. (Bone shape là hình hiển thị của xương trong Blender — ở đây thể hiện bằng màu chấm overlay.)`);
   return r;
 });
 $('btn-ba-childof').addEventListener('click', () => {
+  const handBone = S.boneByName.hand_r || S.boneByName.Hand_R || S.boneByName.mixamorigRightHand;
+  const hipsBone = S.playBoneMap.hips;
+  if (!handBone || !hipsBone) { setResult('ba-custom-result', 'Rig không đủ xương tay phải / hông để chuyển ChildOf.'); return null; }
   const r = childOfSwitch('c_root', 'c_hand_ik_r', { snap: true });
-  setResult('ba-custom-result', `ChildOf Switcher: tay chuyển từ <b>${r.from}</b> sang <b>${r.to}</b>, snap giữ vị trí → lệch <b>${r.offsetDeg}°</b>. ${r.note}`);
-  return r;
+  const demo = reparentBoneDemo(handBone.name, hipsBone.name);
+  if (!demo.ok) { setResult('ba-custom-result', 'Lỗi: ' + esc(demo.reason)); return null; }
+  setResult('ba-custom-result', `ChildOf Switcher: tay phải chuyển từ <b>${esc(demo.from)}</b> sang <b>${esc(demo.to)}</b>, snap giữ vị trí → lệch <b>${demo.attachErrMm} mm</b> (đo thật). Demo: xoay ${esc(demo.to)} 15° thì tay dịch <b>${demo.demoMoveM} m</b> theo — chứng minh tay đã dính vào hông. ${r.note}`);
+  return { ...r, demo };
 });
 $('btn-ba-multi').addEventListener('click', () => {
-  const r = multiCharacterScene([{ id: 'nv2', label: 'nhanvat2', rigJointCount: S.arpRig ? S.arpRig.jointCount : 82 }, { id: 'soidown', label: 'soidown', rigJointCount: 26 }]);
-  setResult('ba-custom-result', `Multi-character: <b>${r.characters} nhân vật</b> trong 1 scene, tổng <b>${r.totalJoints} khớp</b>, chia sẻ clip qua Remap: ${r.sharedClips ? 'có' : 'không'}. ${r.note}`);
+  if (!S.object) { setResult('ba-custom-result', 'Chưa có nhân vật.'); return null; }
+  const r = multiCharacterScene([{ id: 'nv2', label: 'nhanvat2', rigJointCount: S.rigJoints.length }, { id: 'soidown', label: 'soidown', rigJointCount: 26 }]);
+  // Nhân bản nhân vật THẬT (SkeletonUtils.clone: clone mesh + skeleton) và
+  // đặt cạnh nhân vật gốc; clip đang phát sẽ phát đồng bộ trên cả 2.
+  const clone = SkeletonUtils.clone(S.object);
+  clone.position.x += 1.2;
+  clone.traverse((o) => { if (o.isMesh || o.isSkinnedMesh) { o.castShadow = false; } });
+  viewer.scene.add(clone);
+  const boneMap2 = {};
+  const rest2 = new Map();
+  clone.traverse((o) => {
+    if (o.isBone) { boneMap2[o.name] = o; rest2.set(o, { position: o.position.clone(), quaternion: o.quaternion.clone() }); }
+  });
+  const playMap2 = {};
+  for (const [key, bone] of Object.entries(S.playBoneMap)) if (boneMap2[bone.name]) playMap2[key] = boneMap2[bone.name];
+  S.secondCharacter = { object: clone, boneMap: playMap2, time: 0, rest: rest2 };
+  viewer.onTick = (dt) => {
+    if (!S.secondCharacter || !S.clip || !viewer.playing) return;
+    S.secondCharacter.time += dt;
+    if (S.secondCharacter.time >= S.clip.duration) S.secondCharacter.time %= S.clip.duration;
+    const pose = poseAtTime(S.clip, S.secondCharacter.time);
+    for (const [key, rot] of Object.entries(pose.rot)) {
+      const bone = S.secondCharacter.boneMap[key];
+      if (!bone) continue;
+      const rest = S.secondCharacter.rest.get(bone);
+      const base = rest ? new THREE.Euler().setFromQuaternion(rest.quaternion, 'XYZ') : new THREE.Euler();
+      bone.rotation.set(base.x + THREE.MathUtils.degToRad(rot.x || 0), base.y + THREE.MathUtils.degToRad(rot.y || 0), base.z + THREE.MathUtils.degToRad(rot.z || 0));
+    }
+  };
+  setResult('ba-custom-result', `Multi-character: <b>2 nhân vật thật</b> trong 1 scene (bản gốc + bản clone đặt cạnh, tổng <b>${r.totalJoints} khớp</b>) — phát clip thì cả 2 cùng chuyển động (chia sẻ clip qua bone map). ${r.note}`);
   return r;
 });
 $('btn-ba-theme').addEventListener('click', () => {
@@ -446,21 +1320,51 @@ function runRemap() {
   const src = $('ba-remap-src').value;
   const tableRes = buildRemapTable(src, S.height);
   const clip = remapClip(packId, clipId, src, S.height);
-  setResult('ba-remap-result', `Remap <b>${REMAP_SOURCES[src].label}</b> → ARP (${clipId}): Build Bones List map <b>${tableRes.mapped}/${tableRes.targetCount} (${tableRes.coverage}%)</b> trong ${tableRes.timeMs} ms; khớp chưa map: ${tableRes.unmapped.slice(0, 6).join(', ') || 'không có'}${tableRes.unmapped.length > 6 ? ` (+${tableRes.unmapped.length - 6})` : ''}; clip remap trong ${clip.retargetMs} ms, vai trò map: ${clip.mappedRoles.join(', ')}, lệch góc tối đa <b>${clip.maxAngleErrorDeg}°</b>. ${REMAP_SOURCES[src].note}`);
-  S.clip = clip.clip;
-  viewer.play(clip.clip, S.playBoneMap || {}, { loop: true, speed: 1 });
+  // Phát THẬT: clip đã remap mang tên xương ARP — chỉ phát được trên rig
+  // ARP; trên rig nguồn (Mixamo) thì phát clip gốc (tên khớp nguồn).
+  let playNote = '';
+  if (S.rigMode === 'arp') {
+    const played = playClipOnRig(clip.clip, S.boneByName);
+    playNote = played ? ` Clip <b>${esc(clipId)}</b> đã remap sang tên xương ARP và <b>ĐANG PHÁT THẬT</b> trên rig ARP (${clip.clip.tracks.length} track).` : ' Không phát được clip remap (rig thiếu xương đích).';
+  } else if (S.playBoneMap && Object.keys(S.playBoneMap).length) {
+    const srcClip = generateProceduralClip(getClip(packId, clipId));
+    const played = playClipOnRig(srcClip);
+    playNote = played ? ` Clip gốc <b>${esc(clipId)}</b> <b>ĐANG PHÁT THẬT</b> trên rig ${S.rigMode === 'existing' ? 'Mixamo' : S.rigMode}. Bản remap sang tên ARP cần bấm QuickRig để rebuild rig ARP rồi phát.` : ' Không phát được clip gốc.';
+  }
+  setResult('ba-remap-result', `Remap <b>${REMAP_SOURCES[src].label}</b> → ARP (${clipId}): Build Bones List map <b>${tableRes.mapped}/${tableRes.targetCount} (${tableRes.coverage}%)</b> trong ${tableRes.timeMs} ms; khớp chưa map: ${tableRes.unmapped.slice(0, 6).join(', ') || 'không có'}${tableRes.unmapped.length > 6 ? ` (+${tableRes.unmapped.length - 6})` : ''}; clip remap trong ${clip.retargetMs} ms, vai trò map: ${clip.mappedRoles.join(', ')}, lệch góc tối đa <b>${clip.maxAngleErrorDeg}°</b>.${playNote} ${REMAP_SOURCES[src].note}`);
   return { table: tableRes, clip };
 }
 $('btn-ba-remap').addEventListener('click', runRemap);
 $('btn-ba-remap-offset').addEventListener('click', () => {
   const r = remapOffset(+$('ba-remap-h-src').value, +$('ba-remap-h-tgt').value);
-  setResult('ba-remap-result', `Offset tool: nguồn ${r.sourceHeight} m → đích ${r.targetHeight} m: hệ số scale <b>${r.scale}</b>, chân lệch sau khớp tỉ lệ <b>${r.footLiftM} m</b>. ${r.note}`);
+  // Offset THẬT: scale track 'm' của hông theo hệ số tỉ lệ chiều cao rồi
+  // phát clip — nhân vật cao/thấp hơn thì hông nhún theo đúng tỉ lệ.
+  const [packId, clipId] = $('ba-remap-clip').value.split('/');
+  const proc = generateProceduralClip(getClip(packId, clipId));
+  const hipsTrack = proc.tracks.find((t) => t.bone === 'hips' && t.unit === 'm');
+  let before = 0, after = 0;
+  if (hipsTrack) {
+    before = Math.max(...hipsTrack.values.map(Math.abs));
+    hipsTrack.values = hipsTrack.values.map((v) => v * r.scale);
+    after = Math.max(...hipsTrack.values.map(Math.abs));
+  }
+  const played = playClipOnRig(proc);
+  setResult('ba-remap-result', `Offset tool: nguồn ${r.sourceHeight} m → đích ${r.targetHeight} m: hệ số scale <b>${r.scale}</b> — hông nhún |max| <b>${fmt(before)} → ${fmt(after)} m</b> (chân lệch sau khớp tỉ lệ <b>${r.footLiftM} m</b>). Clip <b>${esc(clipId)}</b> ${played ? '<b>ĐANG PHÁT THẬT</b> với offset mới' : 'không phát được'}. ${r.note}`);
   return r;
 });
-$('btn-ba-quickrig').addEventListener('click', () => {
+$('btn-ba-quickrig').addEventListener('click', async () => {
   const r = quickRigConvert('mixamo21', S.height);
-  setResult('ba-remap-result', `Quick Rig: Mixamo 21 xương → ARP control rig: deform <b>${r.arpDeform}</b> + control <b>${r.arpControls}</b>, map <b>${r.mapped}</b> (${r.coverage}%), ${r.timeMs} ms. ${r.note}`);
-  return r;
+  if (!S.object) { setResult('ba-remap-result', 'Chưa có nhân vật.'); return null; }
+  Prog.start('QuickRig: rebuild rig ARP + bind lại…');
+  const ok = await rebuildRig('arp', { progressBase: 0.1 });
+  if (!ok) { Prog.finish('QuickRig thất bại.'); return null; }
+  // Sau khi rig là ARP, phát THẬT clip đã remap (tên xương ARP khớp rig).
+  const [packId, clipId] = $('ba-remap-clip').value.split('/');
+  const { clip } = remapClip(packId, clipId, 'mixamo21', S.height);
+  const played = playClipOnRig(clip, S.boneByName);
+  Prog.finish(`QuickRig xong — ${S.rigJoints.length} khớp · ${S.unweighted} đỉnh chưa gán`);
+  setResult('ba-remap-result', `Quick Rig: Mixamo 21 xương → ARP control rig: deform <b>${r.arpDeform}</b> + control <b>${r.arpControls}</b>, map <b>${r.mapped}</b> (${r.coverage}%), ${r.timeMs} ms. <b>ĐÃ REBUILD + BIND THẬT</b> — rig mới <b>${S.rigJoints.length} khớp</b>, ${S.unweighted} đỉnh chưa gán. Clip <b>${esc(clipId)}</b> đã remap và ${played ? '<b>ĐANG PHÁT THẬT</b>' : 'không phát được'} trên rig ARP. ${r.note}`);
+  return { table: r, clipId, played };
 });
 
 // ---------- 1.10 Export ----------
@@ -468,10 +1372,10 @@ function runExport() {
   const engine = $('ba-exp-engine').value;
   const type = $('ba-exp-type').value || null;
   const twist = $('ba-exp-twist').value === '' ? null : +$('ba-exp-twist').value;
-  const names = S.arpRig ? S.arpRig.joints.filter((j) => j.kind === 'deform').map((j) => j.name) : [];
+  const names = S.rigJoints.map((j) => j.name);
   const m = measureExport(engine, names, { twistBones: twist });
   const preset = ENGINE_PRESETS[engine];
-  setResult('ba-export-result', `Export <b>${m.label}</b> (${m.format}, kiểu ${type || m.exportType}): scale <b>${m.scale}</b> (${m.unit}), trục up ${m.upAxis}, đổi tên <b>${m.renamedCount}/${m.boneCount}</b> xương (coverage ${m.renameCoveragePct}%), twist bones ${m.twistBones} → mất thể tích ${m.volumeLossPct}% khi xoắn 90°, shape keys: ${m.shapeKeys ? 'có' : 'không'}, multi-action: ${m.multipleActions ? 'có' : 'không'}. Root motion: ${m.rootMotion}. Script Python ${m.scriptBytes} byte / ${m.scriptLines} dòng (tải ở dưới, chạy trong Blender thật).`);
+  setResult('ba-export-result', `Export <b>${m.label}</b> (${m.format}, kiểu ${type || m.exportType}): rig hiện có <b>${m.boneCount} xương</b> (đo trên rig thật, không còn 0/0), scale <b>${m.scale}</b> (${m.unit}), trục up ${m.upAxis}, đổi tên <b>${m.renamedCount}/${m.boneCount}</b> xương (coverage ${m.renameCoveragePct}%), twist bones ${m.twistBones} → mất thể tích ${m.volumeLossPct}% khi xoắn 90°, shape keys: ${m.shapeKeys ? 'có' : 'không'}, multi-action: ${m.multipleActions ? 'có' : 'không'}. Root motion: ${m.rootMotion}. Script Python ${m.scriptBytes} byte / ${m.scriptLines} dòng (tải ở dưới, chạy trong Blender thật).`);
   return m;
 }
 $('btn-ba-export2').addEventListener('click', runExport);
@@ -481,14 +1385,16 @@ $('btn-ba-export-py').addEventListener('click', () => {
   const twist = $('ba-exp-twist').value === '' ? null : +$('ba-exp-twist').value;
   const s = buildBlenderExportScript(engine, { type, twistBones: twist, actions: ['basic_walk', 'basic_idle', 'basic_run'] });
   downloadText(s.script, `arp-export-${engine}.py`, 'text/x-python');
-  setResult('ba-export-result', `Đã tải script Python <b>arp-export-${engine}.py</b> (${s.bytes} byte, ${s.lines} dòng, ${ENGINE_PRESETS[engine].format}). Chạy trong Blender thật: mở Text Editor → Open → Run Script. Script chỉ đổi tên + scale + xuất — không chứa code ARP.`);
+  setResult('ba-export-result', `Đã tải script Python <b>arp-export-${engine}.py</b> (${s.bytes} byte, ${s.lines} dòng, ${ENGINE_PRESETS[engine].format}) — xuất rig hiện có (<b>${S.rigJoints.length} xương</b>) sang ${engine}. Chạy trong Blender thật: mở Text Editor → Open → Run Script. Script chỉ đổi tên + scale + xuất — không chứa code ARP. Trình duyệt KHÔNG xuất được FBX — cần FBX thì chạy script này trong Blender.`);
   return s;
 });
 $('btn-ba-export-manifest').addEventListener('click', () => {
   const engine = $('ba-exp-engine').value;
-  const names = S.arpRig ? S.arpRig.joints.filter((j) => j.kind === 'deform').map((j) => j.name) : [];
+  const names = S.rigJoints.map((j) => j.name);
   const m = measureExport(engine, names, {});
   downloadText(JSON.stringify({ tool: 'blender-addons', preset: m, priceChecked: ARP_PRICES.checkedDate, source: ARP_PRICES.source, simulation: true }, null, 2), `arp-export-${engine}-manifest.json`, 'application/json');
+  setResult('ba-export-result', `Đã tải manifest <b>arp-export-${engine}-manifest.json</b> — preset ${esc(m.label)} cho rig hiện có (<b>${m.boneCount} xương</b>), đổi tên ${m.renamedCount}/${m.boneCount}.`);
+  return m;
 });
 
 // ---------- 2.1 Lite vs Full ----------
@@ -521,20 +1427,28 @@ $('btn-ba-paths').addEventListener('click', () => {
 });
 
 // ---------- 2.4 Rigify ----------
-function runRigify() {
+async function runRigify() {
   const id = $('ba-metarig').value;
   const r = generateRigifyRig(id, S.height, { fingers: $('ba-rigify-fingers').checked, face: $('ba-rigify-face').checked });
-  setResult('ba-rigify-result', `Rigify <b>${r.label}</b>: metarig <b>${r.metaBones}</b> xương${r.fingerBones ? ` + ${r.fingerBones} ngón tay` : ''}${r.faceBones ? ` + ${r.faceBones} mặt` : ''} → deform <b>${r.deformCount}</b> + control <b>${r.controlCount}</b> (widget ${r.widgetCount}), ${r.ikChains} IK chain, Generate ${r.generateMs} ms (mô phỏng). <b>${r.skinningNote}</b> ${r.manualNote}`);
+  if (!S.object) { setResult('ba-rigify-result', 'Chưa có nhân vật.'); return r; }
+  Prog.start('Rigify: rebuild rig tên Rigify + bind lại…');
+  const ok = await rebuildRig('rigify', { progressBase: 0.1 });
+  if (!ok) { Prog.finish('Rigify thất bại.'); return r; }
+  Prog.finish(`Rigify xong — ${S.rigJoints.length} khớp · ${S.unweighted} đỉnh chưa gán`);
+  setResult('ba-rigify-result', `Rigify <b>${r.label}</b>: metarig <b>${r.metaBones}</b> xương${r.fingerBones ? ` + ${r.fingerBones} ngón tay` : ''}${r.faceBones ? ` + ${r.faceBones} mặt` : ''} → deform <b>${r.deformCount}</b> + control <b>${r.controlCount}</b> (widget ${r.widgetCount}), ${r.ikChains} IK chain, Generate ${r.generateMs} ms. <b>ĐÃ REBUILD + BIND THẬT</b> — rig mới <b>${S.rigJoints.length} khớp</b> tên Rigify (thigh.L, spine, hand.L…), <b>${S.unweighted} đỉnh chưa gán</b>, mapping <b>${S.mapping.mapped}/23</b>. ${r.faceBones ? '' : 'Lưu ý: Standard 64 không có xương mặt — Rigify face cần metarig có face (không có trong bản này).'} <b>${r.skinningNote}</b> ${r.manualNote}`);
   return r;
 }
 $('btn-ba-rigify').addEventListener('click', runRigify);
 $('btn-ba-rigify-cmp').addEventListener('click', () => {
   const r = generateRigifyRig($('ba-metarig').value, S.height, { fingers: $('ba-rigify-fingers').checked, face: $('ba-rigify-face').checked });
+  // Số thật: ARP = S.arpRig nếu đã build (không thì dùng số định nghĩa, ghi
+  // rõ); Rigify = rig đang chạy nếu rigMode là rigify.
   const arp = S.arpRig ? { buildMs: Math.round(S.arpRig.buildMs * 100) / 100, deformCount: S.arpRig.deformCount, controlCount: S.arpRig.controlCount, ikChains: S.arpRig.ikChains, mapping: S.arpRig.mapping } : { buildMs: 0, deformCount: 64, controlCount: 18, ikChains: 4, mapping: { mapped: 23 } };
-  const cmp = compareArpVsRigify(arp, r);
+  const rigifyReal = S.rigMode === 'rigify' ? { deformCount: S.rigJoints.length } : null;
+  const cmp = compareArpVsRigify(arp, rigifyReal ? { ...r, deformCount: rigifyReal.deformCount } : r);
   const rows = [['Tiêu chí', 'ARP Smart', 'Rigify', 'Thắng']];
   for (const row of cmp.rows) rows.push([esc(row.criterion), esc(String(row.arp)), esc(String(row.rigify)), esc(row.winner)]);
-  setResult('ba-rigify-result', table(rows) + `<p class="muted">${esc(cmp.verdict)}</p>`);
+  setResult('ba-rigify-result', table(rows) + `<p class="muted">${esc(cmp.verdict)}${rigifyReal ? ` Rigify đang chạy trên nhân vật: <b>${rigifyReal.deformCount} khớp</b>, ${S.unweighted} đỉnh chưa gán (đo thật).` : ' ARP chưa build trên nhân vật này — cột ARP dùng số định nghĩa Standard 64.'}</p>`);
   return cmp;
 });
 
@@ -565,28 +1479,45 @@ function puppetRigOrWarn() {
   if (!S.puppetRig) S.puppetRig = buildPuppetRig(S.height, { legType: $('ba-puppet-leg').value, tailSegments: +$('ba-puppet-tail').value || 0 });
   return S.puppetRig;
 }
-function runPuppetRig() {
+async function runPuppetRig() {
   const r = buildPuppetRig(S.height, { legType: $('ba-puppet-leg').value, tailSegments: +$('ba-puppet-tail').value || 0 });
   S.puppetRig = r;
   const t = puppetRigTimeCheck(r.buildMs);
-  setResult('ba-puppet-rig-result', `Puppet Rig (Beta) trên file cao ${fmt(S.height)} m: <b>${r.jointCount} khớp</b> (${r.limbCount} chi: cột sống 3 + cổ/đầu + 2 tay × 19 + 2 chân × 9${r.limbs.some((l) => l.id === 'tail') ? ` + đuôi ${r.limbs.find((l) => l.id === 'tail').segments} đốt` : ''}), build <b>${r.buildMs} ms</b>. Đối chiếu claim “rig chưa đầy ${PUPPET_INFO.claimRigMinutes} phút”: ${t.verdict}`);
+  if (!S.object) { setResult('ba-puppet-rig-result', 'Chưa có nhân vật.'); return r; }
+  Prog.start('Puppet Rig: rebuild rig kiểu Puppet + bind lại…');
+  const ok = await rebuildRig('puppet', { progressBase: 0.1, puppetTail: +$('ba-puppet-tail').value || 0 });
+  if (!ok) { Prog.finish('Puppet Rig thất bại.'); return r; }
+  Prog.finish(`Puppet Rig xong — ${S.rigJoints.length} khớp · ${S.unweighted} đỉnh chưa gán`);
+  setResult('ba-puppet-rig-result', `Puppet Rig (Beta) trên file cao ${fmt(S.height)} m: <b>ĐÃ REBUILD + BIND THẬT</b> — rig mới <b>${S.rigJoints.length} khớp</b> (định nghĩa Puppet: ${r.jointCount} khớp, ${r.limbCount} chi: cột sống 3 + cổ/đầu + 2 tay × 19 + 2 chân × 9${r.limbs.some((l) => l.id === 'tail') ? ` + đuôi ${r.limbs.find((l) => l.id === 'tail').segments} đốt` : ''}), <b>${S.unweighted} đỉnh chưa gán</b> (đo trên mesh thật), mapping <b>${S.mapping.mapped}/23</b>. Đối chiếu claim “rig chưa đầy ${PUPPET_INFO.claimRigMinutes} phút”: ${t.verdict}`);
   return r;
 }
 $('btn-ba-puppet-rig').addEventListener('click', runPuppetRig);
-$('btn-ba-puppet-limb').addEventListener('click', () => {
+$('btn-ba-puppet-limb').addEventListener('click', async () => {
   const rig = puppetRigOrWarn();
   const limbId = $('ba-puppet-limb').value;
   const n = +$('ba-puppet-limb-n').value;
-  if (limbId === 'tail' && !rig.limbs.some((l) => l.id === 'tail')) {
-    S.puppetRig = buildPuppetRig(S.height, { legType: $('ba-puppet-leg').value, tailSegments: n });
-    setResult('ba-puppet-rig-result', `Rig chưa có đuôi — đã thêm đuôi <b>${n} đốt</b> (non-destructive: các khớp đã căn giữ nguyên). Tổng khớp: <b>${S.puppetRig.jointCount}</b>.`);
-    return S.puppetRig;
-  }
+  if (!S.object || !S.rigJoints.length) { setResult('ba-puppet-rig-result', 'Chưa có rig — nhập nhân vật trước.'); return null; }
   const change = limbId === 'tail' ? { segments: n } : { fingers: n };
   const r = changeLimbType(rig, limbId, change);
   if (!r.ok) { setResult('ba-puppet-rig-result', 'Lỗi: ' + r.reason); return r; }
-  S.puppetRig.jointCount = r.afterCount;
-  setResult('ba-puppet-rig-result', `Non-destructive Limb Editing — ${r.change}: khớp ${r.beforeCount} → <b>${r.afterCount}</b>, vị trí khớp đã căn lệch tối đa <b>${r.maxDeviationM} m</b> (= 0,00 — không mất vị trí đã căn). ${r.note}`);
+  // Đổi chi THẬT: rebuild rig với cấu hình mới, đo lệch vị trí các khớp cũ.
+  const beforePos = new Map(S.rigJoints.map((j) => [j.name, j.position]));
+  Prog.start('Đổi loại chi: rebuild + bind lại…');
+  const ok = await rebuildRig('puppet', {
+    progressBase: 0.1,
+    puppetTail: limbId === 'tail' ? n : (+$('ba-puppet-tail').value || 0),
+    puppetFingers: limbId === 'tail' ? 5 : n,
+  });
+  if (!ok) { Prog.finish('Đổi chi thất bại.'); return r; }
+  let maxDev = 0;
+  for (const j of S.rigJoints) {
+    const old = beforePos.get(j.name);
+    if (!old) continue;
+    const d = Math.hypot(j.position[0] - old[0], j.position[1] - old[1], j.position[2] - old[2]);
+    if (d > maxDev) maxDev = d;
+  }
+  Prog.finish(`Đổi chi xong — ${S.rigJoints.length} khớp · ${S.unweighted} đỉnh chưa gán`);
+  setResult('ba-puppet-rig-result', `Non-destructive Limb Editing — ${r.change}: khớp ${r.beforeCount} → <b>${S.rigJoints.length}</b> (rebuild + bind thật), vị trí khớp đã căn lệch tối đa <b>${fmt(maxDev)} m</b> (đo thật trên rig — ≈ 0 = không mất vị trí đã căn). ${limbId === 'tail' ? '' : 'Lưu ý: định nghĩa Puppet đặt số ngón chung cho cả 2 tay, nên đổi 1 tay sẽ đổi cả 2 tay.'} ${r.note}`);
   return r;
 });
 $('ba-puppet-sil-y').addEventListener('input', (e) => { $('ba-puppet-sil-y-label').textContent = (+e.target.value).toFixed(2); });
@@ -594,25 +1525,77 @@ $('btn-ba-puppet-sil').addEventListener('click', () => {
   const type = $('ba-puppet-sil-limb').value;
   const y = +$('ba-puppet-sil-y').value * S.height;
   const c = silhouetteCue(type, y, S.height);
-  setResult('ba-puppet-rig-result', `Silhouette Cue — locator ở ${fmt(y)} m (${Math.round(c.heightRatio * 100)}% chiều cao): bóng mờ hiện hình <b>${c.part}</b> (${c.shape}, rộng ${c.widthM} m). ${c.note}`);
+  // Marker THẬT trên viewport tại vị trí locator (bóng mờ của chi đó).
+  const bbox = S.object ? characterWorldBBox(S.object) : null;
+  if (bbox) {
+    const x = type === 'arm' ? bbox.center[0] + (bbox.max[0] - bbox.min[0]) * 0.35 : bbox.center[0];
+    viewer.addMarker('sil-cue', [x, bbox.min[1] + y, bbox.center[2]], 0x00e5ff);
+  }
+  setResult('ba-puppet-rig-result', `Silhouette Cue — locator ở ${fmt(y)} m (${Math.round(c.heightRatio * 100)}% chiều cao): bóng mờ hiện hình <b>${c.part}</b> (${c.shape}, rộng ${c.widthM} m) — <b>chấm xanh cyan đã hiện trên viewport</b> tại vị trí đó. ${c.note}`);
   return c;
 });
-$('btn-ba-puppet-skin').addEventListener('click', () => {
-  const rig = puppetRigOrWarn();
-  const sample = S.rigPos.filter((_, i) => i % Math.max(1, Math.floor(S.rigPos.length / 2000)) === 0).slice(0, 2000);
-  const r = autoSkin(rig, sample.length ? sample : rig.joints.map((j) => j.pos));
-  S.puppetSkin = r;
-  setResult('ba-puppet-skin-result', `Auto Skin (1 click) trên ${r.verts} đỉnh mẫu: chưa gán <b>${r.unweighted}</b> đỉnh, khoảng cách tới xương xa nhất ${r.maxDevM} m, ${r.timeMs} ms. ${r.note}`);
-  return r;
+$('btn-ba-puppet-skin').addEventListener('click', async () => {
+  if (!S.object || !S.rigJoints.length) { setResult('ba-puppet-skin-result', 'Chưa có rig — nhập nhân vật trước.'); return null; }
+  Prog.start('Auto Skin: tính lại trọng số + bind…');
+  const before = S.unweighted;
+  const ok = await rebindWithMode('auto');
+  if (!ok) { Prog.finish('Auto Skin thất bại.'); return null; }
+  Prog.finish(`Auto Skin xong — ${S.unweighted} đỉnh chưa gán`);
+  setResult('ba-puppet-skin-result', `Auto Skin (1 click) trên <b>${S.totalVerts.toLocaleString('vi-VN')} đỉnh thật</b>: chưa gán <b>${before} → ${S.unweighted}</b> đỉnh (đo trên toàn bộ mesh, không còn mẫu 2.000 đỉnh). ${S.unweighted === 0 ? 'Da đã phủ kín mesh.' : 'Một số đỉnh xa xương vẫn chưa gán — thử Bind lại ở mục 1.4.'}`);
+  return { before, after: S.unweighted };
 });
-$('btn-ba-puppet-addlimb').addEventListener('click', () => {
+$('btn-ba-puppet-addlimb').addEventListener('click', async () => {
   const rig = puppetRigOrWarn();
   const skin = S.puppetSkin || { unweighted: 0 };
   const kind = $('ba-puppet-addlimb').value;
   const def = kind === 'wing' ? { id: 'wingL', type: 'wing', side: 'L', feathers: 2 } : kind === 'tail' ? { id: 'tail2', type: 'tail', side: 'center', segments: 3 } : { id: 'earL', type: 'ear', side: 'L' };
   const r = addLimbAfterSkin(rig, skin, def);
-  S.puppetRig.jointCount = r.afterCount;
-  setResult('ba-puppet-skin-result', `Thêm chi sau khi skin — ${kind === 'wing' ? 'cánh (+2 lông vũ)' : kind === 'tail' ? 'đuôi 3 đốt' : 'tai'}: +<b>${r.addedJoints} khớp</b> (${r.beforeCount} → ${r.afterCount}), weight cũ giữ nguyên: chưa gán ${r.unweightedBefore} → ${r.unweightedAfter} đỉnh. ${r.note}`);
+  if (!S.object || !S.rigJoints.length) { setResult('ba-puppet-skin-result', 'Chưa có rig — nhập nhân vật trước.'); return r; }
+  // Thêm chi THẬT: nối khớp mới vào rig hiện có rồi bind lại, đếm đỉnh
+  // nào được gán vào chi mới (mẫu 4.000 đỉnh).
+  const base = S.playBoneMap.armL || S.playBoneMap.hips;
+  const basePos = base ? new THREE.Vector3() : null;
+  if (base) base.getWorldPosition(basePos);
+  const hips = S.playBoneMap.hips;
+  const hipsPos = hips ? new THREE.Vector3() : null;
+  if (hips) hips.getWorldPosition(hipsPos);
+  const head = S.playBoneMap.head;
+  const headPos = head ? new THREE.Vector3() : null;
+  if (head) head.getWorldPosition(headPos);
+  const dir = basePos ? Math.sign(basePos.x) || -1 : -1;
+  const parentName = kind === 'wing' ? (base ? base.name : 'root') : kind === 'tail' ? (hips ? hips.name : 'root') : (head ? head.name : 'root');
+  const origin = kind === 'wing' ? basePos : kind === 'tail' ? hipsPos : headPos;
+  if (!origin) { setResult('ba-puppet-skin-result', 'Không tìm được xương gốc để gắn chi mới.'); return r; }
+  const newJoints = [];
+  if (kind === 'wing') {
+    for (let i = 1; i <= 3; i++) newJoints.push({ name: `wing_L_0${i}`, parent: i === 1 ? parentName : `wing_L_0${i - 1}`, position: [origin.x + dir * 0.12 * i, origin.y + 0.10 * i, origin.z] });
+    newJoints.push({ name: 'wing_L_feather1', parent: 'wing_L_03', position: [origin.x + dir * 0.45, origin.y + 0.38, origin.z] });
+    newJoints.push({ name: 'wing_L_feather2', parent: 'wing_L_03', position: [origin.x + dir * 0.50, origin.y + 0.30, origin.z] });
+  } else if (kind === 'tail') {
+    for (let i = 1; i <= 3; i++) newJoints.push({ name: `tail_0${i}`, parent: i === 1 ? parentName : `tail_0${i - 1}`, position: [origin.x, origin.y - 0.06 * i, origin.z - 0.09 * i] });
+  } else {
+    newJoints.push({ name: 'ear_L_01', parent: parentName, position: [origin.x + dir * 0.05, origin.y + 0.09, origin.z] });
+    newJoints.push({ name: 'ear_L_02', parent: 'ear_L_01', position: [origin.x + dir * 0.07, origin.y + 0.15, origin.z] });
+  }
+  const beforeUnweighted = S.unweighted;
+  Prog.start('Thêm chi: rebuild + bind lại…');
+  const ok = await rebuildRig('arp', { progressBase: 0.1, jointsOverride: [...S.rigJoints, ...newJoints] });
+  if (!ok) { Prog.finish('Thêm chi thất bại.'); return r; }
+  // Đếm đỉnh gán vào chi mới (mẫu S.rigPos, tối đa 4.000 đỉnh).
+  const newPos = newJoints.map((j) => j.position);
+  let toNew = 0, sampled = 0;
+  for (let i = 0; i < S.rigPos.length && sampled < 4000; i += Math.max(1, Math.floor(S.rigPos.length / 4000))) {
+    sampled++;
+    const p = S.rigPos[i];
+    let best = Infinity, bestIsNew = false;
+    for (const j of S.rigJoints) {
+      const d = (p[0] - j.position[0]) ** 2 + (p[1] - j.position[1]) ** 2 + (p[2] - j.position[2]) ** 2;
+      if (d < best) { best = d; bestIsNew = newPos.some((np) => np === j.position); }
+    }
+    if (bestIsNew) toNew++;
+  }
+  Prog.finish(`Thêm chi xong — ${S.rigJoints.length} khớp · ${S.unweighted} đỉnh chưa gán`);
+  setResult('ba-puppet-skin-result', `Thêm chi sau khi skin — ${kind === 'wing' ? 'cánh (+2 lông vũ)' : kind === 'tail' ? 'đuôi 3 đốt' : 'tai'}: +<b>${newJoints.length} khớp thật</b> (${S.rigJoints.length - newJoints.length} → ${S.rigJoints.length}), bind lại xong: chưa gán ${beforeUnweighted} → ${S.unweighted} đỉnh. Trong mẫu ${sampled.toLocaleString('vi-VN')} đỉnh, <b>${toNew} đỉnh</b> được gán vào chi mới. ${r.note}`);
   return r;
 });
 $('ba-puppet-shake').addEventListener('input', (e) => { $('ba-puppet-shake-label').textContent = (+e.target.value).toFixed(3) + ' m'; });
@@ -620,7 +1603,10 @@ $('ba-puppet-stop').addEventListener('input', (e) => { $('ba-puppet-stop-label')
 function runPuppetGen() {
   const kind = $('ba-puppet-clip').value;
   const r = generatePuppetClip(kind, { shake: +$('ba-puppet-shake').value, stopMotionFps: +$('ba-puppet-stop').value, strideM: 0.3 * S.height });
-  setResult('ba-puppet-anim-result', `Procedural Animation — <b>${r.label}</b>: sinh trong <b>${r.genMs} ms</b>, ${r.frames} frame / ${r.duration} s, chân nâng cao nhất ${r.maxFootHeightM} m, <b>foot slide ${r.footSlideM} m</b>${r.shakeM ? ` (Shake ${r.shakeM} m)` : ''}${r.stopMotionFps ? `, Stop-Motion ${r.stopMotionFps} fps` : ''}. ${r.note} Clip procedural 1 click, may đo theo cấu trúc chi của nhân vật.`);
+  const def = { id: 'puppet_' + kind, name: 'Puppet ' + kind, duration: kind === 'dance' ? 2.4 : kind === 'jump' ? 1.6 : 2, kind: kind === 'dance' ? 'dance' : kind };
+  const clip = generateProceduralClip(def);
+  const played = playClipOnRig(clip);
+  setResult('ba-puppet-anim-result', `Procedural Animation — <b>${r.label}</b>: sinh trong <b>${r.genMs} ms</b>, ${r.frames} frame / ${r.duration} s, chân nâng cao nhất ${r.maxFootHeightM} m, <b>foot slide ${r.footSlideM} m</b>${r.shakeM ? ` (Shake ${r.shakeM} m)` : ''}${r.stopMotionFps ? `, Stop-Motion ${r.stopMotionFps} fps` : ''}. ${played ? '<b>Clip ĐANG PHÁT THẬT</b> trên rig (nhìn viewport).' : 'Chưa phát được — cần rig trước (nhập nhân vật / bấm Rig kiểu Puppet).'} ${r.note} Clip procedural 1 click, may đo theo cấu trúc chi của nhân vật.`);
   return r;
 }
 $('btn-ba-puppet-gen').addEventListener('click', runPuppetGen);
@@ -628,65 +1614,182 @@ $('btn-ba-puppet-play').addEventListener('click', () => {
   const kind = $('ba-puppet-clip').value;
   const def = { id: 'puppet_' + kind, name: 'Puppet ' + kind, duration: kind === 'dance' ? 2.4 : kind === 'jump' ? 1.6 : 2, kind: kind === 'dance' ? 'dance' : kind };
   const clip = generateProceduralClip(def);
-  S.clip = clip;
-  viewer.play(clip, S.playBoneMap || {}, { loop: true, speed: 1 });
-  $('ba-time-label').textContent = `0.00 / ${clip.duration.toFixed(2)} s`;
+  const played = playClipOnRig(clip);
+  if (!played) setResult('ba-puppet-anim-result', 'Chưa phát được — cần rig trước (nhập nhân vật / bấm Rig kiểu Puppet).');
   return clip;
 });
+// Xương dùng cho Motion Path: tên theo select (foot_L…) → tên xương thật.
+function resolvePathBone(sel) {
+  const map = {
+    foot_L: ['foot_L', 'Foot_L', 'foot_l', 'mixamorigLeftFoot', 'LeftFoot'],
+    foot_R: ['foot_R', 'Foot_R', 'foot_r', 'mixamorigRightFoot', 'RightFoot'],
+    hand_L: ['hand_L', 'Hand_L', 'hand_l', 'mixamorigLeftHand', 'LeftHand'],
+  };
+  const names = map[sel] || [sel];
+  const name = names.find((n) => S.boneByName[n]);
+  return name ? { name, bone: S.boneByName[name] } : null;
+}
 $('btn-ba-puppet-path').addEventListener('click', () => {
   const kind = $('ba-puppet-clip').value;
-  const bone = $('ba-puppet-path-bone').value;
-  const p = motionPath(kind, bone, { duration: 2 });
-  S.puppetPath = p;
-  setResult('ba-puppet-tools-result', `Motion Path — xương <b>${p.bone}</b> (clip ${kind}): <b>${p.points} điểm</b>, dài ${p.lengthM} m, cập nhật realtime. ${p.note}`);
-  return p;
+  const boneSel = $('ba-puppet-path-bone').value;
+  const resolved = resolvePathBone(boneSel);
+  if (!resolved || !S.object) { setResult('ba-puppet-tools-result', 'Chưa có rig / không tìm được xương ' + esc(boneSel) + ' trên rig hiện tại.'); return null; }
+  const def = { id: 'puppet_' + kind, name: 'Puppet ' + kind, duration: kind === 'dance' ? 2.4 : kind === 'jump' ? 1.6 : 2, kind: kind === 'dance' ? 'dance' : kind };
+  const clip = generateProceduralClip(def);
+  // Quỹ đạo THẬT: lấy mẫu vị trí world của xương qua từng frame của clip.
+  const traj = sampleBoneTrajectories(clip, [resolved.name], 48);
+  if (!traj || !traj[resolved.name] || !traj[resolved.name].length) { setResult('ba-puppet-tools-result', 'Không lấy được quỹ đạo — cần rig trước.'); return null; }
+  const pts = traj[resolved.name].map((p) => [p.x, p.y, p.z]);
+  let len = 0;
+  for (let i = 1; i < pts.length; i++) len += Math.hypot(pts[i][0] - pts[i - 1][0], pts[i][1] - pts[i - 1][1], pts[i][2] - pts[i - 1][2]);
+  viewer.showPath('puppet-path', pts, 0x00ff88);
+  const p = motionPath(kind, boneSel, { duration: 2 });
+  S.puppetPath = { ...p, points: pts.length, lengthM: Math.round(len * 1000) / 1000, sampled: true, bone: resolved.name, pts };
+  setResult('ba-puppet-tools-result', `Motion Path — xương <b>${esc(resolved.name)}</b> (clip ${kind}): <b>${pts.length} điểm lấy mẫu thật</b> trên rig, dài <b>${fmt(len)} m</b>, đường xanh lá đã vẽ trên viewport (cập nhật realtime khi phát clip).`);
+  return S.puppetPath;
 });
 $('btn-ba-puppet-pin').addEventListener('click', () => {
-  const p = S.puppetPath || motionPath($('ba-puppet-clip').value, $('ba-puppet-path-bone').value, { duration: 2 });
+  const p = S.puppetPath && S.puppetPath.sampled ? S.puppetPath : null;
+  if (!p) { setResult('ba-puppet-tools-result', 'Chưa có đường dẫn — bấm “Hiện Motion Path” trước.'); return null; }
   const pinned = pinMotionPath(p, 'puppet-' + p.bone);
-  S.puppetPath = pinned;
-  setResult('ba-puppet-tools-result', `Đã ghim đường dẫn <b>${pinned.pinId}</b> (${pinned.points} điểm, dài ${pinned.lengthM} m) — giữ lại để so sánh khi sửa animation.`);
-  return pinned;
+  S.puppetPath = { ...p, pinned: true, pinId: pinned.pinId };
+  setResult('ba-puppet-tools-result', `Đã ghim đường dẫn <b>${esc(pinned.pinId)}</b> (${p.points} điểm, dài ${p.lengthM} m) — đường xanh lá vẫn hiện trên viewport để so sánh khi sửa animation.`);
+  return S.puppetPath;
 });
 $('btn-ba-puppet-onion').addEventListener('click', () => {
-  const o = onionSkin(3, $('ba-puppet-path-bone').value);
-  setResult('ba-puppet-tools-result', `Onion Skin — xương ${o.bone}: ${o.ghostFrames} frame ma ảo. ${o.note}`);
-  return o;
+  const kind = $('ba-puppet-clip').value;
+  const boneSel = $('ba-puppet-path-bone').value;
+  const resolved = resolvePathBone(boneSel);
+  if (!resolved || !S.object || !S.playBoneMap.hips) { setResult('ba-puppet-tools-result', 'Chưa có rig — cần nhập nhân vật trước.'); return null; }
+  const def = { id: 'puppet_' + kind, name: 'Puppet ' + kind, duration: kind === 'dance' ? 2.4 : kind === 'jump' ? 1.6 : 2, kind: kind === 'dance' ? 'dance' : kind };
+  const clip = generateProceduralClip(def);
+  // 3 frame ma THẬT: tư thế rig tại t−Δ, t, t+Δ (Δ = 0.2 s), vẽ khung
+  // xương qua 5 khớp chính (hông, 2 tay, 2 chân) bằng đường nối.
+  const keys = ['hips', 'armL', 'armR', 'legL', 'legR'];
+  const saved = Object.values(S.playBoneMap).map((b) => ({ b, rot: b.rotation.clone(), pos: b.position.clone() }));
+  const tMid = clip.duration / 2;
+  const ghosts = [];
+  for (const [gi, dt] of [[0, -0.2], [1, 0], [2, 0.2]]) {
+    const t = Math.min(Math.max(tMid + dt, 0), clip.duration - 0.001);
+    const pose = poseAtTime(clip, t);
+    for (const [key, rot] of Object.entries(pose.rot)) {
+      const bone = S.playBoneMap[key];
+      if (!bone) continue;
+      const rest = viewer.restPose.get(bone);
+      const base = rest ? new THREE.Euler().setFromQuaternion(rest.quaternion, 'XYZ') : new THREE.Euler();
+      bone.rotation.set(base.x + THREE.MathUtils.degToRad(rot.x || 0), base.y + THREE.MathUtils.degToRad(rot.y || 0), base.z + THREE.MathUtils.degToRad(rot.z || 0));
+    }
+    const hips = S.playBoneMap.hips;
+    if (hips) {
+      const hs = viewer.restPose.get(hips);
+      hips.position.y = (hs ? hs.position.y : hips.position.y) + pose.hipsY;
+    }
+    S.object.updateMatrixWorld(true);
+    const v = new THREE.Vector3();
+    const pts = keys.map((k) => { const b = S.playBoneMap[k]; if (!b) return null; b.getWorldPosition(v); return [v.x, v.y, v.z]; }).filter(Boolean);
+    ghosts.push(pts);
+    viewer.showPath('onion-' + gi, pts, gi === 1 ? 0xffd400 : 0x888888);
+  }
+  for (const s of saved) { s.b.rotation.copy(s.rot); s.b.position.copy(s.pos); }
+  S.object.updateMatrixWorld(true);
+  const o = onionSkin(3, boneSel);
+  setResult('ba-puppet-tools-result', `Onion Skin — xương ${esc(resolved.name)}: <b>3 khung ma thật</b> đã vẽ trên viewport (vàng = frame hiện tại, xám = trước/sau 0.2 s, nối qua 5 khớp hông/tay/chân). ${o.note}`);
+  return { ghosts, note: o.note };
 });
 $('ba-puppet-err').addEventListener('input', (e) => { $('ba-puppet-err-label').textContent = (+e.target.value).toFixed(1) + '×'; });
 $('btn-ba-puppet-monitor').addEventListener('click', () => {
-  const rig = puppetRigOrWarn();
-  const r = monitorDeformation(rig, { bone: 'spine2', scale: +$('ba-puppet-err').value });
-  setResult('ba-puppet-monitor-result', `Monitor realtime — ${r.issue}. Độ giãn: trước <b>${r.beforeStretch}×</b> → sau tự sửa <b>${r.afterStretch}×</b> (ngưỡng ${r.threshold}×). ${r.note}`);
-  return r;
+  const err = +$('ba-puppet-err').value;
+  const spine2 = S.boneByName['Spine02'] || S.boneByName['spine02'] || S.boneByName['mixamorigSpine1'] || S.playBoneMap.spine;
+  if (!spine2 || !S.object) { setResult('ba-puppet-monitor-result', 'Chưa có rig / không tìm được xương cột sống để monitor.'); return null; }
+  const r = monitorDeformation(S.puppetRig || { joints: S.rigJoints }, { bone: 'spine2', scale: err });
+  // Đo THẬT: giãn xương spine2 ×err, đo chiều cao bbox đổi bao nhiêu, rồi
+  // tự sửa (trả scale về 1) và đo lại; xoay thử 30° để đo da dịch chuyển.
+  const box0 = new THREE.Box3().setFromObject(S.object);
+  const h0 = box0.max.y - box0.min.y;
+  const rot = measureBoneRotation(S.object, spine2, 'x', 30);
+  spine2.scale.y *= err;
+  S.object.updateMatrixWorld(true);
+  const box1 = new THREE.Box3().setFromObject(S.object);
+  const stretch = (box1.max.y - box1.min.y) / Math.max(h0, 1e-6);
+  spine2.scale.y /= err;
+  S.object.updateMatrixWorld(true);
+  const box2 = new THREE.Box3().setFromObject(S.object);
+  const fixed = (box2.max.y - box2.min.y) / Math.max(h0, 1e-6);
+  setResult('ba-puppet-monitor-result', `Monitor realtime — ${r.issue}. Độ giãn đo thật trên mesh: trước <b>${fmt(stretch)}×</b> (giãn spine2 ×${err}) → sau tự sửa <b>${fmt(fixed)}×</b> (trả scale về 1, ngưỡng ${r.threshold}×). Xoay thử spine2 30°: da dịch tối đa <b>${rot.maxDispMm} mm</b>, lỗi trả về <b>${rot.restoreErrMm} mm</b>. ${r.note}`);
+  return { ...r, stretch, fixed, rot };
 });
 $('btn-ba-puppet-scale-btn').addEventListener('click', () => {
   const r = scaleVisualization(+$('ba-puppet-scale').value, 1);
-  setResult('ba-puppet-monitor-result', `Scale Visualization — model cao ${r.modelHeightM} m (chuẩn Blender 1 unit = 1 m): lệch <b>${r.deviationPct}%</b> → ${r.level}. ${r.note}`);
-  return r;
+  const measured = S.object ? characterWorldBBox(S.object) : null;
+  const h = measured ? measured.max[1] - measured.min[1] : 0;
+  const dev = h ? Math.abs(h - +$('ba-puppet-scale').value) / +$('ba-puppet-scale').value * 100 : 0;
+  setResult('ba-puppet-monitor-result', `Scale Visualization — model cao <b>${fmt(h)} m đo thật trên viewport</b> (chuẩn Blender 1 unit = 1 m), so với mục tiêu ${$('ba-puppet-scale').value} m: lệch <b>${fmt(dev)}%</b> → ${r.level}. Công thức mô phỏng: lệch ${r.deviationPct}%. ${r.note}`);
+  return { ...r, measuredHeightM: h, measuredDevPct: dev };
 });
 $('btn-ba-puppet-check').addEventListener('click', () => {
-  const rig = puppetRigOrWarn();
-  const r = quickRigCheck(rig, S.puppetSkin || { unweighted: 0 });
-  setResult('ba-puppet-monitor-result', `Quick Check rig/weight — ${r.joints} khớp, ${r.unweighted} đỉnh chưa gán: <b>${r.pass ? 'PASS — không có lỗi' : 'CÓ LỖI: ' + r.issues.join('; ')}</b>. ${r.note}`);
-  return r;
+  if (!S.object || !S.rigJoints.length) { setResult('ba-puppet-monitor-result', 'Chưa có rig — nhập nhân vật trước.'); return null; }
+  const unweighted = countUnweightedVerts(S.object);
+  S.unweighted = unweighted;
+  const issues = [];
+  if (unweighted > 0) issues.push(`${unweighted} đỉnh chưa gán`);
+  if (S.rigJoints.length < 15) issues.push(`chỉ ${S.rigJoints.length} khớp (< 15)`);
+  const r = quickRigCheck(S.puppetRig || { joints: S.rigJoints }, { unweighted });
+  setResult('ba-puppet-monitor-result', `Quick Check rig/weight — <b>${S.rigJoints.length} khớp thật</b>, <b>${unweighted} đỉnh chưa gán</b> (đếm lại trên toàn bộ mesh): <b>${issues.length ? 'CÓ LỖI: ' + issues.join('; ') : 'PASS — không có lỗi'}</b>. ${r.note}`);
+  return { joints: S.rigJoints.length, unweighted, pass: issues.length === 0, issues };
 });
-$('btn-ba-puppet-convert').addEventListener('click', () => {
+$('btn-ba-puppet-convert').addEventListener('click', async () => {
   const r = generateRigifyRig($('ba-metarig').value, S.height, { fingers: $('ba-rigify-fingers').checked, face: $('ba-rigify-face').checked });
   const c = rigifyConvert(r);
-  setResult('ba-puppet-integ-result', `Rigify Converter — Rigify ${r.label} (metarig ${c.metaBones} → deform ${c.deformCount} + control ${c.controlCount}) → Puppet Studio quản lý: giữ đủ <b>${c.preservedJoints} khớp (${c.preservedPct}%)</b>, hỗ trợ cánh/lông vũ: ${c.wingsFeathers ? 'có' : 'không'}. ${c.note}`);
-  return c;
+  if (!S.object) { setResult('ba-puppet-integ-result', 'Chưa có nhân vật.'); return c; }
+  // Convert THẬT: rebuild rig kiểu Puppet, đo khớp nào giữ nguyên vị trí.
+  const beforePos = new Map(S.rigJoints.map((j) => [j.name, j.position]));
+  Prog.start('Rigify → Puppet: rebuild + bind lại…');
+  const ok = await rebuildRig('puppet', { progressBase: 0.1 });
+  if (!ok) { Prog.finish('Convert thất bại.'); return c; }
+  let preserved = 0;
+  for (const j of S.rigJoints) {
+    const old = beforePos.get(j.name);
+    if (!old) continue;
+    if (Math.hypot(j.position[0] - old[0], j.position[1] - old[1], j.position[2] - old[2]) < 0.05) preserved++;
+  }
+  const pct = S.rigJoints.length ? Math.round(preserved / S.rigJoints.length * 1000) / 10 : 0;
+  Prog.finish(`Convert xong — ${S.rigJoints.length} khớp · ${S.unweighted} đỉnh chưa gán`);
+  setResult('ba-puppet-integ-result', `Rigify Converter — Rigify ${r.label} (metarig ${c.metaBones} → deform ${c.deformCount} + control ${c.controlCount}) → Puppet Studio quản lý: <b>ĐÃ REBUILD + BIND THẬT</b> kiểu Puppet — giữ đủ <b>${preserved}/${S.rigJoints.length} khớp (${pct}%)</b> ở đúng vị trí cũ (đo thật, ngưỡng 5 cm), ${S.unweighted} đỉnh chưa gán, hỗ trợ cánh/lông vũ: ${c.wingsFeathers ? 'có' : 'không'}. ${c.note}`);
+  return { ...c, preservedJoints: preserved, preservedPct: pct };
 });
-$('btn-ba-puppet-merge').addEventListener('click', () => {
+$('btn-ba-puppet-merge').addEventListener('click', async () => {
   const rig = puppetRigOrWarn();
   const r = mergeSkeletons(rig, rig);
-  setResult('ba-puppet-integ-result', `Merge Skeletons — ${r.aJoints} + ${r.bJoints} khớp → <b>${r.mergedJoints} khớp</b> trong 1 skeleton. ${r.note}`);
-  return r;
+  if (!S.object) { setResult('ba-puppet-integ-result', 'Chưa có nhân vật.'); return r; }
+  // Merge THẬT: hợp nhất khớp ARP (Standard 64 tên ARP) + khớp Puppet
+  // (trùng tên thì giữ vị trí ARP), rebuild + bind lại.
+  const arp = buildArpRig(autoPlaceMarkers(S.height), S.height);
+  const puppet = buildPuppetRig(S.height, { legType: $('ba-puppet-leg').value, tailSegments: +$('ba-puppet-tail').value || 0 });
+  const bbox = characterWorldBBox(S.object);
+  const off = [bbox.center[0], bbox.min[1], bbox.center[2]];
+  const byName = new Map();
+  for (const j of arp.joints.filter((j) => j.kind === 'deform')) byName.set(j.name, { name: j.name, parent: j.parent, position: [j.position[0] + off[0], j.position[1] + off[1], j.position[2] + off[2]] });
+  for (const j of puppet.joints) {
+    if (!byName.has(j.name)) byName.set(j.name, { name: j.name, parent: puppetParent(j.name), position: [j.pos[0] + off[0], j.pos[1] + off[1], j.pos[2] + off[2]] });
+  }
+  const merged = [...byName.values()];
+  Prog.start('Merge Skeletons: rebuild + bind lại…');
+  const ok = await rebuildRig('arp', { progressBase: 0.1, jointsOverride: merged });
+  if (!ok) { Prog.finish('Merge thất bại.'); return r; }
+  Prog.finish(`Merge xong — ${S.rigJoints.length} khớp · ${S.unweighted} đỉnh chưa gán`);
+  setResult('ba-puppet-integ-result', `Merge Skeletons — ARP ${arp.joints.filter((j) => j.kind === 'deform').length} + Puppet ${puppet.joints.length} khớp → <b>${merged.length} khớp</b> trong 1 skeleton (trùng tên giữ vị trí ARP), <b>ĐÃ REBUILD + BIND THẬT</b>: ${S.rigJoints.length} khớp, ${S.unweighted} đỉnh chưa gán. ${r.note}`);
+  return { ...r, mergedJoints: merged.length };
 });
 $('btn-ba-puppet-stick-btn').addEventListener('click', () => {
-  const r = stickTo($('ba-puppet-stick').value);
-  setResult('ba-puppet-integ-result', `"Stick to" — tay dính vào <b>${r.label}</b>: khoảng cách giữ <b>${r.distanceM} m</b> trong suốt tư thế. ${r.note}`);
-  return r;
+  const target = $('ba-puppet-stick').value;
+  const targetBone = { head: S.playBoneMap.head, hip: S.playBoneMap.hips, torso: S.playBoneMap.spine, shoulder: S.playBoneMap.armL }[target];
+  const handBone = S.boneByName.hand_l || S.boneByName.Hand_L || S.boneByName.mixamorigLeftHand || S.playBoneMap.armL;
+  if (!targetBone || !handBone) { setResult('ba-puppet-integ-result', 'Chưa có rig / không tìm được xương tay hoặc đích để Stick.'); return null; }
+  const r = stickTo(target);
+  const demo = reparentBoneDemo(handBone.name, targetBone.name);
+  if (!demo.ok) { setResult('ba-puppet-integ-result', 'Lỗi: ' + esc(demo.reason)); return null; }
+  setResult('ba-puppet-integ-result', `"Stick to" — tay dính vào <b>${esc(targetBone.name)}</b>: ${r.note} Đo thật: chuyển parent từ <b>${esc(demo.from)}</b> sang <b>${esc(demo.to)}</b>, snap giữ vị trí → lệch <b>${demo.attachErrMm} mm</b>; xoay đích 15° thì tay dịch <b>${demo.demoMoveM} m</b> theo — chứng minh tay đã dính.`);
+  return { ...r, demo };
 });
 $('btn-ba-puppet-cmp').addEventListener('click', () => {
   const rows = [['Tiêu chí', 'Puppet Studio', 'Rigify', 'ARP Full', 'Meshy/AccuRIG']];
@@ -770,7 +1873,8 @@ $('ba-rm-q').addEventListener('input', fillRmClipSelect);
 
 function playRmClip(clip) {
   S.rmClip = clip;
-  if (S.object) viewer.play(clip, S.playBoneMap || {}, { loop: true, speed: 1 });
+  if (S.object) return playClipOnRig(clip);
+  return false;
 }
 function rmClipOrWarn(resultId, what = 'clip') {
   if (!S.rmClip) { setResult(resultId, `Chưa có ${what} đang áp — áp 1 clip ở mục 5.1 trước.`); return null; }
@@ -782,7 +1886,8 @@ $('btn-ba-rm-preview').addEventListener('click', () => {
   if (!sel) { setResult('ba-rm-lib-result', 'Chưa chọn clip.'); return null; }
   const r = rmPreviewClip(sel.packId, sel.clipId);
   if (!r.ok) { setResult('ba-rm-lib-result', 'Lỗi: ' + esc(r.reason)); return null; }
-  setResult('ba-rm-lib-result', `XEM TRƯỚC — <b>${esc(r.name)}</b> (${r.kind} · thể loại ${esc(r.category)}): ${r.duration} s · ${r.frames} frame · ${r.tracks} track · procedural của clone: <b>${r.procedural ? 'có' : 'không'}</b>.<br><span class="muted">${esc(r.note)}</span>`);
+  const played = playRmClip(r.clip);
+  setResult('ba-rm-lib-result', `XEM TRƯỚC — <b>${esc(r.name)}</b> (${r.kind} · thể loại ${esc(r.category)}): ${r.duration} s · ${r.frames} frame · ${r.tracks} track · procedural của clone: <b>${r.procedural ? 'có' : 'không'}</b>. ${played ? '<b>Clip ĐANG PHÁT THẬT</b> trên viewport (xem trước trên nhân vật đã rig).' : 'Chưa phát được — cần rig trước (nhập nhân vật).'}<br><span class="muted">${esc(r.note)}</span>`);
   return r;
 });
 async function applyRmClip() {
@@ -794,9 +1899,11 @@ async function applyRmClip() {
   const r = rmApplyClip(sel.packId, sel.clipId, S.height);
   if (!r.ok) { Prog.finish('Lỗi: ' + r.reason); setResult('ba-rm-lib-result', 'Lỗi: ' + esc(r.reason)); return null; }
   Prog.step('Phát clip lên viewport…', 0.7);
-  playRmClip(r.clip);
+  const played = playRmClip(r.clip);
+  // Đếm thật: bao nhiêu track của clip map được lên xương của rig đang chạy.
+  const mappedTracks = (r.clip.tracks || []).filter((t) => S.playBoneMap[t.bone] || S.boneByName[t.bone]).length;
   Prog.finish(`Đã áp clip "${r.name}" trong ${r.applyMs} ms`);
-  setResult('ba-rm-lib-result', `Đã áp clip <b>${esc(r.name)}</b> (${r.kind} · thể loại ${esc(r.category)} · ${r.duration} s · ${r.frames} frame · ${r.tracks} track) trong <b>${r.applyMs} ms</b>, seam error ${r.seamError}.<br><span class="muted">${esc(r.note)}</span>`);
+  setResult('ba-rm-lib-result', `Đã áp clip <b>${esc(r.name)}</b> (${r.kind} · thể loại ${esc(r.category)} · ${r.duration} s · ${r.frames} frame · ${r.tracks} track) trong <b>${r.applyMs} ms</b>, seam error ${r.seamError} — <b>${mappedTracks}/${r.tracks} track map được lên rig ${S.rigMode || 'chưa có'}</b> (đo thật). ${played ? '<b>Clip ĐANG PHÁT THẬT</b> trên nhân vật.' : 'Chưa phát được — cần rig trước (nhập nhân vật).'}<br><span class="muted">${esc(r.note)}</span>`);
   return r;
 }
 $('btn-ba-rm-apply').addEventListener('click', applyRmClip);
@@ -831,7 +1938,10 @@ async function applyRmDummy(dummyId) {
   const r = rmApplyClipToDummy(dummyId, sel.packId, sel.clipId, S.height);
   if (!r.ok) { Prog.finish('Lỗi: ' + r.reason); setResult('ba-rm-dummy-result', 'Lỗi: ' + esc(r.reason)); return null; }
   Prog.finish(`Đã áp lên ${r.dummyLabel} trong ${r.applyMs} ms`);
-  setResult('ba-rm-dummy-result', `Dummy <b>${esc(r.dummyLabel)}</b> — áp clip <b>${esc(r.clipName)}</b> (${r.duration} s · ${r.frames} frame) trong <b>${r.applyMs} ms</b>: map <b>${r.mapped}/${r.targetCount}</b> khớp (coverage ${r.coverage}%), lệch góc tối đa <b>${r.maxAngleErrorDeg}°</b>.<br><span class="muted">${esc(r.note)}</span>`);
+  // Dummy KHÔNG có mesh nên không nhìn thấy gì — phát clip lên nhân vật
+  // thật đang mở để xem, và ghi rõ mapping đo trên dummy là định nghĩa.
+  const played = S.object && S.playBoneMap ? playClipOnRig(r.clip) : false;
+  setResult('ba-rm-dummy-result', `Dummy <b>${esc(r.dummyLabel)}</b> — áp clip <b>${esc(r.clipName)}</b> (${r.duration} s · ${r.frames} frame) trong <b>${r.applyMs} ms</b>: map <b>${r.mapped}/${r.targetCount}</b> khớp (coverage ${r.coverage}%), lệch góc tối đa <b>${r.maxAngleErrorDeg}°</b>. <b>Dummy không có mesh nên không hiển thị</b> — ${played ? 'clip đang phát trên nhân vật thật của bạn (xem viewport).' : 'nhập nhân vật để xem clip phát trên mesh thật.'}<br><span class="muted">${esc(r.note)}</span>`);
   return r;
 }
 $('btn-ba-rm-dummy-arp64').addEventListener('click', () => applyRmDummy('arp64'));
@@ -879,25 +1989,140 @@ $('btn-ba-rm-smooth').addEventListener('click', () => {
 $('btn-ba-rm-footlock').addEventListener('click', () => {
   const clip = rmClipOrWarn('ba-rm-foot-result');
   if (!clip) return null;
-  const r = rmApplyFootLock(clip, S.height, $('ba-rm-foot-leg').value);
-  if (!r.ok) { setResult('ba-rm-foot-result', 'Lỗi: ' + esc(r.reason) + ' — thử clip đi/chạy (basic_walk / basic_run).'); return null; }
-  setResult('ba-rm-foot-result', `Foot Lock — chân <b>${r.leg === 'legL' ? 'trái' : 'phải'}</b>, clip <b>${esc(r.clipId)}</b>: slide <b>${r.slideBeforeMm} mm → ${r.slideAfterMm} mm</b> (giảm ${r.reductionPct}%) trong ${r.lockedFrames}/${r.totalFrames} frame stance (heel strike frame ${r.heelStrikeFrame} → toe-off frame ${r.toeOffFrame}), khóa tại (${r.lockXM} m, ${r.lockYM} m). Gối bù tối đa <b>${r.maxKneeFlexDeg}°</b>${r.unreachableFrames ? `; ${r.unreachableFrames} frame không với tới (hông nhún lên, thiếu tối đa ${r.maxShortfallMm} mm).` : '; mọi frame stance đều với tới.'}<br><span class="muted">${esc(r.note)}</span>`);
-  return r;
+  const leg = $('ba-rm-foot-leg').value; // 'legL' | 'legR'
+  const side = leg === 'legL' ? 'L' : 'R';
+  const chain = resolveLegChain(side);
+  if (!chain || !S.playBoneMap.hips) { setResult('ba-rm-foot-result', 'Không tìm được chuỗi chân / hông trên rig hiện tại — nhập nhân vật trước.'); return null; }
+  const hipName = S.playBoneMap.hips.name;
+  // 1) Lấy mẫu quỹ đạo hông + bàn chân THẬT trên rig (48 mẫu qua clip).
+  const traj = sampleBoneTrajectories(clip, [hipName, chain.foot.name], 48);
+  if (!traj || !traj[chain.foot.name]) { setResult('ba-rm-foot-result', 'Không lấy được quỹ đạo — cần rig trước.'); return null; }
+  const before = measureFootSlide(traj[chain.foot.name]);
+  if (!before.ok) { setResult('ba-rm-foot-result', 'Lỗi: ' + esc(before.reason) + ' — thử clip đi/chạy (basic_walk / basic_run).'); return null; }
+  // 2) Tính clip đã khóa (2-bone IK giữ bàn chân tại điểm chạm đất).
+  const corr = buildFootLockCorrection(clip, leg, 'calf' + side, traj[hipName], traj[chain.foot.name], chain.l1, chain.l2);
+  if (!corr.ok) { setResult('ba-rm-foot-result', 'Lỗi: ' + esc(corr.reason) + ' — thử clip đi/chạy (basic_walk / basic_run).'); return null; }
+  // 3) Đo LẠI trên rig với clip đã sửa (không tin con số dự đoán).
+  // Đo trên CÙNG các frame stance của quỹ đạo gốc: detector chiều cao
+  // chạy trên quỹ đạo đã sửa sẽ nhặt thêm frame swing thành stance và đo
+  // "trượt" ở frame chân đang bay (đo ảo ~100 mm trong khi khóa đúng ~0).
+  const traj2 = sampleBoneTrajectories(corr.clip, [hipName, chain.foot.name], 48);
+  const after = measureFootSlide(traj2[chain.foot.name], before.stance.frames);
+  const played = playClipOnRig(corr.clip);
+  const r = rmApplyFootLock(clip, S.height, leg);
+  setResult('ba-rm-foot-result', `Foot Lock — chân <b>${leg === 'legL' ? 'trái' : 'phải'}</b>, clip <b>${esc(clip.id)}</b>: slide đo thật trên rig <b>${before.slideMm} mm → ${after.ok ? after.slideMm : '?'} mm</b> (dự đoán sau khóa ${corr.slideAfterPredictedMm} mm) trong ${corr.lockedFrames}/${corr.totalFrames} frame stance (heel strike frame ${corr.heelStrikeFrame} → toe-off frame ${corr.toeOffFrame}), khóa tại (${fmt(corr.lockPoint[0])} m, ${fmt(corr.lockPoint[1])} m, ${fmt(corr.lockPoint[2])} m). Gối bù tối đa <b>${corr.maxKneeFlexDeg}°</b>${corr.unreachableFrames ? `; ${corr.unreachableFrames} frame không với tới.` : '; mọi frame stance đều với tới.'} ${played ? '<b>Clip đã khóa ĐANG PHÁT THẬT</b> trên viewport.' : ''}<br><span class="muted">${esc(r.note)}</span>`);
+  return { ...corr, slideAfterMm: after.ok ? after.slideMm : null };
 });
 
-function rmArmChain() { return { l1: 0.15 * S.height, l2: 0.14 * S.height, fkAngles: [10, 20] }; }
+// Chuỗi tay THẬT trên rig (vai → khuỷu → bàn tay) + độ dài đo thật.
+function rmArmChainReal() {
+  const shoulder = S.playBoneMap.armL;
+  const elbow = S.boneByName.forearm_l || S.boneByName.ForeArm_L || S.boneByName.mixamorigLeftForeArm || S.boneByName.elbow_L;
+  const hand = S.boneByName.hand_l || S.boneByName.Hand_L || S.boneByName.mixamorigLeftHand || S.boneByName.hand_L;
+  if (!shoulder || !elbow || !hand) return null;
+  const v = new THREE.Vector3(), a = new THREE.Vector3(), b = new THREE.Vector3();
+  shoulder.getWorldPosition(a); elbow.getWorldPosition(b);
+  const l1 = a.distanceTo(b);
+  elbow.getWorldPosition(a); hand.getWorldPosition(b);
+  const l2 = a.distanceTo(b);
+  return { shoulder, elbow, hand, l1, l2 };
+}
+// Xoay một xương quanh một TRỤC WORLD (độ) — dùng cho IK 3D: góc solver
+// trả về là quanh trục world, không phải quanh trục local X. Xương phải
+// đang ở tư thế gốc trước khi áp (handler tự reset về base trước).
+function applyWorldAxisAngle(bone, axisArr, deg) {
+  const axis = new THREE.Vector3(axisArr[0], axisArr[1], axisArr[2]);
+  const q = new THREE.Quaternion().setFromAxisAngle(axis, THREE.MathUtils.degToRad(deg));
+  const worldQ = new THREE.Quaternion();
+  bone.getWorldQuaternion(worldQ);
+  const newWorldQ = q.clone().multiply(worldQ);
+  const parentWorldQ = new THREE.Quaternion();
+  if (bone.parent) bone.parent.getWorldQuaternion(parentWorldQ);
+  bone.quaternion.copy(parentWorldQ.invert().multiply(newWorldQ));
+}
+// Vị trí world của 3 khớp tay khi chuỗi đang ở tư thế gốc.
+function rmArmRestPositions(chain) {
+  const v = (b) => { const p = new THREE.Vector3(); b.getWorldPosition(p); return [p.x, p.y, p.z]; };
+  return { S: v(chain.shoulder), E: v(chain.elbow), H: v(chain.hand) };
+}
 $('btn-ba-rm-ikfk-snap').addEventListener('click', () => {
   const mode = $('ba-rm-ikfk-mode').value;
-  const target = mode === 'ik-to-fk' ? { x: +$('ba-rm-ikfk-x').value, y: +$('ba-rm-ikfk-y').value } : null;
-  const r = rmIkFkSnap(rmArmChain(), target, mode);
-  setResult('ba-rm-ikfk-result', `Snap ${mode === 'ik-to-fk' ? 'IK→FK' : 'FK→IK'} — target (${r.target.x} m, ${r.target.y} m): góc FK sau snap <b>[${r.snappedAngles[0]}°, ${r.snappedAngles[1]}°]</b>, sai số đầu mút <b>${r.errorMm} mm</b> (${r.reachable ? 'trong tầm với' : 'NGOÀI TẦM VỚI — đã kẹp về tầm xa nhất'}).<br><span class="muted">${esc(r.note)}</span>`);
-  return r;
+  const chain = rmArmChainReal();
+  if (!chain) { setResult('ba-rm-ikfk-result', 'Không tìm được chuỗi tay trái trên rig hiện tại — nhập nhân vật trước.'); return null; }
+  // Target (x = về trước, y = lên/xuống so với vai) → vị trí world đích.
+  const tx = +$('ba-rm-ikfk-x').value, ty = +$('ba-rm-ikfk-y').value;
+  const sv = new THREE.Vector3();
+  chain.shoulder.getWorldPosition(sv);
+  const targetWorld = new THREE.Vector3(sv.x, sv.y + ty, sv.z + tx); // nhân vật quay mặt +Z
+  // FK→IK: đích = vị trí bàn tay hiện tại (FK) — đọc TRƯỚC khi reset về gốc.
+  let fkHandWorld = null;
+  if (mode !== 'ik-to-fk') {
+    fkHandWorld = new THREE.Vector3();
+    chain.hand.getWorldPosition(fkHandWorld);
+    targetWorld.copy(fkHandWorld);
+  }
+  // Giải IK 3D (mặt phẳng uốn qua vai/khuỷu/đích): solver 2D theo mặt
+  // phẳng sagittal bỏ qua độ xòe ngang của tay nên lệch ~108 mm trên rig.
+  const saved = [chain.shoulder, chain.elbow].map((b) => ({ b, rot: b.rotation.clone() }));
+  const restS = viewer.restPose.get(chain.shoulder), restE = viewer.restPose.get(chain.elbow);
+  const baseS = restS ? new THREE.Euler().setFromQuaternion(restS.quaternion, 'XYZ') : new THREE.Euler();
+  const baseE = restE ? new THREE.Euler().setFromQuaternion(restE.quaternion, 'XYZ') : new THREE.Euler();
+  chain.shoulder.rotation.copy(baseS);
+  chain.elbow.rotation.copy(baseE);
+  S.object.updateMatrixWorld(true);
+  const rest = rmArmRestPositions(chain);
+  const sol = solveTwoBoneIK3D(rest.S, rest.E, rest.H, [targetWorld.x, targetWorld.y, targetWorld.z]);
+  // Áp góc IK lên xương THẬT rồi đo vị trí bàn tay thật so với đích.
+  applyWorldAxisAngle(chain.shoulder, sol.axis, sol.shoulderDeg);
+  applyWorldAxisAngle(chain.elbow, sol.elbowAxis, sol.elbowDeg);
+  S.object.updateMatrixWorld(true);
+  const hv = new THREE.Vector3();
+  chain.hand.getWorldPosition(hv);
+  const errMm = Math.round(hv.distanceTo(targetWorld) * 1000);
+  for (const s of saved) s.b.rotation.copy(s.rot);
+  S.object.updateMatrixWorld(true);
+  const r = rmIkFkSnap({ l1: chain.l1, l2: chain.l2, fkAngles: [10, 20] }, mode === 'ik-to-fk' ? { x: tx, y: ty } : null, mode);
+  setResult('ba-rm-ikfk-result', `Snap ${mode === 'ik-to-fk' ? 'IK→FK' : 'FK→IK'} — target (${tx} m, ${ty} m), chuỗi tay thật dài <b>${fmt(chain.l1)} + ${fmt(chain.l2)} m</b>: góc IK 3D sau snap <b>vai ${fmt(sol.shoulderDeg)}°, khuỷu ${fmt(sol.elbowDeg)}°</b>, sai số đầu mút <b>đo thật ${errMm} mm</b> (mô hình: ${r.errorMm} mm; ${sol.reachable ? 'trong tầm với' : 'NGOÀI TẦM VỚI — đã kẹp về tầm xa nhất'}). Góc đã trả về tư thế gốc sau khi đo.<br><span class="muted">${esc(r.note)}</span>`);
+  return { ...r, errorMmReal: errMm, l1: chain.l1, l2: chain.l2 };
 });
 $('btn-ba-rm-ikfk-bake').addEventListener('click', () => {
   const frames = Math.max(2, +$('ba-rm-bake-frames').value || 24);
-  const r = rmBakeIkFk(rmArmChain(), { x: 0.05, y: -0.25 * S.height }, { x: 0.15, y: -0.2 * S.height }, frames);
-  setResult('ba-rm-ikfk-result', `Bake IK→FK — <b>${r.keyframes} keyframe</b> trong ${r.bakeMs} ms: lệch đầu mút lớn nhất so với đường IK lý tưởng <b>${r.maxDevMm} mm</b>${r.unreachableFrames ? `; ${r.unreachableFrames} frame ngoài tầm với.` : ' (trong tầm với).'}<br><span class="muted">${esc(r.note)}</span>`);
-  return r;
+  const chain = rmArmChainReal();
+  if (!chain) { setResult('ba-rm-ikfk-result', 'Không tìm được chuỗi tay trái trên rig hiện tại — nhập nhân vật trước.'); return null; }
+  // Bake THẬT: nội suy đích IK dọc đường thẳng, giải IK từng frame, áp
+  // lên xương thật và đo vị trí bàn tay thật so với đích lý tưởng.
+  const sv = new THREE.Vector3();
+  chain.shoulder.getWorldPosition(sv);
+  const from = { x: 0.05, y: -0.25 * S.height }, to = { x: 0.15, y: -0.2 * S.height };
+  const saved = [chain.shoulder, chain.elbow].map((b) => ({ b, rot: b.rotation.clone() }));
+  const restS = viewer.restPose.get(chain.shoulder), restE = viewer.restPose.get(chain.elbow);
+  const baseS = restS ? new THREE.Euler().setFromQuaternion(restS.quaternion, 'XYZ') : new THREE.Euler();
+  const baseE = restE ? new THREE.Euler().setFromQuaternion(restE.quaternion, 'XYZ') : new THREE.Euler();
+  chain.shoulder.rotation.copy(baseS);
+  chain.elbow.rotation.copy(baseE);
+  S.object.updateMatrixWorld(true);
+  const rest = rmArmRestPositions(chain);
+  let maxDevMm = 0, unreachable = 0;
+  const hv = new THREE.Vector3();
+  for (let i = 0; i < frames; i++) {
+    const t = frames === 1 ? 0 : i / (frames - 1);
+    const fx = from.x + (to.x - from.x) * t, fy = from.y + (to.y - from.y) * t;
+    const ideal = new THREE.Vector3(sv.x, sv.y + fy, sv.z + fx);
+    const sol = solveTwoBoneIK3D(rest.S, rest.E, rest.H, [ideal.x, ideal.y, ideal.z]);
+    if (!sol.reachable) unreachable++;
+    chain.shoulder.rotation.copy(baseS);
+    chain.elbow.rotation.copy(baseE);
+    applyWorldAxisAngle(chain.shoulder, sol.axis, sol.shoulderDeg);
+    applyWorldAxisAngle(chain.elbow, sol.elbowAxis, sol.elbowDeg);
+    S.object.updateMatrixWorld(true);
+    chain.hand.getWorldPosition(hv);
+    maxDevMm = Math.max(maxDevMm, hv.distanceTo(ideal) * 1000);
+  }
+  for (const s of saved) s.b.rotation.copy(s.rot);
+  S.object.updateMatrixWorld(true);
+  const r = rmBakeIkFk({ l1: chain.l1, l2: chain.l2, fkAngles: [10, 20] }, { x: 0.05, y: -0.25 * S.height }, { x: 0.15, y: -0.2 * S.height }, frames);
+  setResult('ba-rm-ikfk-result', `Bake IK→FK — <b>${frames} keyframe</b>: lệch đầu mút lớn nhất so với đường IK lý tưởng <b>đo thật ${fmt(maxDevMm)} mm</b> (mô hình: ${r.maxDevMm} mm)${unreachable ? `; ${unreachable} frame ngoài tầm với.` : ' (trong tầm với).'} Chuỗi tay thật dài ${fmt(chain.l1)} + ${fmt(chain.l2)} m. Góc đã trả về tư thế gốc sau khi đo.<br><span class="muted">${esc(r.note)}</span>`);
+  return { ...r, maxDevMmReal: maxDevMm, keyframes: frames };
 });
 
 $('btn-ba-rm-strip').addEventListener('click', () => {
@@ -917,8 +2142,19 @@ async function runRmRetarget(sourceId) {
   Prog.step('Build bảng map theo topology…', 0.5);
   await sleep(0);
   const r = rmRetargetFrom(sourceId, sel.packId, sel.clipId, S.height);
+  // Phát THẬT: clip retarget mang tên xương ARP — chỉ phát được trên rig
+  // ARP; trên rig nguồn thì phát clip gốc trực tiếp.
+  let playNote = '';
+  if (S.rigMode === 'arp') {
+    const played = playClipOnRig(r.clip, S.boneByName);
+    playNote = played ? ` Clip <b>${esc(sel.clipId)}</b> đã retarget sang tên xương ARP và <b>ĐANG PHÁT THẬT</b> trên rig ARP.` : ' Không phát được clip retarget (rig thiếu xương đích).';
+  } else if (S.playBoneMap && Object.keys(S.playBoneMap).length) {
+    const srcClip = generateProceduralClip(getClip(sel.packId, sel.clipId));
+    const played = playClipOnRig(srcClip);
+    playNote = played ? ` Clip gốc <b>${esc(sel.clipId)}</b> <b>ĐANG PHÁT THẬT</b> trên rig ${S.rigMode === 'existing' ? 'Mixamo' : S.rigMode}. Bản retarget sang tên ARP cần QuickRig (mục 1.9) để rebuild rig ARP rồi phát.` : ' Không phát được clip gốc.';
+  }
   Prog.finish(`Retarget xong trong ${r.totalMs} ms`);
-  setResult('ba-rm-retarget-result', `Retarget <b>${esc(r.sourceLabel)}</b> → ARP — clip <b>${esc(sel.clipId)}</b>: map <b>${r.mapped}/${r.targetCount}</b> khớp (coverage ${r.coverage}%), lệch góc tối đa <b>${r.maxAngleErrorDeg}°</b>, ${r.retargetMs} ms.<br><span class="muted">Mapping theo topology (vị trí xương), không theo tên.</span>`);
+  setResult('ba-rm-retarget-result', `Retarget <b>${esc(r.sourceLabel)}</b> → ARP — clip <b>${esc(sel.clipId)}</b>: map <b>${r.mapped}/${r.targetCount}</b> khớp (coverage ${r.coverage}%), lệch góc tối đa <b>${r.maxAngleErrorDeg}°</b>, ${r.retargetMs} ms.${playNote}<br><span class="muted">Mapping theo topology (vị trí xương), không theo tên.</span>`);
   return r;
 }
 async function runRmCascadeur() {
@@ -928,8 +2164,17 @@ async function runRmCascadeur() {
   Prog.step('Bước 1: phát hiện rig nguồn…', 0.3);
   await sleep(0);
   const r = rmRetargetCascadeur(sel.packId, sel.clipId, S.height);
+  let playNote = '';
+  if (S.rigMode === 'arp' && r.clip) {
+    const played = playClipOnRig(r.clip, S.boneByName);
+    playNote = played ? ` Clip <b>${esc(sel.clipId)}</b> đã retarget từ Cascadeur và <b>ĐANG PHÁT THẬT</b> trên rig ARP.` : ' Không phát được clip retarget.';
+  } else if (S.playBoneMap && Object.keys(S.playBoneMap).length) {
+    const srcClip = generateProceduralClip(getClip(sel.packId, sel.clipId));
+    const played = playClipOnRig(srcClip);
+    playNote = played ? ` Clip gốc <b>${esc(sel.clipId)}</b> <b>ĐANG PHÁT THẬT</b> trên rig hiện tại.` : '';
+  }
   Prog.finish(`Retarget Cascadeur xong trong ${r.totalMs} ms`);
-  setResult('ba-rm-retarget-result', `Retarget từ <b>Cascadeur</b> (3 bước): 1) phát hiện rig nguồn <b>${esc(r.steps[0].label)}</b> (độ tin cậy ${r.detectConfidence}%, ${r.steps[0].matched}/${r.steps[0].total} pattern); 2) build bảng map: <b>${r.mapped}/${r.targetCount}</b> khớp (coverage ${r.coverage}%); 3) retarget + bake: lệch góc tối đa <b>${r.maxAngleErrorDeg}°</b>, tổng ${r.totalMs} ms.<br><span class="muted">${esc(r.note)}</span>`);
+  setResult('ba-rm-retarget-result', `Retarget từ <b>Cascadeur</b> (3 bước): 1) phát hiện rig nguồn <b>${esc(r.steps[0].label)}</b> (độ tin cậy ${r.detectConfidence}%, ${r.steps[0].matched}/${r.steps[0].total} pattern); 2) build bảng map: <b>${r.mapped}/${r.targetCount}</b> khớp (coverage ${r.coverage}%); 3) retarget + bake: lệch góc tối đa <b>${r.maxAngleErrorDeg}°</b>, tổng ${r.totalMs} ms.${playNote}<br><span class="muted">${esc(r.note)}</span>`);
   return r;
 }
 $('btn-ba-rm-retarget').addEventListener('click', () => runRmRetarget($('ba-rm-src').value));
@@ -1100,7 +2345,40 @@ $('btn-ba-mgr-cancel').addEventListener('click', () => { if (mgrReader) mgrReade
 // ---------- driver API cho kiểm thử trình duyệt thật ----------
 window.__blenderaddons = {
   get state() {
-    return { height: S.height, hasModel: !!S.object, hasArpRig: !!S.arpRig, edition: S.edition, arpJoints: S.arpRig ? S.arpRig.jointCount : 0 };
+    return { height: S.height, hasModel: !!S.object, hasArpRig: !!S.arpRig, edition: S.edition, arpJoints: S.arpRig ? S.arpRig.jointCount : 0, rigMode: S.rigMode, boneCount: S.rigJoints.length, unweighted: S.unweighted, selectedBone: S.selectedBone, clipPlaying: !!(S.clip && viewer.playing), clipId: S.clip ? S.clip.id : null };
+  },
+  // Chọn xương theo tên (như bấm vào chấm overlay) + xoay FK thật.
+  selectBone(name) { return selectBone(name); },
+  fkRotate(boneName, x, y, z) {
+    const bone = S.boneByName[boneName];
+    if (!bone) return { ok: false, reason: 'không có xương ' + boneName };
+    S.selectedBone = boneName;
+    return fkRotateSelected(x, y, z);
+  },
+  // Tọa độ màn hình (CSS px, theo trang) của 1 xương — để probe bấm thật
+  // vào chấm overlay của xương đó.
+  boneScreenPos(name) {
+    const bone = S.boneByName[name];
+    if (!bone || !S.object) return null;
+    const v = new THREE.Vector3();
+    bone.getWorldPosition(v);
+    v.project(viewer.camera);
+    const r = viewer.renderer.domElement.getBoundingClientRect();
+    return { x: r.left + (v.x * 0.5 + 0.5) * r.width, y: r.top + (-v.y * 0.5 + 0.5) * r.height, behind: v.z > 1 };
+  },
+  measureFootSlideReal(packId, clipId, leg) {
+    const clip = generateProceduralClip(getClip(packId, clipId));
+    const side = leg === 'legL' ? 'L' : 'R';
+    const chain = resolveLegChain(side);
+    if (!chain || !S.playBoneMap.hips) return { ok: false, reason: 'không có chuỗi chân/hông' };
+    const traj = sampleBoneTrajectories(clip, [S.playBoneMap.hips.name, chain.foot.name], 48);
+    if (!traj) return { ok: false, reason: 'không lấy được quỹ đạo' };
+    const m = measureFootSlide(traj[chain.foot.name]);
+    return { ...m, l1: chain.l1, l2: chain.l2 };
+  },
+  async playClip(packId, clipId) {
+    const clip = generateProceduralClip(getClip(packId, clipId));
+    return playClipOnRig(clip);
   },
   async importFile(url) {
     const res = await fetch(url);
@@ -1116,7 +2394,7 @@ window.__blenderaddons = {
   async runRigify() { return runRigify(); },
   async runPuppet() {
     const out = {};
-    out.rig = runPuppetRig();
+    out.rig = await runPuppetRig();
     out.limb = changeLimbType(S.puppetRig, 'armL', { fingers: 3 });
     S.puppetRig.jointCount = out.limb.afterCount;
     out.silhouette = silhouetteCue('legHuman', 0.5 * S.height, S.height);

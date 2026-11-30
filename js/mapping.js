@@ -6,28 +6,28 @@
 // Chest->Spine1) raises coverage, exactly as on the real tool.
 export const ROLES = [
   { id: 'hips', label: 'Root / Hips', aliases: ['Hips', 'Pelvis', 'pelvis', 'mixamorig:Hips', 'CC_Base_Hip'] },
-  { id: 'spine', label: 'Spine', aliases: ['Spine', 'Spine1', 'Spine01', 'spine_01', 'CC_Base_Spine01'] },
-  { id: 'spine2', label: 'Spine2', aliases: ['Spine2', 'Spine02', 'spine_02', 'CC_Base_Spine02'] },
-  { id: 'chest', label: 'Chest', aliases: ['Chest', 'spine_03', 'CC_Base_Chest'] },
+  { id: 'spine', label: 'Spine', aliases: ['Spine', 'Spine1', 'Spine01', 'spine_01', 'spine1', 'CC_Base_Spine01'] },
+  { id: 'spine2', label: 'Spine2', aliases: ['Spine2', 'Spine02', 'spine_02', 'spine2', 'CC_Base_Spine02'] },
+  { id: 'chest', label: 'Chest', aliases: ['Chest', 'spine_03', 'spine3', 'CC_Base_Chest'] },
   { id: 'upperChest', label: 'UpperChest', aliases: ['UpperChest', 'spine_04', 'CC_Base_UpperChest'] },
-  { id: 'neck', label: 'Neck', aliases: ['Neck', 'Neck01', 'neck_01', 'CC_Base_Neck'] },
+  { id: 'neck', label: 'Neck', aliases: ['Neck', 'Neck01', 'neck_01', 'neck', 'CC_Base_Neck'] },
   { id: 'head', label: 'Head', aliases: ['Head', 'head', 'CC_Base_Head'] },
   { id: 'shoulderL', label: 'Shoulder L', aliases: ['LeftShoulder', 'Clavicle_L', 'clavicle_l', 'CC_Base_L_Clavicle'] },
   { id: 'shoulderR', label: 'Shoulder R', aliases: ['RightShoulder', 'Clavicle_R', 'clavicle_r', 'CC_Base_R_Clavicle'] },
-  { id: 'upperArmL', label: 'UpperArm L', aliases: ['LeftArm', 'UpperArm_L', 'upperarm_l', 'CC_Base_L_Upperarm'] },
-  { id: 'upperArmR', label: 'UpperArm R', aliases: ['RightArm', 'UpperArm_R', 'upperarm_r', 'CC_Base_R_Upperarm'] },
-  { id: 'foreArmL', label: 'ForeArm L', aliases: ['LeftForeArm', 'ForeArm_L', 'lowerarm_l', 'CC_Base_L_Forearm'] },
-  { id: 'foreArmR', label: 'ForeArm R', aliases: ['RightForeArm', 'ForeArm_R', 'lowerarm_r', 'CC_Base_R_Forearm'] },
-  { id: 'handL', label: 'Hand L', aliases: ['LeftHand', 'Hand_L', 'hand_l', 'CC_Base_L_Hand'] },
-  { id: 'handR', label: 'Hand R', aliases: ['RightHand', 'Hand_R', 'hand_r', 'CC_Base_R_Hand'] },
-  { id: 'thighL', label: 'Thigh L', aliases: ['LeftUpLeg', 'Thigh_L', 'thigh_l', 'CC_Base_L_Thigh'] },
-  { id: 'thighR', label: 'Thigh R', aliases: ['RightUpLeg', 'Thigh_R', 'thigh_r', 'CC_Base_R_Thigh'] },
-  { id: 'calfL', label: 'Calf L', aliases: ['LeftLeg', 'Calf_L', 'calf_l', 'CC_Base_L_Calf'] },
-  { id: 'calfR', label: 'Calf R', aliases: ['RightLeg', 'Calf_R', 'calf_r', 'CC_Base_R_Calf'] },
-  { id: 'footL', label: 'Foot L', aliases: ['LeftFoot', 'Foot_L', 'foot_l', 'CC_Base_L_Foot'] },
-  { id: 'footR', label: 'Foot R', aliases: ['RightFoot', 'Foot_R', 'foot_r', 'CC_Base_R_Foot'] },
-  { id: 'toeL', label: 'Toe L', aliases: ['LeftToeBase', 'Toe_L', 'ball_l', 'CC_Base_L_ToeBase'] },
-  { id: 'toeR', label: 'Toe R', aliases: ['RightToeBase', 'Toe_R', 'ball_r', 'CC_Base_R_ToeBase'] },
+  { id: 'upperArmL', label: 'UpperArm L', aliases: ['LeftArm', 'UpperArm_L', 'upperarm_l', 'shoulder_L', 'CC_Base_L_Upperarm'] },
+  { id: 'upperArmR', label: 'UpperArm R', aliases: ['RightArm', 'UpperArm_R', 'upperarm_r', 'shoulder_R', 'CC_Base_R_Upperarm'] },
+  { id: 'foreArmL', label: 'ForeArm L', aliases: ['LeftForeArm', 'ForeArm_L', 'lowerarm_l', 'forearm_l', 'elbow_L', 'CC_Base_L_Forearm'] },
+  { id: 'foreArmR', label: 'ForeArm R', aliases: ['RightForeArm', 'ForeArm_R', 'lowerarm_r', 'forearm_r', 'elbow_R', 'CC_Base_R_Forearm'] },
+  { id: 'handL', label: 'Hand L', aliases: ['LeftHand', 'Hand_L', 'hand_l', 'hand_L', 'CC_Base_L_Hand'] },
+  { id: 'handR', label: 'Hand R', aliases: ['RightHand', 'Hand_R', 'hand_r', 'hand_R', 'CC_Base_R_Hand'] },
+  { id: 'thighL', label: 'Thigh L', aliases: ['LeftUpLeg', 'Thigh_L', 'thigh_l', 'hip_L', 'CC_Base_L_Thigh'] },
+  { id: 'thighR', label: 'Thigh R', aliases: ['RightUpLeg', 'Thigh_R', 'thigh_r', 'hip_R', 'CC_Base_R_Thigh'] },
+  { id: 'calfL', label: 'Calf L', aliases: ['LeftLeg', 'Calf_L', 'calf_l', 'knee_L', 'CC_Base_L_Calf'] },
+  { id: 'calfR', label: 'Calf R', aliases: ['RightLeg', 'Calf_R', 'calf_r', 'knee_R', 'CC_Base_R_Calf'] },
+  { id: 'footL', label: 'Foot L', aliases: ['LeftFoot', 'Foot_L', 'foot_l', 'foot_L', 'CC_Base_L_Foot'] },
+  { id: 'footR', label: 'Foot R', aliases: ['RightFoot', 'Foot_R', 'foot_r', 'foot_R', 'CC_Base_R_Foot'] },
+  { id: 'toeL', label: 'Toe L', aliases: ['LeftToeBase', 'Toe_L', 'ball_l', 'toe0_L', 'CC_Base_L_ToeBase'] },
+  { id: 'toeR', label: 'Toe R', aliases: ['RightToeBase', 'Toe_R', 'ball_r', 'toe0_R', 'CC_Base_R_ToeBase'] },
 ];
 
 function stripPrefix(name) {
@@ -37,6 +37,10 @@ function stripPrefix(name) {
 }
 
 // Auto-map: exact alias match (after stripping mixamorig: prefix).
+// Case-SENSITIVE on purpose: 'Toe_L' and 'ball_l' are DIFFERENT bones on
+// a standard64/ARP rig — matching case-insensitively makes the toe role
+// ambiguous (2 candidates) and drops it. Puppet's lowercase names
+// ('spine1', 'neck', 'hand_L'…) are listed as their own aliases below.
 // Returns {map: {roleId: bone|null}, coverage, mapped, warnings[]}
 // A role with >1 candidate is AMBIGUOUS: not counted as cleanly mapped until
 // the user picks one manually (applyManualFix).
