@@ -11,7 +11,7 @@ export function buildBlenderInstallScript(selected, opts = {}) {
   lines.push('#   1. Tải file .zip CHÍNH THỨC của từng add-on (link ở dưới) về 1 thư mục.');
   lines.push('#   2. Sửa đúng 1 chỗ: ZIP_DIR ở dưới thành thư mục chứa .zip của bạn.');
   lines.push('#   3. Trong Blender: Scripting workspace -> Open file .py này -> Run Script.');
-  lines.push('#   4. Add-on trả phí (Auto-Rig Pro) KHÔNG kèm trong script — phải mua');
+  lines.push('#   4. Add-on trả phí (Auto-Rig Pro, RealMotion Pro) KHÔNG kèm trong script — phải mua');
   lines.push('#      chính thức rồi mới có file .zip để cài. Script không tải hộ, không crack.');
   lines.push('# Sinh ngày: ' + (opts.date || new Date().toISOString().slice(0, 10)));
   lines.push('');

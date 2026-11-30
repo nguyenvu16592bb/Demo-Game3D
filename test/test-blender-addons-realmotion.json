@@ -1,0 +1,59 @@
+{
+  "pass": 79,
+  "fail": 0,
+  "failed": [],
+  "measured": {
+    "library": {
+      "total": 81,
+      "walkFrames": 29,
+      "applyMs": 0.21
+    },
+    "viewport": {
+      "blendDevA": 19.26,
+      "blendDevB": 19.26,
+      "reverseMaxChange": 55.92,
+      "smoothW3": 1.6,
+      "smoothW7": 9.2
+    },
+    "footlock": {
+      "walkBefore": 375,
+      "walkAfter": 0,
+      "walkKneeFlex": 67.52,
+      "runBefore": 561,
+      "runKneeFlex": 105.41
+    },
+    "ikfk": {
+      "snapErrorMm": 0,
+      "bakeMaxDevMm": 0.09,
+      "bakeKeyframes": 24
+    },
+    "striptimer": {
+      "duration2x": 2.2,
+      "factor2x": 2,
+      "affected": 125
+    },
+    "retarget": {
+      "mixamoMapped": 39,
+      "mixamoMaxErr": 0,
+      "cascadeurMapped": 64,
+      "dazMapped": 64
+    },
+    "dummy": {
+      "arp64": 82,
+      "rigify": 88,
+      "mixamo21": 21,
+      "rigifyApplyMapped": 20
+    },
+    "price": {
+      "now": 22.75,
+      "base": 35,
+      "reviews": 20
+    },
+    "manager": {
+      "catalogCount": 7,
+      "scriptBytes": 3601,
+      "scriptLines": 99,
+      "pyCompile": true
+    }
+  }
+}

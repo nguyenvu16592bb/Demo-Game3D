@@ -42,6 +42,15 @@ export const ADDON_CATALOG = [
     panels: ['puppet'], builtin: false, beta: true,
   },
   {
+    id: 'realmotion', name: 'RealMotion Pro', author: 'Alhassan Suabiru', version: 'v2.0.2',
+    price: 'paid', priceLabel: '$22.75 (sale 35%; gốc $35) — kiểm tra Superhive 2026-11-30', license: 'Thương mại',
+    blender: '3.6 – 5.0x (v1.57.8.1 cho 3.6–4.5; v1.60.1 cho 5.0x)', categories: ['animation', 'retarget'],
+    description: 'Thư viện animation 450+ preset + 1.700+ mocap, retarget ARP/Rigify/Mixamo/Daz/Cascadeur, Foot Lock, IK/FK snap & bake, Strip Timer, Dummy Character. Giá + đánh giá: 5 sao từ 20 đánh giá; 800+ lượt mua CHƯA kiểm chứng. Trang này mô phỏng bằng 81 clip procedural của clone.',
+    url: 'https://superhivemarket.com/products/realmotion-pro-blender-addon-for-animation-',
+    module: 'realmotion_pro', zipHint: 'realmotion-pro.zip',
+    panels: ['realmotion'], builtin: false, beta: false,
+  },
+  {
     id: 'accurig2rigify', name: 'AccuRIG-to-Rigify (CC Blender Tools)', author: 'Reallusion', version: 'Mới nhất',
     price: 'free', priceLabel: 'Miễn phí', license: 'Miễn phí (Reallusion)',
     blender: '3.x – 4.x', categories: ['retarget'],

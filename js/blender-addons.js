@@ -26,6 +26,14 @@ import { generateRigifyRig, compareArpVsRigify } from '../js/arp-rigify.js';
 import { ARP_PRICES, LITE_VS_FULL, TOOL_COMPARE, recommend, INTEGRATION_PATHS, editionSummary } from '../js/arp-compare.js';
 import { FREE_PIPELINE_STEPS, simulatePipelineStep, pipelineSummary } from '../js/arp-pipeline.js';
 import { PUPPET_INFO, buildPuppetRig, puppetRigTimeCheck, changeLimbType, silhouetteCue, autoSkin, addLimbAfterSkin, generatePuppetClip, motionPath, pinMotionPath, onionSkin, monitorDeformation, scaleVisualization, quickRigCheck, rigifyConvert, mergeSkeletons, stickTo, PUPPET_COMPARE, PUPPET_WHEN } from '../js/puppet-studio.js';
+import { rmLibraryStats, rmSearchClips, rmPreviewClip, rmApplyClip, rmFavAdd, rmFavRemove, rmFavList } from '../js/realmotion-library.js';
+import { rmTweakClip, rmBlendClips, rmReverseClip, rmSmoothClip } from '../js/realmotion-viewport.js';
+import { rmApplyFootLock } from '../js/realmotion-footlock.js';
+import { rmIkFkSnap, rmBakeIkFk } from '../js/realmotion-ikfk.js';
+import { rmStripTimer } from '../js/realmotion-striptimer.js';
+import { rmRetargetFrom, rmRetargetCascadeur, rmDetectSourceRig } from '../js/realmotion-retarget.js';
+import { rmDummyCharacters, rmApplyClipToDummy } from '../js/realmotion-dummy.js';
+import { REALMOTION_INFO, REALMOTION_COMPARE, rmPipelineSteps } from '../js/realmotion-compare.js';
 import { ADDON_CATALOG, defaultAddonState, filterAddons, countLockedPanels, addonById, buildManifest, parseManifest } from '../js/addonmgr-catalog.js';
 import { readAddonFile } from '../js/addonmgr-blinfo.js';
 import { buildBlenderInstallScript } from '../js/addonmgr-script.js';
@@ -39,6 +47,7 @@ const S = {
   rig: null, arpRig: null, markers: null, rigPos: [], segments: [],
   edition: 'full', clip: null, boneMap: null, playing: false,
   puppetRig: null, puppetSkin: null, puppetPath: null,
+  rmClip: null, rmFav: [], rmDummy: null,
   mgrState: loadMgrState(), customAddons: [],
 };
 function loadMgrState() {
@@ -163,7 +172,7 @@ async function importAndRig(file) {
   }
 }
 function enableAfterImport() {
-  for (const id of ['btn-ba-smart', 'btn-ba-smart-place', 'btn-ba-smart-guess', 'btn-ba-smart-build', 'btn-ba-marker-move', 'btn-ba-modular', 'btn-ba-quad', 'btn-ba-expr', 'btn-ba-look', 'btn-ba-skin', 'btn-ba-hand', 'btn-ba-footroll', 'btn-ba-ikfk', 'btn-ba-ik3', 'btn-ba-spline', 'btn-ba-sec', 'btn-ba-apose', 'btn-ba-squash', 'btn-ba-custom', 'btn-ba-shape', 'btn-ba-childof', 'btn-ba-multi', 'btn-ba-theme', 'btn-ba-remap', 'btn-ba-remap-offset', 'btn-ba-quickrig', 'btn-ba-export2', 'btn-ba-export-py', 'btn-ba-export-manifest', 'btn-ba-rigify', 'btn-ba-rigify-cmp', 'btn-ba-pipe-1', 'btn-ba-pipe-2', 'btn-ba-pipe-3', 'btn-ba-pipe-4', 'btn-ba-puppet-rig', 'btn-ba-puppet-limb', 'btn-ba-puppet-sil', 'btn-ba-puppet-skin', 'btn-ba-puppet-addlimb', 'btn-ba-puppet-gen', 'btn-ba-puppet-play', 'btn-ba-puppet-path', 'btn-ba-puppet-pin', 'btn-ba-puppet-onion', 'btn-ba-puppet-monitor', 'btn-ba-puppet-scale-btn', 'btn-ba-puppet-check', 'btn-ba-puppet-convert', 'btn-ba-puppet-merge', 'btn-ba-puppet-stick-btn']) {
+  for (const id of ['btn-ba-smart', 'btn-ba-smart-place', 'btn-ba-smart-guess', 'btn-ba-smart-build', 'btn-ba-marker-move', 'btn-ba-modular', 'btn-ba-quad', 'btn-ba-expr', 'btn-ba-look', 'btn-ba-skin', 'btn-ba-hand', 'btn-ba-footroll', 'btn-ba-ikfk', 'btn-ba-ik3', 'btn-ba-spline', 'btn-ba-sec', 'btn-ba-apose', 'btn-ba-squash', 'btn-ba-custom', 'btn-ba-shape', 'btn-ba-childof', 'btn-ba-multi', 'btn-ba-theme', 'btn-ba-remap', 'btn-ba-remap-offset', 'btn-ba-quickrig', 'btn-ba-export2', 'btn-ba-export-py', 'btn-ba-export-manifest', 'btn-ba-rigify', 'btn-ba-rigify-cmp', 'btn-ba-pipe-1', 'btn-ba-pipe-2', 'btn-ba-pipe-3', 'btn-ba-pipe-4', 'btn-ba-puppet-rig', 'btn-ba-puppet-limb', 'btn-ba-puppet-sil', 'btn-ba-puppet-skin', 'btn-ba-puppet-addlimb', 'btn-ba-puppet-gen', 'btn-ba-puppet-play', 'btn-ba-puppet-path', 'btn-ba-puppet-pin', 'btn-ba-puppet-onion', 'btn-ba-puppet-monitor', 'btn-ba-puppet-scale-btn', 'btn-ba-puppet-check', 'btn-ba-puppet-convert', 'btn-ba-puppet-merge', 'btn-ba-puppet-stick-btn', 'btn-ba-rm-apply', 'btn-ba-rm-dummy-arp64', 'btn-ba-rm-dummy-rigify', 'btn-ba-rm-dummy-mixamo21', 'btn-ba-rm-tweak', 'btn-ba-rm-blend', 'btn-ba-rm-reverse', 'btn-ba-rm-smooth', 'btn-ba-rm-footlock', 'btn-ba-rm-strip', 'btn-ba-rm-retarget', 'btn-ba-rm-cascadeur']) {
     const el = $(id);
     if (el) el.disabled = false;
   }
@@ -694,6 +703,258 @@ for (const w of PUPPET_WHEN) {
   });
 }
 
+// ---------- 5. RealMotion Pro ----------
+const RM_FAV_KEY = 'blender-addons-rm-favs-v1';
+function loadRmFav() {
+  try { const raw = localStorage.getItem(RM_FAV_KEY); return raw ? JSON.parse(raw) : []; } catch { return []; }
+}
+function saveRmFav() {
+  try { localStorage.setItem(RM_FAV_KEY, JSON.stringify(S.rmFav)); } catch { /* localStorage không có — Favourites chỉ trong phiên */ }
+}
+S.rmFav = loadRmFav();
+
+function rmSelectedClip() {
+  const v = $('ba-rm-clip').value;
+  if (!v) return null;
+  const [packId, clipId] = v.split('/');
+  return { packId, clipId };
+}
+function fillRmClipSelect() {
+  const sel = $('ba-rm-clip');
+  const list = rmSearchClips($('ba-rm-q').value, $('ba-rm-cat').value);
+  const cur = sel.value;
+  sel.innerHTML = '';
+  for (const c of list) {
+    const o = document.createElement('option');
+    o.value = c.packId + '/' + c.clipId;
+    o.textContent = `${c.packId}: ${c.clipId} (${c.duration}s · ${c.kind})`;
+    sel.appendChild(o);
+  }
+  if (cur && [...sel.options].some((o) => o.value === cur)) sel.value = cur;
+  else if ([...sel.options].some((o) => o.value === 'basic-states-12/basic_walk')) sel.value = 'basic-states-12/basic_walk';
+}
+function fillRmBlendSelect() {
+  const sel = $('ba-rm-blend-b');
+  for (const p of PACKS) for (const c of p.clips) {
+    const o = document.createElement('option');
+    o.value = p.id + '/' + c.id;
+    o.textContent = `${p.id}: ${c.id}`;
+    sel.appendChild(o);
+  }
+  sel.value = 'basic-states-12/basic_run';
+}
+function renderRmFavList() {
+  const host = $('ba-rm-fav-list');
+  const list = rmFavList(S.rmFav);
+  host.innerHTML = '';
+  if (!list.length) {
+    host.innerHTML = '<span class="muted">Chưa có Favourites — bấm “★ Thêm vào Favourites” để lưu clip hay dùng, truy cập 1 click.</span>';
+    return;
+  }
+  for (const f of list) {
+    if (f.missing) continue;
+    const b = document.createElement('button');
+    b.textContent = `★ ${f.name} (${f.duration}s)`;
+    b.title = `${f.packId}/${f.clipId} — bấm để áp clip này`;
+    b.addEventListener('click', () => { $('ba-rm-cat').value = 'all'; $('ba-rm-q').value = ''; fillRmClipSelect(); $('ba-rm-clip').value = f.key; applyRmClip(); });
+    host.appendChild(b);
+    const x = document.createElement('button');
+    x.textContent = '✕';
+    x.title = 'Xóa khỏi Favourites';
+    x.addEventListener('click', () => { S.rmFav = rmFavRemove(S.rmFav, f.packId, f.clipId).favs; saveRmFav(); renderRmFavList(); });
+    host.appendChild(x);
+  }
+}
+$('ba-rm-cat').addEventListener('change', fillRmClipSelect);
+$('ba-rm-q').addEventListener('input', fillRmClipSelect);
+
+function playRmClip(clip) {
+  S.rmClip = clip;
+  if (S.object) viewer.play(clip, S.playBoneMap || {}, { loop: true, speed: 1 });
+}
+function rmClipOrWarn(resultId, what = 'clip') {
+  if (!S.rmClip) { setResult(resultId, `Chưa có ${what} đang áp — áp 1 clip ở mục 5.1 trước.`); return null; }
+  return S.rmClip;
+}
+
+$('btn-ba-rm-preview').addEventListener('click', () => {
+  const sel = rmSelectedClip();
+  if (!sel) { setResult('ba-rm-lib-result', 'Chưa chọn clip.'); return null; }
+  const r = rmPreviewClip(sel.packId, sel.clipId);
+  if (!r.ok) { setResult('ba-rm-lib-result', 'Lỗi: ' + esc(r.reason)); return null; }
+  setResult('ba-rm-lib-result', `XEM TRƯỚC — <b>${esc(r.name)}</b> (${r.kind} · thể loại ${esc(r.category)}): ${r.duration} s · ${r.frames} frame · ${r.tracks} track · procedural của clone: <b>${r.procedural ? 'có' : 'không'}</b>.<br><span class="muted">${esc(r.note)}</span>`);
+  return r;
+});
+async function applyRmClip() {
+  const sel = rmSelectedClip();
+  if (!sel) { setResult('ba-rm-lib-result', 'Chưa chọn clip.'); return null; }
+  Prog.start('Áp clip RealMotion…');
+  Prog.step('Đọc clip procedural từ packs…', 0.3);
+  await sleep(0);
+  const r = rmApplyClip(sel.packId, sel.clipId, S.height);
+  if (!r.ok) { Prog.finish('Lỗi: ' + r.reason); setResult('ba-rm-lib-result', 'Lỗi: ' + esc(r.reason)); return null; }
+  Prog.step('Phát clip lên viewport…', 0.7);
+  playRmClip(r.clip);
+  Prog.finish(`Đã áp clip "${r.name}" trong ${r.applyMs} ms`);
+  setResult('ba-rm-lib-result', `Đã áp clip <b>${esc(r.name)}</b> (${r.kind} · thể loại ${esc(r.category)} · ${r.duration} s · ${r.frames} frame · ${r.tracks} track) trong <b>${r.applyMs} ms</b>, seam error ${r.seamError}.<br><span class="muted">${esc(r.note)}</span>`);
+  return r;
+}
+$('btn-ba-rm-apply').addEventListener('click', applyRmClip);
+$('btn-ba-rm-fav').addEventListener('click', () => {
+  const sel = rmSelectedClip();
+  if (!sel) return null;
+  const r = rmFavAdd(S.rmFav, sel.packId, sel.clipId);
+  S.rmFav = r.favs;
+  saveRmFav();
+  renderRmFavList();
+  setResult('ba-rm-lib-result', r.ok ? `Đã thêm <b>${esc(sel.clipId)}</b> vào Favourites (${S.rmFav.length} clip) — lưu localStorage (chỉ trang này), truy cập 1 click ở hàng dưới.` : esc(r.reason));
+  return r;
+});
+$('btn-ba-rm-fav-clear').addEventListener('click', () => {
+  S.rmFav = [];
+  saveRmFav();
+  renderRmFavList();
+  setResult('ba-rm-lib-result', 'Đã xóa hết Favourites.');
+});
+
+$('btn-ba-rm-dummy-list').addEventListener('click', () => {
+  const ds = rmDummyCharacters(S.height);
+  setResult('ba-rm-dummy-result', ds.map((d) => `<b>${esc(d.label)}</b>: ${d.joints} khớp (${esc(JSON.stringify(d.detail))}) — ${esc(d.note)}`).join('<br>'));
+  return ds;
+});
+async function applyRmDummy(dummyId) {
+  const sel = rmSelectedClip();
+  if (!sel) { setResult('ba-rm-dummy-result', 'Chưa chọn clip ở mục 5.1.'); return null; }
+  Prog.start('Áp clip lên Dummy…');
+  Prog.step('Retarget clip sang rig dummy…', 0.5);
+  await sleep(0);
+  const r = rmApplyClipToDummy(dummyId, sel.packId, sel.clipId, S.height);
+  if (!r.ok) { Prog.finish('Lỗi: ' + r.reason); setResult('ba-rm-dummy-result', 'Lỗi: ' + esc(r.reason)); return null; }
+  Prog.finish(`Đã áp lên ${r.dummyLabel} trong ${r.applyMs} ms`);
+  setResult('ba-rm-dummy-result', `Dummy <b>${esc(r.dummyLabel)}</b> — áp clip <b>${esc(r.clipName)}</b> (${r.duration} s · ${r.frames} frame) trong <b>${r.applyMs} ms</b>: map <b>${r.mapped}/${r.targetCount}</b> khớp (coverage ${r.coverage}%), lệch góc tối đa <b>${r.maxAngleErrorDeg}°</b>.<br><span class="muted">${esc(r.note)}</span>`);
+  return r;
+}
+$('btn-ba-rm-dummy-arp64').addEventListener('click', () => applyRmDummy('arp64'));
+$('btn-ba-rm-dummy-rigify').addEventListener('click', () => applyRmDummy('rigify'));
+$('btn-ba-rm-dummy-mixamo21').addEventListener('click', () => applyRmDummy('mixamo21'));
+
+$('btn-ba-rm-tweak').addEventListener('click', () => {
+  const clip = rmClipOrWarn('ba-rm-vp-result');
+  if (!clip) return null;
+  const r = rmTweakClip(clip, $('ba-rm-tweak-bone').value, 'x', +$('ba-rm-tweak-deg').value);
+  if (!r.ok) { setResult('ba-rm-vp-result', 'Lỗi: ' + esc(r.reason)); return null; }
+  playRmClip(r.clip);
+  setResult('ba-rm-vp-result', `Tweak — track <b>${esc(r.bone)}/x</b> cộng <b>${r.offsetDeg}°</b>: khoảng góc ${r.rangeBefore[0]}°…${r.rangeBefore[1]}° → <b>${r.rangeAfter[0]}°…${r.rangeAfter[1]}°</b> (thay đổi tối đa ${r.maxChangeDeg}°), ${r.tweakMs} ms.<br><span class="muted">${esc(r.note)}</span>`);
+  return r;
+});
+$('btn-ba-rm-blend').addEventListener('click', () => {
+  const clip = rmClipOrWarn('ba-rm-vp-result');
+  if (!clip) return null;
+  const [packId, clipId] = $('ba-rm-blend-b').value.split('/');
+  const b = rmApplyClip(packId, clipId, S.height);
+  if (!b.ok) { setResult('ba-rm-vp-result', 'Lỗi: ' + esc(b.reason)); return null; }
+  const r = rmBlendClips(clip, b.clip, +$('ba-rm-blend-w').value);
+  if (!r.ok) { setResult('ba-rm-vp-result', 'Lỗi blend.'); return null; }
+  playRmClip(r.clip);
+  setResult('ba-rm-vp-result', `Blend — "${esc(clip.name)}" + "${esc(b.name)}" (w=${r.weight}): trộn <b>${r.blendedTracks}/${r.totalTracksA}</b> track chung; lệch góc tối đa so với clip A <b>${r.maxDevFromADeg}°</b>, so với clip B <b>${r.maxDevFromBDeg}°</b>, ${r.blendMs} ms.<br><span class="muted">${esc(r.note)}</span>`);
+  return r;
+});
+$('btn-ba-rm-reverse').addEventListener('click', () => {
+  const clip = rmClipOrWarn('ba-rm-vp-result');
+  if (!clip) return null;
+  const r = rmReverseClip(clip);
+  playRmClip(r.clip);
+  setResult('ba-rm-vp-result', `Reverse — clip đảo ngược: frame đầu ${r.firstValueBefore}° → <b>${r.firstValueAfter}°</b> (frame cuối cũ), thay đổi tối đa ${r.maxChangeDeg}°, ${r.reverseMs} ms.<br><span class="muted">${esc(r.note)}</span>`);
+  return r;
+});
+$('btn-ba-rm-smooth').addEventListener('click', () => {
+  const clip = rmClipOrWarn('ba-rm-vp-result');
+  if (!clip) return null;
+  const r = rmSmoothClip(clip, +$('ba-rm-smooth-w').value);
+  playRmClip(r.clip);
+  setResult('ba-rm-vp-result', `Smooth — cửa sổ ${r.window} frame (vòng tròn, giữ seam): jerk ước lượng <b>${r.jerkBefore} → ${r.jerkAfter}</b> (giảm <b>${r.reductionPct}%</b>), ${r.smoothMs} ms.<br><span class="muted">${esc(r.note)}</span>`);
+  return r;
+});
+
+$('btn-ba-rm-footlock').addEventListener('click', () => {
+  const clip = rmClipOrWarn('ba-rm-foot-result');
+  if (!clip) return null;
+  const r = rmApplyFootLock(clip, S.height, $('ba-rm-foot-leg').value);
+  if (!r.ok) { setResult('ba-rm-foot-result', 'Lỗi: ' + esc(r.reason) + ' — thử clip đi/chạy (basic_walk / basic_run).'); return null; }
+  setResult('ba-rm-foot-result', `Foot Lock — chân <b>${r.leg === 'legL' ? 'trái' : 'phải'}</b>, clip <b>${esc(r.clipId)}</b>: slide <b>${r.slideBeforeMm} mm → ${r.slideAfterMm} mm</b> (giảm ${r.reductionPct}%) trong ${r.lockedFrames}/${r.totalFrames} frame stance (heel strike frame ${r.heelStrikeFrame} → toe-off frame ${r.toeOffFrame}), khóa tại (${r.lockXM} m, ${r.lockYM} m). Gối bù tối đa <b>${r.maxKneeFlexDeg}°</b>${r.unreachableFrames ? `; ${r.unreachableFrames} frame không với tới (hông nhún lên, thiếu tối đa ${r.maxShortfallMm} mm).` : '; mọi frame stance đều với tới.'}<br><span class="muted">${esc(r.note)}</span>`);
+  return r;
+});
+
+function rmArmChain() { return { l1: 0.15 * S.height, l2: 0.14 * S.height, fkAngles: [10, 20] }; }
+$('btn-ba-rm-ikfk-snap').addEventListener('click', () => {
+  const mode = $('ba-rm-ikfk-mode').value;
+  const target = mode === 'ik-to-fk' ? { x: +$('ba-rm-ikfk-x').value, y: +$('ba-rm-ikfk-y').value } : null;
+  const r = rmIkFkSnap(rmArmChain(), target, mode);
+  setResult('ba-rm-ikfk-result', `Snap ${mode === 'ik-to-fk' ? 'IK→FK' : 'FK→IK'} — target (${r.target.x} m, ${r.target.y} m): góc FK sau snap <b>[${r.snappedAngles[0]}°, ${r.snappedAngles[1]}°]</b>, sai số đầu mút <b>${r.errorMm} mm</b> (${r.reachable ? 'trong tầm với' : 'NGOÀI TẦM VỚI — đã kẹp về tầm xa nhất'}).<br><span class="muted">${esc(r.note)}</span>`);
+  return r;
+});
+$('btn-ba-rm-ikfk-bake').addEventListener('click', () => {
+  const frames = Math.max(2, +$('ba-rm-bake-frames').value || 24);
+  const r = rmBakeIkFk(rmArmChain(), { x: 0.05, y: -0.25 * S.height }, { x: 0.15, y: -0.2 * S.height }, frames);
+  setResult('ba-rm-ikfk-result', `Bake IK→FK — <b>${r.keyframes} keyframe</b> trong ${r.bakeMs} ms: lệch đầu mút lớn nhất so với đường IK lý tưởng <b>${r.maxDevMm} mm</b>${r.unreachableFrames ? `; ${r.unreachableFrames} frame ngoài tầm với.` : ' (trong tầm với).'}<br><span class="muted">${esc(r.note)}</span>`);
+  return r;
+});
+
+$('btn-ba-rm-strip').addEventListener('click', () => {
+  const clip = rmClipOrWarn('ba-rm-strip-result');
+  if (!clip) return null;
+  const r = rmStripTimer(clip, +$('ba-rm-strip-start').value, +$('ba-rm-strip-end').value, +$('ba-rm-strip-factor').value);
+  if (!r.ok) { setResult('ba-rm-strip-result', 'Lỗi: ' + esc(r.reason)); return null; }
+  playRmClip(r.clip);
+  setResult('ba-rm-strip-result', `Strip Timer <b>${r.factor}×</b> (frame ${r.startFrame}–${r.endFrame}): thời lượng <b>${r.durationBefore} s → ${r.durationAfter} s</b>, hệ số đo được <b>${r.measuredFactor}</b> (${r.factorMatch ? 'khớp đúng hệ số yêu cầu' : 'LỆCH — kiểm tra lại'}), ${r.affectedKeyframes} keyframe bị ảnh hưởng, ${r.stripMs} ms.<br><span class="muted">${esc(r.note)}</span>`);
+  return r;
+});
+
+async function runRmRetarget(sourceId) {
+  const sel = rmSelectedClip();
+  if (!sel) { setResult('ba-rm-retarget-result', 'Chưa chọn clip ở mục 5.1.'); return null; }
+  Prog.start('Retarget RealMotion…');
+  Prog.step('Build bảng map theo topology…', 0.5);
+  await sleep(0);
+  const r = rmRetargetFrom(sourceId, sel.packId, sel.clipId, S.height);
+  Prog.finish(`Retarget xong trong ${r.totalMs} ms`);
+  setResult('ba-rm-retarget-result', `Retarget <b>${esc(r.sourceLabel)}</b> → ARP — clip <b>${esc(sel.clipId)}</b>: map <b>${r.mapped}/${r.targetCount}</b> khớp (coverage ${r.coverage}%), lệch góc tối đa <b>${r.maxAngleErrorDeg}°</b>, ${r.retargetMs} ms.<br><span class="muted">Mapping theo topology (vị trí xương), không theo tên.</span>`);
+  return r;
+}
+async function runRmCascadeur() {
+  const sel = rmSelectedClip();
+  if (!sel) { setResult('ba-rm-retarget-result', 'Chưa chọn clip ở mục 5.1.'); return null; }
+  Prog.start('Retarget từ Cascadeur…');
+  Prog.step('Bước 1: phát hiện rig nguồn…', 0.3);
+  await sleep(0);
+  const r = rmRetargetCascadeur(sel.packId, sel.clipId, S.height);
+  Prog.finish(`Retarget Cascadeur xong trong ${r.totalMs} ms`);
+  setResult('ba-rm-retarget-result', `Retarget từ <b>Cascadeur</b> (3 bước): 1) phát hiện rig nguồn <b>${esc(r.steps[0].label)}</b> (độ tin cậy ${r.detectConfidence}%, ${r.steps[0].matched}/${r.steps[0].total} pattern); 2) build bảng map: <b>${r.mapped}/${r.targetCount}</b> khớp (coverage ${r.coverage}%); 3) retarget + bake: lệch góc tối đa <b>${r.maxAngleErrorDeg}°</b>, tổng ${r.totalMs} ms.<br><span class="muted">${esc(r.note)}</span>`);
+  return r;
+}
+$('btn-ba-rm-retarget').addEventListener('click', () => runRmRetarget($('ba-rm-src').value));
+$('btn-ba-rm-cascadeur').addEventListener('click', runRmCascadeur);
+
+$('btn-ba-rm-cmp').addEventListener('click', () => {
+  const rows = [['Tiêu chí', 'RealMotion Pro', 'Puppet Studio']];
+  for (const c of REALMOTION_COMPARE) rows.push([esc(c.criterion), esc(c.realmotion), esc(c.puppet)]);
+  setResult('ba-rm-cmp-result', table(rows) + `<p class="muted">Kết luận: <b>Puppet Studio làm rig, RealMotion Pro cho rig chuyển động</b> — bổ trợ nhau (xem Pipeline mục 5.10). Nguồn: ${esc(REALMOTION_INFO.source)} — kiểm tra ${REALMOTION_INFO.checkedDate}. Puppet Studio: Beta, miễn phí Discord / $21 Superhive.</p>`);
+  return REALMOTION_COMPARE.length;
+});
+$('btn-ba-rm-price').addEventListener('click', () => {
+  const i = REALMOTION_INFO;
+  setResult('ba-rm-price-result', `<b>RealMotion Pro</b> — tác giả <b>${esc(i.author)}</b> · phiên bản <b>${esc(i.version)}</b> (v1.57.8.1 cho Blender 3.6–4.5; v1.60.1 cho Blender 5.0x) · Blender ${esc(i.blender)}.<br>Giá đã kiểm chứng (Superhive, ${i.checkedDate}): <b>$${i.priceNow}</b> (${esc(i.priceSaleNote)}; giá gốc <b>$${i.priceBase}</b>). Dải giá trong kết quả tìm kiếm: ${esc(i.priceRangeNote)}<br>Đánh giá đã kiểm chứng: <b>${i.verifiedRating} sao từ ${i.verifiedReviews} đánh giá</b> (95% 5 sao) — ${esc(i.verifiedRatingNote)}<br><b>Chưa kiểm chứng:</b> ${esc(i.priceUnverifiedNote)}<br>Nguồn: <a href="${esc(i.buyUrl)}" target="_blank" rel="noopener">${esc(i.source)}</a> (trang Ratings + Product, crawl 2026-11-30).`);
+  return { priceNow: i.priceNow, priceBase: i.priceBase, verifiedReviews: i.verifiedReviews, salesVerified: i.salesVerified };
+});
+$('btn-ba-rm-pipe').addEventListener('click', () => {
+  const steps = rmPipelineSteps();
+  setResult('ba-rm-pipe-result', steps.map((s) => `<b>Chặng ${s.n} — ${esc(s.tool)}</b>: ${esc(s.does)}<br>→ Đầu ra: <b>${esc(s.output)}</b>`).join('<br><br>') + `<br><span class="muted">Pipeline hoàn chỉnh: Puppet Studio (làm rig) → RealMotion Pro (khoác animation) → Meshy.ai/AccuRIG/Rigify (tạo model/rig thô hoặc thay thế). Trình duyệt KHÔNG xuất được FBX — chặng 4 cần Blender thật.</span>`);
+  return steps.length;
+});
+fillRmClipSelect();
+fillRmBlendSelect();
+renderRmFavList();
+
 // ---------- 4. Trình quản lý Add-ons ----------
 const MgrProg = new ArpProgress($('ba-mgr-progress-host'));
 let mgrReader = null;
@@ -876,6 +1137,41 @@ window.__blenderaddons = {
     out.stick = stickTo('head');
     out.compare = PUPPET_COMPARE.length;
     out.when = PUPPET_WHEN.length;
+    return out;
+  },
+  async runRealMotion() {
+    const out = {};
+    $('ba-rm-cat').value = 'all';
+    $('ba-rm-q').value = '';
+    fillRmClipSelect();
+    $('ba-rm-clip').value = 'basic-states-12/basic_walk';
+    out.stats = rmLibraryStats();
+    out.searchWalk = rmSearchClips('walk', 'all').length;
+    out.preview = rmPreviewClip('basic-states-12', 'basic_walk');
+    const ap = await applyRmClip();
+    out.apply = ap ? { name: ap.name, duration: ap.duration, frames: ap.frames, applyMs: ap.applyMs, seamError: ap.seamError } : null;
+    out.dummies = rmDummyCharacters(S.height).map((d) => ({ id: d.id, joints: d.joints }));
+    out.dummyApply = await applyRmDummy('rigify');
+    out.tweak = (() => { const r = rmTweakClip(S.rmClip, 'legL', 'x', 10); if (r.ok) playRmClip(r.clip); return r.ok ? { maxChangeDeg: r.maxChangeDeg, rangeAfter: r.rangeAfter } : r; })();
+    out.blend = (() => { const b = rmApplyClip('basic-states-12', 'basic_run', S.height); const r = rmBlendClips(S.rmClip, b.clip, 0.5); if (r.ok) playRmClip(r.clip); return r.ok ? { blendedTracks: r.blendedTracks, maxDevFromADeg: r.maxDevFromADeg, maxDevFromBDeg: r.maxDevFromBDeg } : r; })();
+    out.reverse = (() => { const r = rmReverseClip(S.rmClip); if (r.ok) playRmClip(r.clip); return r.ok ? { maxChangeDeg: r.maxChangeDeg } : r; })();
+    out.smooth = (() => { const r = rmSmoothClip(S.rmClip, 5); if (r.ok) playRmClip(r.clip); return r.ok ? { jerkBefore: r.jerkBefore, jerkAfter: r.jerkAfter, reductionPct: r.reductionPct } : r; })();
+    const walkClip = rmApplyClip('basic-states-12', 'basic_walk', S.height).clip;
+    out.footLockL = rmApplyFootLock(walkClip, S.height, 'legL');
+    out.footLockR = rmApplyFootLock(walkClip, S.height, 'legR');
+    const runClip = rmApplyClip('basic-states-12', 'basic_run', S.height).clip;
+    out.footLockRun = rmApplyFootLock(runClip, S.height, 'legL');
+    out.ikfkSnap = rmIkFkSnap({ l1: 0.15 * S.height, l2: 0.14 * S.height, fkAngles: [10, 20] }, { x: 0.1, y: -0.2 * S.height }, 'ik-to-fk');
+    out.ikfkBake = rmBakeIkFk({ l1: 0.15 * S.height, l2: 0.14 * S.height }, { x: 0.05, y: -0.25 * S.height }, { x: 0.15, y: -0.2 * S.height }, 24);
+    out.strip = (() => { const r = rmStripTimer(walkClip, 0, 24, 2); return r.ok ? { durationBefore: r.durationBefore, durationAfter: r.durationAfter, measuredFactor: r.measuredFactor, affectedKeyframes: r.affectedKeyframes } : r; })();
+    out.retarget = await runRmRetarget('mixamo21');
+    out.cascadeur = await runRmCascadeur();
+    out.retargetDaz = rmRetargetFrom('daz', 'basic-states-12', 'basic_walk', S.height);
+    out.detect = rmDetectSourceRig(['Hips', 'Spine', 'LeftArm', 'LeftUpLeg']);
+    out.compare = REALMOTION_COMPARE.length;
+    out.pipeline = rmPipelineSteps().length;
+    out.price = { now: REALMOTION_INFO.priceNow, base: REALMOTION_INFO.priceBase, reviews: REALMOTION_INFO.verifiedReviews, salesVerified: REALMOTION_INFO.salesVerified };
+    out.favCount = S.rmFav.length;
     return out;
   },
   mgrState() { return JSON.parse(JSON.stringify(S.mgrState)); },

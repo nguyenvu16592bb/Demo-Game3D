@@ -13,10 +13,10 @@
       "ikChains": 4,
       "mappingMapped": 21,
       "mappingCoverage": 0.9130434782608695,
-      "buildMs": 0.44,
+      "buildMs": 0.87,
       "nondestructiveAffected": 7,
-      "nondestructiveMs": 0.42,
-      "totalMs": 1.92
+      "nondestructiveMs": 0.66,
+      "totalMs": 3.45
     },
     "modular": {
       "human": 63,
@@ -87,7 +87,7 @@
       "mapped": 39,
       "targetCount": 64,
       "coverage": 60.9,
-      "timeMs": 12.3
+      "timeMs": 18.51
     },
     "remapClip": {
       "mappedRoles": [
@@ -98,14 +98,14 @@
         "hips"
       ],
       "maxAngleErrorDeg": 0,
-      "retargetMs": 1.85,
+      "retargetMs": 60.6,
       "coverage": 60.9
     },
     "quickRig": {
       "sourceBones": 21,
       "arpDeform": 64,
       "coverage": 60.9,
-      "timeMs": 4.58
+      "timeMs": 18.7
     },
     "export": {
       "unity": {
@@ -248,7 +248,7 @@
       "widgetCount": 33,
       "jointCount": 88,
       "skinningNote": "Rigify KHÔNG tự skin — phải tự Parent With Automatic Weights sau khi Generate",
-      "generateMs": 0.12,
+      "generateMs": 0.16,
       "manualNote": "Manual: Generate mất vài giây tới 1 phút tùy độ phức tạp + phần cứng"
     },
     "pipeline": {
@@ -260,7 +260,7 @@
     },
     "puppet": {
       "rigJoints": 63,
-      "rigBuildMs": 0.25,
+      "rigBuildMs": 0.2,
       "walkSlideM": 0,
       "runSlideM": 0,
       "danceSlideM": 0,
@@ -269,10 +269,10 @@
       "convertPreserved": 88
     },
     "addonmgr": {
-      "readPyMs": 0.5,
-      "readZipMs": 0.46,
+      "readPyMs": 0.75,
+      "readZipMs": 0.53,
       "readZipDeflateMs": 0.51,
-      "scriptBytes": 2498,
+      "scriptBytes": 2514,
       "scriptLines": 71
     }
   }

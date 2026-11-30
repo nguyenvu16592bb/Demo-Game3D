@@ -287,13 +287,13 @@ check('puppet: bang so sanh 9 tieu chi, 5 muc dich khi nao dung', PUPPET_COMPARE
 measured.puppet = { rigJoints: prig.jointCount, rigBuildMs: prig.buildMs, walkSlideM: pWalk.footSlideM, runSlideM: pRun.footSlideM, danceSlideM: pDance.footSlideM, shakeSlideM: pShake.footSlideM, monitorFixed: pMonBad.afterStretch, convertPreserved: pConv.preservedJoints };
 
 // ---------- 13. Add-on Manager: catalog / filter / state ----------
-check('addonmgr: 6 add-on, deu co link chinh thuc https + module', ADDON_CATALOG.length === 6 && ADDON_CATALOG.every((a) => a.url.startsWith('https://') && a.module && a.priceLabel));
-check('addonmgr: tim "rigify" ra 2 (Rigify + AccuRIG-to-Rigify)', filterAddons(ADDON_CATALOG, { q: 'rigify' }).length === 2 && filterAddons(ADDON_CATALOG, { q: 'mixaify' }).length === 1);
-check('addonmgr: loc retarget ra 2 (CC Tools + Mixaify)', filterAddons(ADDON_CATALOG, { category: 'retarget' }).length === 2);
-check('addonmgr: loc mien phi ra 4, tra phi ra 1, tich hop san ra 1', filterAddons(ADDON_CATALOG, { price: 'free' }).length === 4 && filterAddons(ADDON_CATALOG, { price: 'paid' }).length === 1 && filterAddons(ADDON_CATALOG, { price: 'builtin' }).length === 1);
+check('addonmgr: 7 add-on, deu co link chinh thuc https + module', ADDON_CATALOG.length === 7 && ADDON_CATALOG.every((a) => a.url.startsWith('https://') && a.module && a.priceLabel));
+check('addonmgr: tim "rigify" ra 3 (Rigify + AccuRIG-to-Rigify + RealMotion)', filterAddons(ADDON_CATALOG, { q: 'rigify' }).length === 3 && filterAddons(ADDON_CATALOG, { q: 'mixaify' }).length === 1);
+check('addonmgr: loc retarget ra 3 (CC Tools + Mixaify + RealMotion)', filterAddons(ADDON_CATALOG, { category: 'retarget' }).length === 3);
+check('addonmgr: loc mien phi ra 4, tra phi ra 2, tich hop san ra 1', filterAddons(ADDON_CATALOG, { price: 'free' }).length === 4 && filterAddons(ADDON_CATALOG, { price: 'paid' }).length === 2 && filterAddons(ADDON_CATALOG, { price: 'builtin' }).length === 1);
 const stAll = defaultAddonState();
 const cntAll = countLockedPanels(stAll);
-check('addonmgr: mac dinh mo het: 0 panel khoa / 6 panel mo', cntAll.lockedPanels === 0 && cntAll.openPanels === 6 && cntAll.totalPanels === 6);
+check('addonmgr: mac dinh mo het: 0 panel khoa / 7 panel mo', cntAll.lockedPanels === 0 && cntAll.openPanels === 7 && cntAll.totalPanels === 7);
 const stNoArp = { ...stAll, arp: { enabled: false, installed: false } };
 check('addonmgr: tat ARP khoa 1 panel (pillar ARP)', countLockedPanels(stNoArp).lockedPanels === 1);
 const stNoPuppet = { ...stAll, puppet: { enabled: false, installed: false } };

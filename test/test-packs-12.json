@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-11-30T02:10:58.971Z",
+  "generatedAt": "2026-11-30T03:19:28.389Z",
   "note": "Three clone-original 12-clip packs (basic-states-12, combat-12, wuxia-12). All clips PROCEDURAL (sine-based, generated locally) — no source FBX; sourceSkeletonJoints is 0 for these packs. Retarget smoke ran generate + retarget on the real nhanvat2_NeckFix.glb (read-only): Standard 64 rig, mapping 23/23.",
   "packs": [
     {

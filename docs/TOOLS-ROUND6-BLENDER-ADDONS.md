@@ -12,7 +12,7 @@ Trạng thái: **XONG — sẵn sàng chờ đẩy gộp** (không đẩy trong 
 | 1 — Auto-Rig Pro Full ($50) | Smart Rigging, Modular, Facial, Skinning, IK/FK + Foot Roll + 3-bone IK, Spline IK/Kilt/Wings, Secondary Controllers, Custom Rig/ChildOf/Multi-character, Remap, Export Presets | 1.1–1.10 |
 | 2 — So sánh · miễn phí · quy trình | Bảng Lite vs Full (20 tính năng), so sánh 6 công cụ, 2 hướng tích hợp cloud+ARP, Rigify, CloudRig, wizard 4 bước miễn phí, advisor theo mục đích | 2.1–2.7 |
 | 3 — Puppet Studio (Beta) | Puppet Rig, Non-destructive Limb Editing, Silhouette Cues, Auto Skin, thêm chi sau skin, Procedural Animation Generator, Motion Paths + pin + Onion Skin, Monitor tự sửa lỗi, Scale Visualization, Rigify Converter, Merge Skeletons, Stick to, so sánh + khi nào dùng | 3.1–3.7 |
-| 4 — Trình quản lý Add-ons | Danh mục 6 add-on, bật/tắt khóa panel thật, tìm kiếm + lọc, hướng dẫn cài, script .py cài trong Blender, thêm add-on của user (.zip/.py đọc bl_info), localStorage, manifest JSON | mục 4 |
+| 4 — Trình quản lý Add-ons | Danh mục 7 add-on (thêm RealMotion Pro 2026-11-30), bật/tắt khóa panel thật, tìm kiếm + lọc, hướng dẫn cài, script .py cài trong Blender, thêm add-on của user (.zip/.py đọc bl_info), localStorage, manifest JSON | mục 4 |
 
 ## 2. Nguồn + giá (kiểm tra 2026-11-30)
 
@@ -74,7 +74,7 @@ Nhập file: thành công (52.016 tris / 39.753 verts, cao 1,00 m, rig ARP 82 kh
 
 ## 7. File (chỉ file của trang này + 1 dòng link index.html)
 
-- `tools/blender-addons.html` (4 trụ cột + manager)
+- `tools/blender-addons.html` (5 trụ cột + manager — thêm trụ cột 5 RealMotion Pro 2026-11-30, xem docs/TOOLS-ROUND6-REALMOTION.md)
 - `css/blender-addons.css` (+ `.badge-puppet`, `.mgr-locked`, `.addon-card`)
 - `js/blender-addons.js` (Viewer + Bone Heat bind + driver `window.__blenderaddons`)
 - `js/arp-smart.js`, `js/arp-modular.js`, `js/arp-ikfk.js`, `js/arp-facial.js`, `js/arp-remap.js`, `js/arp-export.js`, `js/arp-skin.js`, `js/arp-secondary.js`, `js/arp-custom.js`, `js/arp-rigify.js`, `js/arp-compare.js`, `js/arp-pipeline.js`, `js/arp-progress.js`
@@ -84,3 +84,25 @@ Nhập file: thành công (52.016 tris / 39.753 verts, cao 1,00 m, rig ARP 82 kh
 - `docs/TOOLS-ROUND6-BLENDER-ADDONS.md` (file này)
 - `index.html`: đúng 1 dòng link tới `tools/blender-addons.html`
 - Không sửa file builder khác hay file chung.
+
+## 8. Mở rộng RealMotion Pro — trụ cột 5 (2026-11-30)
+
+Xem chi tiết đầy đủ: `docs/TOOLS-ROUND6-REALMOTION.md`.
+
+- Thêm trụ cột 5 RealMotion Pro (Alhassan Suabiru, v2.0.2): thư viện 81 clip
+  procedural của clone (KHÔNG phải 450+ preset / 1.700+ mocap thật), Dummy
+  Character (ARP 82 / Rigify 88 / Mixamo 21), viewport tweak/blend/reverse/
+  smooth, Foot Lock (walk 375 mm → 0 mm, run 561 mm → 0 mm), IK/FK snap &
+  bake (sai số 0 mm), Strip Timer (hệ số đo đúng), retarget ARP/Rigify/
+  Mixamo/Daz/Cascadeur (lệch 0°), so sánh vs Puppet Studio, giá kiểm tra thật
+  Superhive 2026-11-30 ($22.75 sale 35% / gốc $35, 5 sao từ 20 đánh giá;
+  "800+ lượt mua" CHƯA kiểm chứng), pipeline 4 chặng.
+- Trình quản lý Add-ons: catalog 6 → 7 add-on; tắt RealMotion khóa thật
+  trụ cột 5 (1 panel khóa / 6 mở); script .py gồm đủ 7 add-on.
+- Test mới `test/test-blender-addons-realmotion.js`: 79/0. Test cũ
+  `test/test-blender-addons.js` giữ 146/0 (5 kỳ vọng đếm catalog cập nhật
+  6 → 7 add-on). Toàn cây: 4.421/0 (50 suite). Trình duyệt thật: 38/0.
+- 3 lỗi thật tìm ra và sửa trong lúc viết module: quy ước góc IK/FK sai
+  (snap lệch 848,53 mm → 0 mm), smooth làm jerk tăng (co cửa sổ ở biên →
+  làm mịn vòng tròn), Foot Lock stance sai chân + hông sai cao độ (gối bù 0°
+  + toàn bộ frame không với tới → walk 375 mm → 0 mm, gối bù 67,52°).

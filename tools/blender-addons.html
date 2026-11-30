@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Blender Addons — Auto-Rig Pro / Rigify / CloudRig / Puppet Studio — Demo-Game3D</title>
+<title>Blender Addons — Auto-Rig Pro / Rigify / CloudRig / Puppet Studio / RealMotion Pro — Demo-Game3D</title>
 <link rel="stylesheet" href="../css/main.css">
 <link rel="stylesheet" href="../css/blender-addons.css">
 <script type="importmap">
@@ -16,7 +16,7 @@
 <body>
 <header class="top">
   <div class="logo">Demo<span>-Game3D</span></div>
-  <h1>Blender Addons — Auto-Rig Pro · Rigify · CloudRig · Puppet Studio</h1>
+  <h1>Blender Addons — Auto-Rig Pro · Rigify · CloudRig · Puppet Studio · RealMotion Pro</h1>
   <span id="ba-status" class="status">Chưa tải mô hình</span>
   <button id="btn-ba-import" class="primary">Nhập mô hình</button>
   <input type="file" id="ba-file" accept=".glb,.fbx" hidden>
@@ -29,7 +29,7 @@
     <a href="basicaccurig.html">AccuRIG</a>
     <a href="meshy-pipeline.html">Meshy Pipeline</a>
   </div>
-  <div class="note"><b>MÔ PHỎNG VIẾT LẠI TỪ ĐẦU trong trình duyệt</b> theo danh sách tính năng công khai của Auto-Rig Pro và Puppet Studio — <b>KHÔNG phải code gốc</b> của các add-on này (code đóng/trả phí, không lấy được và không được sao chép). ARP thật và Puppet Studio thật là add-on chạy trong Blender; muốn dùng thật thì mua/ủng hộ chính thức trên Superhive — không dùng bản lậu. Giá kiểm tra ngày <b>2026-11-30</b> trên Superhive: <b>ARP Lite $25 / Full $50</b> (một lần, cập nhật trọn đời; sale Black Friday 27/11/2026: Full $32.50 / Lite $16.25 — giá sale thay đổi theo đợt); <b>Puppet Studio (Beta): $21 (giảm từ $30), miễn phí trên Discord khi còn Beta</b>. <b>KHÔNG có bản ARP miễn phí</b> — nhân vật demo "Mike" miễn phí để thử rig mẫu; các bản "free" khác là lậu (rủi ro malware + vi phạm bản quyền). Chạy local trong trình duyệt — file không tải lên máy chủ. <b>Xuất FBX trong trình duyệt KHÔNG làm được</b> — trang sinh script Python để chạy export thật trong Blender. <b>Trình quản lý Add-ons (mục 4) KHÔNG tự cài được gì vào Blender thật của bạn</b> — việc cài diễn ra bằng script .py sinh ra chạy trong Blender hoặc cài tay theo hướng dẫn.</div>
+  <div class="note"><b>MÔ PHỎNG VIẾT LẠI TỪ ĐẦU trong trình duyệt</b> theo danh sách tính năng công khai của Auto-Rig Pro, Puppet Studio và RealMotion Pro — <b>KHÔNG phải code gốc</b> của các add-on này (code đóng/trả phí, không lấy được và không được sao chép). Các add-on thật chạy trong Blender; muốn dùng thật thì mua/ủng hộ chính thức trên Superhive — không dùng bản lậu. Giá kiểm tra ngày <b>2026-11-30</b> trên Superhive: <b>ARP Lite $25 / Full $50</b> (một lần, cập nhật trọn đời; sale Black Friday 27/11/2026: Full $32.50 / Lite $16.25 — giá sale thay đổi theo đợt); <b>Puppet Studio (Beta): $21 (giảm từ $30), miễn phí trên Discord khi còn Beta</b>; <b>RealMotion Pro: $22.75 (Cyber Sale 35%; gốc $35)</b>, 5 sao từ 20 đánh giá (xem mục 5.9 — số “800+ lượt mua” chưa kiểm chứng được). <b>KHÔNG có bản ARP miễn phí</b> — nhân vật demo "Mike" miễn phí để thử rig mẫu; các bản "free" khác là lậu (rủi ro malware + vi phạm bản quyền). Chạy local trong trình duyệt — file không tải lên máy chủ. <b>Xuất FBX trong trình duyệt KHÔNG làm được</b> — trang sinh script Python để chạy export thật trong Blender. <b>Trình quản lý Add-ons (mục 4) KHÔNG tự cài được gì vào Blender thật của bạn</b> — việc cài diễn ra bằng script .py sinh ra chạy trong Blender hoặc cài tay theo hướng dẫn.</div>
 
   <div class="panel" id="ba-edition-panel">
     <h2>Phiên bản ARP — chọn để xem tính năng</h2>
@@ -524,7 +524,7 @@
 
   <section class="panel" id="ba-addonmgr-panel">
     <h2>Trụ cột 4 — Trình quản lý Add-ons</h2>
-    <p class="muted">Bật/tắt add-on <b>có tác dụng thật trên trang</b>: tắt ARP → toàn bộ trụ cột 1 bị khóa; tắt Rigify → mục 2.4 bị khóa; tắt CloudRig → mục 2.5 bị khóa; tắt Puppet Studio → trụ cột 3 bị khóa; tắt AccuRIG-to-Rigify / Mixaify → nút Bước 2 / Bước 4 của quy trình miễn phí bị khóa. Trạng thái lưu vào <b>localStorage (chỉ trang này)</b>. <b>Trang KHÔNG tự cài được gì vào Blender thật</b> — nút “Cài đặt” chỉ mở hướng dẫn từng bước; nút “Tải script cài đặt” sinh file .py để bạn chạy trong Blender (Scripting workspace) với file .zip chính thức đã tự tải về. Không tự tải hay đóng gói add-on của người khác vào trang.</p>
+    <p class="muted">Bật/tắt add-on <b>có tác dụng thật trên trang</b>: tắt ARP → toàn bộ trụ cột 1 bị khóa; tắt Rigify → mục 2.4 bị khóa; tắt CloudRig → mục 2.5 bị khóa; tắt Puppet Studio → trụ cột 3 bị khóa; tắt RealMotion Pro → trụ cột 5 bị khóa; tắt AccuRIG-to-Rigify / Mixaify → nút Bước 2 / Bước 4 của quy trình miễn phí bị khóa. Trạng thái lưu vào <b>localStorage (chỉ trang này)</b>. <b>Trang KHÔNG tự cài được gì vào Blender thật</b> — nút “Cài đặt” chỉ mở hướng dẫn từng bước; nút “Tải script cài đặt” sinh file .py để bạn chạy trong Blender (Scripting workspace) với file .zip chính thức đã tự tải về. Không tự tải hay đóng gói add-on của người khác vào trang.</p>
     <div class="row">
       <label>Tìm <input type="text" id="ba-mgr-q" placeholder="tên, tác giả, mô tả…" style="width:200px"></label>
       <label>Danh mục
@@ -560,6 +560,160 @@
     </div>
     <div class="result" id="ba-mgr-result">Chưa thao tác. Bật/tắt add-on ở danh sách trên — số panel khóa/mở sẽ hiện ở đây.</div>
     <div class="result" id="ba-mgr-guide-result">Hướng dẫn cài đặt: bấm “Cài đặt” ở từng add-on để xem từng bước (tải file chính thức → Blender → Edit &gt; Preferences &gt; Add-ons → Install → chọn file .zip → bật checkbox).</div>
+  </section>
+
+  <section class="ba-pillar panel" id="ba-p5" data-addon="realmotion">
+    <h2>Trụ cột 5 — RealMotion Pro <span class="badge-rm">Animation</span> <span class="badge-paid">Trả phí</span></h2>
+    <p class="muted">Add-on Blender chuyên <b>animation &amp; thư viện chuyển động</b>: 450+ preset built-in + 1.700+ mocap retarget được (RealMotion Pro thật, trả phí — xem mục 5.9). Trang này là <b>mô phỏng viết lại từ đầu</b> theo danh sách tính năng công khai, KHÔNG phải code gốc RealMotion. Thư viện dưới đây dùng <b>81 clip procedural của clone</b> (data/packs.json) thay cho thư viện thật — ghi rõ ở từng mục. Tác giả: <b>Alhassan Suabiru</b>. Phiên bản: <b>v2.0.2</b> (v1.57.8.1 cho Blender 3.6–4.5; v1.60.1 cho Blender 5.0x). <a href="https://superhivemarket.com/products/realmotion-pro-blender-addon-for-animation-" target="_blank" rel="noopener">Mua chính thức — Superhive</a>. <b>Trình duyệt KHÔNG xuất được FBX</b> — xuất thật cần Blender + script Python (mục 1.4 / 2.2).</p>
+    <div id="ba-rm-progress-host"></div>
+
+    <h3>5.1 Thư viện chuyển động — 81 clip procedural của clone (KHÔNG phải 450+ preset / 1.700+ mocap thật)</h3>
+    <p class="muted">RealMotion Pro thật: thư viện 450+ preset built-in + 1.700+ mocap, lưu vào thư viện cá nhân, xem trước trước khi load (v1.56). Thư viện ở đây: 81 clip procedural của repo, chia 4 thể loại. Clip nào cũng ghi rõ “procedural của clone”.</p>
+    <div class="row">
+      <label>Thể loại
+        <select id="ba-rm-cat">
+          <option value="all" selected>Tất cả (81 clip)</option>
+          <option value="walk-run">Đi, chạy &amp; nhảy</option>
+          <option value="combat">Tấn công</option>
+          <option value="daily">Cử chỉ thường ngày</option>
+          <option value="wuxia">Võ thuật (wuxia)</option>
+        </select>
+      </label>
+      <label>Tìm <input type="text" id="ba-rm-q" placeholder="tên clip, thể loại…" style="width:180px"></label>
+      <label>Clip
+        <select id="ba-rm-clip" style="max-width:280px"></select>
+      </label>
+    </div>
+    <div class="row">
+      <button id="btn-ba-rm-preview">Xem trước clip</button>
+      <button id="btn-ba-rm-apply" class="primary" disabled>Áp clip vào nhân vật</button>
+      <button id="btn-ba-rm-fav">★ Thêm vào Favourites</button>
+      <button id="btn-ba-rm-fav-clear">Xóa Favourites</button>
+    </div>
+    <div class="row" id="ba-rm-fav-list"></div>
+    <div class="result" id="ba-rm-lib-result">Chưa chọn clip. Chọn thể loại / tìm / chọn clip rồi bấm “Xem trước” (chưa load vào nhân vật) hoặc “Áp clip vào nhân vật”.</div>
+
+    <h3>5.2 Dummy Character — test animation ngay, không cần model</h3>
+    <p class="muted">RealMotion Pro thật: import dummy có sẵn (rig AutoRig / Rigify / Mixamo) để test animation, retarget, lưu vào thư viện. Dummy ở đây là procedural (chỉ có rig + số đo, không có mesh) — bấm 1 nút để áp clip đang chọn ở mục 5.1 lên dummy và đo thời gian + lệch góc.</p>
+    <div class="row">
+      <button id="btn-ba-rm-dummy-list">Liệt kê 3 Dummy Character</button>
+      <button id="btn-ba-rm-dummy-arp64" class="primary" disabled>Áp clip lên Dummy AutoRig (ARP)</button>
+      <button id="btn-ba-rm-dummy-rigify" class="primary" disabled>Áp clip lên Dummy Rigify</button>
+      <button id="btn-ba-rm-dummy-mixamo21" class="primary" disabled>Áp clip lên Dummy Mixamo (21)</button>
+    </div>
+    <div class="result" id="ba-rm-dummy-result">Chưa chạy.</div>
+
+    <h3>5.3 Direct 3D Viewport — tweak / blend / reverse / smooth, không cần Graph Editor hay NLA</h3>
+    <p class="muted">RealMotion Pro thật: chỉnh animation trực tiếp trong viewport. Các nút dưới đây thao tác trên clip đang áp (mục 5.1) và phát lại trên viewport nếu đã nhập model — mỗi thao tác đo được hiệu ứng bằng số.</p>
+    <div class="row">
+      <label>Tweak xương
+        <select id="ba-rm-tweak-bone">
+          <option value="legL">legL (chân trái)</option>
+          <option value="legR">legR (chân phải)</option>
+          <option value="armL">armL (tay trái)</option>
+          <option value="armR">armR (tay phải)</option>
+          <option value="spine">spine</option>
+        </select>
+      </label>
+      <label>Offset (°) <input type="number" id="ba-rm-tweak-deg" value="10" step="1" style="width:70px"></label>
+      <button id="btn-ba-rm-tweak" disabled>Tweak (+offset)</button>
+      <label>Blend với
+        <select id="ba-rm-blend-b" style="max-width:220px"></select>
+      </label>
+      <label>Trọng số <input type="number" id="ba-rm-blend-w" value="0.5" min="0" max="1" step="0.1" style="width:60px"></label>
+      <button id="btn-ba-rm-blend" disabled>Blend 2 clip</button>
+      <button id="btn-ba-rm-reverse" disabled>Reverse (đảo ngược)</button>
+      <label>Cửa sổ smooth
+        <select id="ba-rm-smooth-w">
+          <option value="3" selected>3 frame</option>
+          <option value="5">5 frame</option>
+          <option value="7">7 frame</option>
+        </select>
+      </label>
+      <button id="btn-ba-rm-smooth" disabled>Smooth (làm mịn)</button>
+    </div>
+    <div class="result" id="ba-rm-vp-result">Chưa có clip đang áp. Áp 1 clip ở mục 5.1 trước.</div>
+
+    <h3>5.4 Foot Lock — khóa bàn chân chống trượt chân</h3>
+    <p class="muted">RealMotion Pro v1.55: khóa bàn chân trong một khoảng frame để chống foot sliding. Đo slide (mm) trước/sau khi khóa trên clip đi/chạy, kèm góc gập gối bù tối đa. Mô hình đo: FK 2 đốt từ track góc chân của clip procedural (xem docs) — clip procedural không có tiếp xúc đất thật nên số đo là của mô hình, ghi rõ trong kết quả.</p>
+    <div class="row">
+      <label>Chân
+        <select id="ba-rm-foot-leg">
+          <option value="legL" selected>Chân trái (legL)</option>
+          <option value="legR">Chân phải (legR)</option>
+        </select>
+      </label>
+      <button id="btn-ba-rm-footlock" class="primary" disabled>Foot Lock — đo slide trước/sau</button>
+    </div>
+    <div class="result" id="ba-rm-foot-result">Chưa chạy. Cần clip đi/chạy đang áp (mục 5.1).</div>
+
+    <h3>5.5 IK/FK Snapping &amp; Baking — chuyển IK↔FK rồi nướng keyframe</h3>
+    <p class="muted">RealMotion Pro v1.57.7: snap IK↔FK trực tiếp + bake 1 click thành keyframe. Chuỗi mẫu: cánh tay 2 đốt (cánh tay trên 0,15h + cẳng tay 0,14h). Đo sai số đầu mút (mm) sau snap/bake bằng FK kiểm chứng lại.</p>
+    <div class="row">
+      <label>Chế độ
+        <select id="ba-rm-ikfk-mode">
+          <option value="ik-to-fk" selected>IK → FK (lấy góc FK từ target IK)</option>
+          <option value="fk-to-ik">FK → IK (đặt target IK = đầu mút FK)</option>
+        </select>
+      </label>
+      <label>Target X (m) <input type="number" id="ba-rm-ikfk-x" value="0.1" step="0.05" style="width:70px"></label>
+      <label>Target Y (m) <input type="number" id="ba-rm-ikfk-y" value="-0.2" step="0.05" style="width:70px"></label>
+      <button id="btn-ba-rm-ikfk-snap">Snap IK↔FK</button>
+      <label>Bake (frame) <input type="number" id="ba-rm-bake-frames" value="24" min="2" max="120" step="1" style="width:60px"></label>
+      <button id="btn-ba-rm-ikfk-bake">Bake IK→FK thành keyframe</button>
+    </div>
+    <div class="result" id="ba-rm-ikfk-result">Chưa chạy.</div>
+
+    <h3>5.6 Strip Timer — kéo giãn / nén thời gian trên keyframe</h3>
+    <p class="muted">RealMotion Pro: Animation Speed — kéo keyframe giãn ra (chậm lại) hoặc nén lại (nhanh lên), giới hạn bằng Start/End Frame. Đo hệ số giãn thực tế so với hệ số yêu cầu (phải khớp), số keyframe bị ảnh hưởng, thời lượng trước/sau.</p>
+    <div class="row">
+      <label>Từ frame <input type="number" id="ba-rm-strip-start" value="0" min="0" step="1" style="width:60px"></label>
+      <label>Đến frame <input type="number" id="ba-rm-strip-end" value="24" min="1" step="1" style="width:60px"></label>
+      <label>Hệ số <input type="number" id="ba-rm-strip-factor" value="2" min="0.1" max="4" step="0.25" style="width:60px"></label>
+      <button id="btn-ba-rm-strip" class="primary" disabled>Strip Timer (giãn/nén)</button>
+    </div>
+    <div class="result" id="ba-rm-strip-result">Chưa chạy. Cần clip đang áp (mục 5.1).</div>
+
+    <h3>5.7 Retarget — ARP / Rigify / Mixamo / Daz / Cascadeur</h3>
+    <p class="muted">RealMotion Pro: retarget sang rig Auto-Rig Pro, Rigify, Mixamo, Daz (Genesis 1–9), Cascadeur; phát hiện loại rig nguồn tự động (v2.0.2). Mapping theo topology (vị trí xương), không theo tên. Đo: khớp map được, coverage, lệch góc tối đa (°).</p>
+    <div class="row">
+      <label>Rig nguồn
+        <select id="ba-rm-src">
+          <option value="mixamo21" selected>Mixamo (21 xương)</option>
+          <option value="rigify">Rigify Human</option>
+          <option value="unreal">Unreal (Manny)</option>
+          <option value="rokoko">Rokoko</option>
+          <option value="xsens">Xsens</option>
+          <option value="cascadeur">Cascadeur (rig vật lý)</option>
+          <option value="daz">Daz Genesis 1–9</option>
+        </select>
+      </label>
+      <button id="btn-ba-rm-retarget" class="primary" disabled>Retarget clip đang chọn → ARP</button>
+      <button id="btn-ba-rm-cascadeur" class="primary" disabled>Retarget từ Cascadeur (3 bước)</button>
+    </div>
+    <div class="result" id="ba-rm-retarget-result">Chưa chạy. Cần clip đang chọn ở mục 5.1.</div>
+
+    <h3>5.8 So sánh RealMotion Pro vs Puppet Studio</h3>
+    <p class="muted">Puppet Studio làm rig — RealMotion Pro cho rig chuyển động. Hai add-on bổ trợ nhau, không thay thế nhau.</p>
+    <div class="row">
+      <button id="btn-ba-rm-cmp" class="primary">Chạy bảng so sánh RealMotion vs Puppet</button>
+    </div>
+    <div class="result" id="ba-rm-cmp-result">Chưa chạy.</div>
+
+    <h3>5.9 Giá + đánh giá (kiểm tra thật trên Superhive, 2026-11-30)</h3>
+    <p class="muted">Chỉ ghi số đã kiểm chứng được; số chưa kiểm được ghi rõ “chưa kiểm chứng”.</p>
+    <div class="row">
+      <button id="btn-ba-rm-price" class="primary">Xem giá + đánh giá đã kiểm chứng</button>
+      <a href="https://superhivemarket.com/products/realmotion-pro-blender-addon-for-animation-" target="_blank" rel="noopener"><button class="buy" type="button">Mua RealMotion Pro chính thức — Superhive</button></a>
+    </div>
+    <div class="result" id="ba-rm-price-result">Chưa chạy.</div>
+
+    <h3>5.10 Pipeline hoàn chỉnh — Puppet Studio → RealMotion Pro → Export</h3>
+    <p class="muted">Puppet Studio làm rig → RealMotion Pro khoác animation lên rig → xuất sang game engine. Xem thêm quy trình miễn phí ở mục 2.2 (Meshy/AccuRIG → Blender → Mixamo).</p>
+    <div class="row">
+      <button id="btn-ba-rm-pipe" class="primary">Xem Pipeline hoàn chỉnh (4 chặng)</button>
+    </div>
+    <div class="result" id="ba-rm-pipe-result">Chưa chạy.</div>
   </section>
 </main>
 <script type="module" src="../js/blender-addons.js"></script>

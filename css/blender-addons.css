@@ -43,6 +43,8 @@
 .badge-lite { background: #4f8cff; color: #fff; border-radius: 4px; padding: 1px 6px; font-size: 11px; font-weight: 700; }
 .badge-free { background: #37b24d; color: #fff; border-radius: 4px; padding: 1px 6px; font-size: 11px; font-weight: 700; }
 .badge-puppet { background: #9775fa; color: #fff; border-radius: 4px; padding: 1px 6px; font-size: 11px; font-weight: 700; }
+.badge-rm { background: #ff922b; color: #fff; border-radius: 4px; padding: 1px 6px; font-size: 11px; font-weight: 700; }
+.badge-paid { background: #e8590c; color: #fff; border-radius: 4px; padding: 1px 6px; font-size: 11px; font-weight: 700; }
 .goal-pick { outline: 2px solid #7ed957; }
 
 /* Manager lock: khóa bởi Trình quản lý Add-ons (khác khóa bản Lite). */
