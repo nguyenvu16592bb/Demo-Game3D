@@ -18,6 +18,19 @@
 @media (max-width: 900px) {
   .layout.viewer-layout { grid-template-columns: 1fr; }
 }
+/* b4: bảng + ảnh so sánh không tràn màn hình hẹp; nút chạy dài bấm được. */
+.scroll-x { overflow-x: auto; max-width: 100%; }
+.scroll-x table { min-width: 420px; }
+.compare { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.compare figure { margin: 0; min-width: 0; }
+.compare img { width: 100%; height: auto; display: block; border: 1px solid rgba(128,128,128,.4); border-radius: 6px; }
+.compare figcaption { font-size: 12px; text-align: center; margin-top: 2px; }
+#opt-progress { max-width: 100%; }
+aside.state .actions { flex-wrap: wrap; }
+@media (max-width: 480px) {
+  .compare { grid-template-columns: 1fr; }
+  aside.state button, aside.left-col button { max-width: 100%; }
+}
 </style>
 </head>
 <body>
@@ -35,10 +48,11 @@
     <ol>
       <li>Nhập một mô hình (GLB / glTF / FBX / OBJ / STL), tối đa 100 MB.</li>
       <li>Chọn mức tối ưu: giữ bao nhiêu % tam giác, có gộp mesh, làm tròn tọa độ, bỏ mesh rỗng.</li>
-      <li>Áp dụng tối ưu — decimate từng mesh bằng edge-collapse, xem bảng trước/sau.</li>
-      <li>Xuất GLB đã tối ưu (file đã rig xuất thành GLB tĩnh).</li>
+      <li>Áp dụng tối ưu — decimate từng mesh bằng edge-collapse, xem bảng trước/sau. File FBX được phân tích rig/clip/texture/chiều cao/đơn vị; có thể tối ưu riêng animation (vòng đo lại + rollback), downscale texture, dọn xương không dùng.</li>
+      <li>Xuất GLB đã tối ưu — file đã rig xuất GLB GIỮ rig + clip (mặc định); có thể chọn xuất GLB tĩnh.</li>
     </ol>
-    <p class="muted">Decimation là thuật toán edge-collapse tự viết (js/lod.js): gộp cạnh ngắn nhất trước, không dùng quadric metric nên chi tiết mỏng có thể mềm đi. Morph target không được giữ; file đã rig chỉ xử lý hình học — trọng số skin và liên kết bộ xương không được giữ lại ở file xuất (file xuất là GLB tĩnh).</p>
+    <p class="muted">Decimation là thuật toán edge-collapse tự viết (js/lod.js): gộp cạnh ngắn nhất trước, không dùng quadric metric nên chi tiết mỏng có thể mềm đi. Morph target không được giữ.</p>
+    <p class="muted">Chạy trong trình duyệt theo luật đo được — không API key, không cloud. Không có encoder Draco/meshopt trong trình duyệt; trình duyệt không xuất FBX trực tiếp (muốn FBX thì dùng script Blender 5.1 ở mục ĐẦU RA).</p>
   </div>
 </header>
 <div class="layout viewer-layout">
@@ -72,7 +86,37 @@
         </select></label>
       </section>
       <p class="warn">Decimation là edge-collapse gần đúng (gộp cạnh ngắn nhất, không dùng quadric metric) — KHÔNG phải QuadriFlow. Chi tiết mỏng có thể mềm đi; hãy so sánh Bản gốc / Đã tối ưu trước khi xuất.</p>
-      <p class="muted">File đã rig được chấp nhận (chỉ xử lý hình học); file xuất là GLB tĩnh — skin và bộ xương không được giữ lại.</p>
+      <p class="muted">File đã rig: mặc định xuất GLB GIỮ rig + clip (đổi so với bản cũ xuất GLB tĩnh). Bỏ chọn “Giữ rig + clip” ở mục ĐẦU RA để xuất tĩnh. Chạy trong trình duyệt — không API key, không cloud; không có encoder Draco/meshopt; không xuất FBX trực tiếp.</p>
+      <section><h3>TỐI ƯU ANIMATION</h3>
+        <label>Mức <select id="sel-anim-preset" style="width:100%">
+          <option value="light">Nhẹ — xoay ≤0,25° / vị trí ≤0,5 mm / 30 fps</option>
+          <option value="balanced" selected>Cân bằng — xoay ≤0,5° / vị trí ≤1 mm / 24 fps</option>
+          <option value="strong">Mạnh — xoay ≤1° / vị trí ≤2 mm / 24 fps / 12 bit</option>
+          <option value="custom">Tùy chỉnh…</option>
+        </select></label>
+        <div style="display:grid;grid-template-columns:1fr 1fr;gap:6px;margin-top:6px">
+          <label>Ngưỡng xoay (°)<br><input type="number" id="anim-rot-tol" value="0.5" step="0.05" min="0" disabled style="width:100%"></label>
+          <label>Ngưỡng vị trí (mm)<br><input type="number" id="anim-pos-tol" value="1" step="0.1" min="0" disabled style="width:100%"></label>
+          <label>FPS đích<br><input type="number" id="anim-fps" value="24" step="1" min="1" disabled style="width:100%"></label>
+          <label>Lượng tử xoay/vị trí (bit)<br><span style="display:flex;gap:4px"><input type="number" id="anim-rot-bits" value="16" step="1" min="8" max="32" disabled style="width:50%"><input type="number" id="anim-pos-bits" value="16" step="1" min="8" max="32" disabled style="width:50%"></span></label>
+        </div>
+        <label><input type="checkbox" id="anim-bake"> Bake track hằng khác identity vào TRS gốc (mặc định: giữ lại track đó)</label><br>
+        <button id="btn-anim" class="primary" disabled style="margin-top:6px">Tối ưu animation</button>
+        <p class="muted">Vòng AutoClaw: đo lại sau mỗi bước (bỏ track hằng → giảm keyframe → resample → lượng tử); bước nào rớt cổng (lệch khớp &gt;0,5°, cổ tay giữ &lt;98%, tăng bytes) sẽ rollback và ghi rõ lý do.</p>
+      </section>
+      <section><h3>TEXTURE — DOWNSCALE</h3>
+        <label>Cạnh dài đích <select id="sel-tex-target" style="width:100%">
+          <option value="2048">2048 px</option>
+          <option value="1024" selected>1024 px</option>
+          <option value="512">512 px</option>
+        </select></label>
+        <button id="btn-tex" class="primary" disabled style="margin-top:6px">Downscale texture</button>
+        <p class="muted">Canvas 2D (smoothing high). Ảnh gốc vs tối ưu hiện cạnh nhau ở panel kết quả.</p>
+      </section>
+      <section><h3>DỌN SKELETON</h3>
+        <button id="btn-skel" class="primary" disabled>Dọn xương không dùng + weight 0</button>
+        <p class="muted">Chỉ bỏ xương đã đo: không track ở clip nào VÀ tổng skin weight ≈ 0 (hiện bằng chứng ở panel kết quả). Đồng thời dọn slot weight 0 trên từng mesh.</p>
+      </section>
     </aside>
   </div>
   <main class="workspace">
@@ -107,12 +151,33 @@
   </main>
   <aside class="state">
     <h2>KẾT QUẢ</h2>
+    <div id="opt-progress" style="display:none;border:1px solid var(--hatch-widget-border,#888);border-radius:8px;padding:8px;margin-bottom:10px">
+      <div style="height:10px;background:rgba(128,128,128,.25);border-radius:5px;overflow:hidden"><div id="opt-progress-fill" style="height:100%;width:0%;background:#3b82f6"></div></div>
+      <p id="opt-progress-text" style="margin:6px 0;font-size:13px">…</p>
+      <button id="opt-progress-cancel">Hủy</button>
+    </div>
     <div id="opt-results"><p class="muted">Kết quả sẽ xuất hiện ở đây khi mô hình được tải.</p></div>
+    <div id="fbx-panel"></div>
+    <div id="parts-panel"></div>
+    <div id="anim-panel"></div>
+    <div id="tex-panel"></div>
+    <div id="skel-panel"></div>
+    <div id="deform-panel"></div>
     <h2 style="margin-top:14px">ĐẦU RA</h2>
     <div class="actions">
       <button id="btn-apply" class="primary" disabled>Áp dụng tối ưu</button>
       <button id="btn-export" class="primary" disabled>Xuất GLB đã tối ưu</button>
     </div>
+    <label><input type="checkbox" id="opt-keep-rig" checked> Giữ rig + clip khi xuất GLB (mặc định)</label><br>
+    <label><input type="checkbox" id="opt-apply-scale"> Áp scaleFix cm→m lúc xuất (chỉ khi file gốc cm)</label>
+    <p class="muted">Bỏ chọn “Giữ rig + clip” để xuất GLB tĩnh (bỏ rig) như bản cũ. File xuất được kiểm lại bằng cách nạp lại GLB vừa xuất (đếm xương/clip).</p>
+    <button id="btn-blender" style="margin-top:6px">Tải script Blender 5.1 (xuất FBX)</button>
+    <details style="margin-top:6px">
+      <summary>Muốn xuất FBX? — lệnh Blender thật</summary>
+      <p class="muted">Trình duyệt không xuất FBX trực tiếp. Script <code>scripts/model_optimizer_blender51.py</code> (Blender 5.1, đã chạy thật trên VM) nhận GLB đã xuất ở trên:</p>
+      <p><code>blender --background --python scripts/model_optimizer_blender51.py -- --input &lt;optimized.glb&gt; --output &lt;out.fbx&gt; [--keep 0.5] [--no-decimate] [--no-cleanup-bones] [--no-cleanup-weights] [--no-verify] [--report &lt;report.json&gt;]</code></p>
+      <p class="muted">Không bắt buộc — user không dùng Blender trên PC; luồng chính là xuất GLB dùng được ngay trong trình duyệt. Script không có cờ --scale: tỉ lệ cm→m đã áp lúc xuất GLB (checkbox trên).</p>
+    </details>
   </aside>
 </div>
 <dialog id="flow-dialog">
@@ -120,10 +185,10 @@
   <ol>
     <li>Nhập một mô hình (GLB / glTF / FBX / OBJ / STL), tối đa 100 MB.</li>
     <li>Chọn mức tối ưu: giữ bao nhiêu % tam giác, có gộp mesh, làm tròn tọa độ, bỏ mesh rỗng.</li>
-    <li>Áp dụng tối ưu — decimate từng mesh bằng edge-collapse, xem bảng trước/sau.</li>
-    <li>Xuất GLB đã tối ưu (file đã rig xuất thành GLB tĩnh).</li>
+    <li>Áp dụng tối ưu — decimate từng mesh bằng edge-collapse, xem bảng trước/sau. Có thể tối ưu riêng animation, downscale texture, dọn xương không dùng.</li>
+    <li>Xuất GLB đã tối ưu — file đã rig xuất GLB GIỮ rig + clip (mặc định); bỏ chọn “Giữ rig + clip” để xuất GLB tĩnh như bản cũ.</li>
   </ol>
-  <p class="muted">Decimation là thuật toán edge-collapse tự viết (js/lod.js): gộp cạnh ngắn nhất trước, không dùng quadric metric nên chi tiết mỏng có thể mềm đi. Morph target không được giữ; file đã rig chỉ xử lý hình học — trọng số skin và liên kết bộ xương không được giữ lại ở file xuất (file xuất là GLB tĩnh).</p>
+  <p class="muted">Decimation là thuật toán edge-collapse tự viết (js/lod.js): gộp cạnh ngắn nhất trước, không dùng quadric metric nên chi tiết mỏng có thể mềm đi. Morph target không được giữ. Chạy trong trình duyệt — không API key, không cloud; không có encoder Draco/meshopt; không xuất FBX trực tiếp (muốn FBX thì dùng script Blender 5.1 ở mục ĐẦU RA).</p>
   <div class="actions"><button id="btn-close-flow" class="primary">Đóng</button></div>
 </dialog>
 <div id="toast"></div>
