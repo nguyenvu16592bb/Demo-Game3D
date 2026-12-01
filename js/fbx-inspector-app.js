@@ -8,6 +8,15 @@
 // Loading progress reuses js/progress-bar.js (real step fractions + real
 // Cancel between steps; FBXLoader.parse itself is one synchronous step, so
 // Cancel takes effect at the next step boundary — see initApp).
+import { t, getLang } from './i18n.js';
+
+// Chuỗi mới dùng t('fbxMocap...') — key chưa có trong js/i18n.js (coordinator
+// gộp sau) nên t() trả lại đúng key; mt() rơi về chuỗi VI ghi sẵn. Không sửa
+// js/i18n.js trực tiếp. Bảng key đầy đủ (VI + EN) nằm trong báo cáo bàn giao.
+export function mt(key, fallback) {
+  const v = t(getLang(), key);
+  return v === key ? fallback : v;
+}
 
 export function formatBytes(n) {
   if (n === null || n === undefined || Number.isNaN(n)) return '—';
@@ -101,7 +110,8 @@ export function describeClip(clip) {
   const fpsEstimate = Number.isFinite(minGap) ? Math.round((1 / minGap) * 100) / 100 : null;
   const duration = typeof clip.duration === 'number' ? clip.duration : 0;
   const frames = fpsEstimate ? Math.round(duration * fpsEstimate) + 1 : null;
-  return {
+  const joints = new Set(tracks.map((t) => t.node)).size;
+  const base = {
     name: clip.name || '(không tên)',
     duration: Math.round(duration * 1000) / 1000,
     frames,
@@ -109,6 +119,71 @@ export function describeClip(clip) {
     tracks: tracks.length,
     totalKeys,
     trackDetails: tracks,
+    joints,
+  };
+  base.mocap = describeMocapClip({ ...clip, duration }, base);
+  return base;
+}
+
+// Metadata clip mocap cho 1 clip trong file FBX: fps (ước tính từ khoảng
+// key nhỏ nhất — FBX không lưu FPS riêng), số frame, số khớp có track,
+// thời lượng, tên clip. `desc` là kết quả describeClip của chính clip đó
+// (tránh tính lại); không có desc thì tự tính từ clip thô.
+// likelyMocap: 'cmu-like' khi fps ≈ 120 và khớp ≥ 20 (đúng dạng clip CMU
+// 31 khớp 120 fps của repo) — chỉ là gợi ý, ghi rõ "có thể là"; fps 30/60
+// hay khớp ít thì likelyMocap = null (không khẳng định nguồn). Clip nguồn
+// video (GLB/BVH đã retarget từ studio, rồi xuất lại FBX) cũng hiện đúng
+// metadata này — không lọc theo nguồn.
+export function describeMocapClip(clip, desc = null) {
+  const d = desc || describeClipLite(clip);
+  const joints = d.joints ?? new Set((clip.tracks || []).map((t) => parseTrackName(t.name || '').node)).size;
+  const fps = d.fpsEstimate ?? null;
+  const frames = d.frames ?? null;
+  const duration = d.duration ?? (typeof clip.duration === 'number' ? clip.duration : 0);
+  const likelyMocap = fps !== null && Math.abs(fps - 120) < 1 && joints >= 20
+    ? 'cmu-like' : null;
+  return {
+    name: d.name || clip.name || '(không tên)',
+    duration,
+    fpsEstimate: fps,
+    frames,
+    joints,
+    tracks: d.tracks ?? (clip.tracks || []).length,
+    totalKeys: d.totalKeys ?? 0,
+    likelyMocap,
+    likelySource: likelyMocap === 'cmu-like'
+      ? 'Có thể là mocap CMU (120 fps, ≥20 khớp) — chỉ là gợi ý theo fps/khớp, không khẳng định nguồn file.'
+      : 'Không đủ dấu hiệu nhận là mocap (fps/khớp không khớp dạng CMU 120 fps).',
+    note: 'FPS và số khung là ước tính từ khoảng key nhỏ nhất (FBX không lưu FPS riêng).',
+  };
+}
+
+// describeClip rút gọn (không đệ quy vào describeMocapClip) để
+// describeMocapClip dùng khi không có desc sẵn.
+export function describeClipLite(clip) {
+  const tracks = clip.tracks || [];
+  let minGap = Infinity;
+  let totalKeys = 0;
+  const nodes = new Set();
+  for (const t of tracks) {
+    const times = t.times || [];
+    totalKeys += times.length;
+    nodes.add(parseTrackName(t.name || '').node);
+    for (let i = 1; i < times.length; i++) {
+      const gap = times[i] - times[i - 1];
+      if (gap > 0 && gap < minGap) minGap = gap;
+    }
+  }
+  const fpsEstimate = Number.isFinite(minGap) ? Math.round((1 / minGap) * 100) / 100 : null;
+  const duration = typeof clip.duration === 'number' ? clip.duration : 0;
+  return {
+    name: clip.name || '(không tên)',
+    duration: Math.round(duration * 1000) / 1000,
+    frames: fpsEstimate ? Math.round(duration * fpsEstimate) + 1 : null,
+    fpsEstimate,
+    tracks: tracks.length,
+    totalKeys,
+    joints: nodes.size,
   };
 }
 
@@ -438,6 +513,7 @@ async function initApp() {
     sel.innerHTML = analysis.clips.map((cl, i) => `<option value="${i}">${esc(cl.name)} (${cl.tracks} track)</option>`).join('');
     sel.disabled = !analysis.clips.length;
     renderTrackTable(0);
+    renderMocapMeta(0);
     $('material-table').innerHTML = analysis.materials.length
       ? table(['#', 'Tên', 'Loại', 'Màu', 'Map'],
           analysis.materials.map((m, i) => [String(i + 1), esc(m.name), esc(m.type), m.color ? `<span style="display:inline-block;width:14px;height:14px;background:${esc(m.color)};border:1px solid var(--border);vertical-align:middle"></span> ${esc(m.color)}` : '—', m.maps.length ? esc(m.maps.map((x) => `${x.slot}: ${x.texture}`).join(', ')) : '—']))
@@ -457,6 +533,20 @@ async function initApp() {
     $('btn-copy-report').disabled = false;
   }
 
+  // Metadata clip mocap (fps, số frame, số khớp, thời lượng, tên clip):
+  // hiện cho clip đang chọn trong tab Hoạt ảnh — mọi clip đều hiện, không
+  // lọc theo nguồn (clip CMU/pack/upload/video đều có metadata như nhau).
+  function renderMocapMeta(clipIdx) {
+    const box = $('mocap-meta');
+    if (!box) return;
+    const clip = analysis?.clips[clipIdx];
+    if (!clip || !clip.mocap) { box.innerHTML = '<p class="muted">Chưa có clip nào.</p>'; return; }
+    const m = clip.mocap;
+    box.innerHTML = table(['Tên clip', 'Thời lượng', 'FPS*', 'Số khung*', 'Số khớp', 'Track', 'Tổng key'],
+      [[esc(m.name), `${m.duration.toFixed(3)} s`, m.fpsEstimate === null ? '—' : String(m.fpsEstimate), m.frames === null ? '—' : String(m.frames), String(m.joints), String(m.tracks), formatNumber(m.totalKeys)]])
+      + `<p class="muted">${esc(m.likelySource)} ${esc(m.note)}</p>`;
+  }
+
   function renderTrackTable(clipIdx) {
     const clip = analysis?.clips[clipIdx];
     if (!clip) { $('track-table').innerHTML = '<p class="muted">Chưa có clip nào.</p>'; return; }
@@ -466,7 +556,11 @@ async function initApp() {
       : '<p class="muted">Clip này không có track.</p>';
   }
 
-  $('clip-select').addEventListener('change', (e) => renderTrackTable(parseInt(e.target.value, 10) || 0));
+  $('clip-select').addEventListener('change', (e) => {
+    const idx = parseInt(e.target.value, 10) || 0;
+    renderTrackTable(idx);
+    renderMocapMeta(idx);
+  });
   $('node-tree').addEventListener('click', (e) => {
     const s = e.target.closest('summary');
     if (!s) return;
@@ -498,7 +592,7 @@ async function initApp() {
     window.__fbxInspector = null;
     viewer.setObject(new THREE.Group());
     $('results').innerHTML = '<p class="muted">Chiều cao, bounding box và số lượng thành phần sẽ xuất hiện ở đây khi file được tải.</p>';
-    for (const id of ['node-tree', 'bone-table', 'clip-table', 'track-table', 'material-table', 'texture-table', 'morph-list', 'warn-list']) $(id).innerHTML = '<p class="muted">Chưa tải file.</p>';
+    for (const id of ['node-tree', 'bone-table', 'clip-table', 'mocap-meta', 'track-table', 'material-table', 'texture-table', 'morph-list', 'warn-list']) $(id).innerHTML = '<p class="muted">Chưa tải file.</p>';
     $('node-detail').innerHTML = '';
     $('clip-select').innerHTML = ''; $('clip-select').disabled = true;
     $('btn-export-json').disabled = true; $('btn-copy-report').disabled = true;

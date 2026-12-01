@@ -23,7 +23,10 @@
 #bone-table td.num { font-variant-numeric: tabular-nums; white-space: nowrap; }
 #bone-table tr.moving td { color: #ffd43b; }
 #bone-table tr.hot td { color: #ff8787; font-weight: 600; }
-#bone-wrap { max-height: 320px; overflow-y: auto; min-width: 0; }
+#bone-wrap, #travel-wrap { max-height: 320px; overflow-y: auto; overflow-x: auto; min-width: 0; }
+#travel-table { width: 100%; border-collapse: collapse; font-size: 13px; }
+#travel-table th, #travel-table td { padding: 4px 6px; border-bottom: 1px solid var(--border); text-align: left; vertical-align: top; }
+#travel-table td.num { font-variant-numeric: tabular-nums; white-space: nowrap; }
 #viewport.drop { outline: 3px dashed var(--accent); outline-offset: -3px; }
 #progress-box { margin-top: 10px; }
 .playback .time-label { font-variant-numeric: tabular-nums; font-size: 14px; white-space: nowrap; }
@@ -40,7 +43,7 @@
   <input type="file" id="file-input" accept=".fbx" hidden>
   <div id="what-box">
     <p>Phát đúng các clip hoạt ảnh có sẵn trong file .fbx của bạn (ví dụ nhanvat2_Rigged_Anims.fbx có 3 clip Attack / Idle / Run): chọn clip, phát / tạm dừng / dừng, tua timeline tới khung bất kỳ, đổi tốc độ, lặp lại, tự phát clip tiếp theo, xem góc xoay từng xương.</p>
-    <p class="muted">Trang này CHỈ XEM clip gốc trong file — không rig lại, không sửa rig, mapping hay clip. Đổi clip liên tiếp không cần bấm Stop: trang reset về tư thế nghỉ thật trước khi phát clip mới nên không bị dồn tư thế (lỗi đã biết trên trang Hoạt ảnh). File .fbx chỉ nạp 1 file: texture ngoài (.fbm) không kèm theo sẽ không hiện — hình học, xương và clip vẫn phát bình thường. Mọi xử lý chạy local trong trình duyệt, không tải lên máy chủ.</p>
+    <p class="muted">Trang này CHỈ XEM clip gốc trong file — không rig lại, không sửa rig, mapping hay clip. Đổi clip liên tiếp không cần bấm Stop: trang reset về tư thế nghỉ thật trước khi phát clip mới nên không bị dồn tư thế (lỗi đã biết trên trang Hoạt ảnh). File .fbx chỉ nạp 1 file: texture ngoài (.fbm) không kèm theo sẽ không hiện — hình học, xương và clip vẫn phát bình thường. Trang này chỉ xem, không xuất file; trình duyệt cũng không xuất được FBX trực tiếp. Mọi xử lý chạy trong trình duyệt theo luật đo được, không phải AI cloud, không tải lên máy chủ.</p>
   </div>
 </header>
 <div class="layout viewer-layout">
@@ -125,6 +128,12 @@
       </table>
     </div>
     <p class="muted">Vàng = đang chuyển động (lệch ≥3°), đỏ đậm = chuyển động mạnh (lệch ≥10°). Góc xoay là góc Euler địa phương hiện tại của xương.</p>
+    <h2 data-i18n="fbxMocapTravelTitle">MOTION PATH — QUÃNG DI CHUYỂN</h2>
+    <div class="actions">
+      <button id="btn-measure-travel" class="primary" data-i18n="fbxMocapMeasureTravel">Đo quãng di chuyển (lấy mẫu theo khung)</button>
+    </div>
+    <p class="muted">Đo cổ tay trái/phải + bàn chân trái/phải của clip đang chọn: quãng đường, dịch thẳng, dịch ngang, vị trí trước/sau — lấy mẫu vị trí world từng khung (30 fps, tối đa 600 mẫu/khớp). Mọi clip trong file đều đo được như nhau (CMU/pack/upload/video trích từ studio — không lọc theo nguồn).</p>
+    <div id="travel-wrap"><div id="travel-results"><p class="muted">Chưa đo — nhập file .fbx, chọn 1 clip rồi bấm "Đo quãng di chuyển".</p></div></div>
     <h2>THỐNG KÊ</h2>
     <div id="results">
       <p class="muted">Số clip, xương, tam giác và đỉnh sẽ xuất hiện ở đây khi file được tải.</p>

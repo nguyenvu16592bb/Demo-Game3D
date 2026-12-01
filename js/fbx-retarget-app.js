@@ -32,6 +32,15 @@
 // Phần trình duyệt chỉ chạy khi `document` tồn tại và nạp three /
 // FBXLoader / GLTFExporter / Viewer bằng dynamic import (import map của trang).
 import { autoMapWithFallbacks, ROLES } from './mapping.js';
+import { t, getLang } from './i18n.js';
+
+// Chuỗi mới dùng t('fbxMocap...') — key chưa có trong js/i18n.js (coordinator
+// gộp sau) nên t() trả lại đúng key; mt() rơi về chuỗi VI ghi sẵn. Không sửa
+// js/i18n.js trực tiếp. Bảng key đầy đủ (VI + EN) nằm trong báo cáo bàn giao.
+export function mt(key, fallback) {
+  const v = t(getLang(), key);
+  return v === key ? fallback : v;
+}
 
 export const DISPLAY_FPS = 30;
 export const SPEEDS = [0.25, 0.5, 1, 2];
@@ -282,6 +291,296 @@ export function retargetFileName(targetFileName, clipDisplayName) {
   const base = String(targetFileName || 'model').replace(/\.fbx$/i, '').replace(/[^A-Za-z0-9._-]+/g, '-').replace(/-+/g, '-').replace(/^-|-$/g, '') || 'model';
   const clip = String(clipDisplayName || 'clip').replace(/[^A-Za-z0-9._-]+/g, '-').replace(/-+/g, '-').replace(/^-|-$/g, '') || 'clip';
   return `${base}-retarget-${clip}.glb`;
+}
+
+// ---------- preset mapping mocap: Mixamo 41 khớp <-> CMU 31 khớp <-> UniRig 34 xương ----------
+// Tên xương kiểm bằng dữ liệu thật, không đoán:
+//   - Mixamo 41: strings() trên nhanvat2_1_mixamo_202228-28230600.fbx
+//     (41 tên mixamorig:*, trừ Hips_skin không phải xương).
+//   - CMU 31: HIERARCHY trong data/mocap/cmu-12/02_01.bvh (ROOT Hips +
+//     30 JOINT; End Site không tính).
+//   - UniRig 34: skin joints bone_0..bone_33 trong GLB v8/v9
+//     (nhanvat2/nhanvat3 CMU_Animated_v8.glb + tripo_convert_xamtro_rigged.glb
+//     — cả 3 file có cùng chữ ký phân cấp: root có 3 con [spine, thighA,
+//     thighB], bone_3 có 3 con [neck, armA, armB], bone_9 có 2 con
+//     [index, thumb]). Vai trò suy từ phân cấp + độ dời local (xem ghi chú
+//     từng cặp). TRỪ trái/phải: GLB không ghi hướng mặt nhân vật nên bên A
+//     (x+) và bên B (x-) KHÔNG khẳng định được bên nào là trái — preset ghi
+//     rõ side 'A'/'B' + nút "Đổi bên trái/phải" (swapPresetSides) để đảo
+//     khi kiểm bằng mắt thấy ngược. Không đoán trái/phải rồi ghi là chắc chắn.
+//
+// Mỗi preset: { id, label, sourceRig, targetRig, sideNote, pairs:
+//   [{ role, source, target, note }] } — target null = không có xương
+//   tương đương (ghi rõ lý do, không bịa chuyển động cho nó).
+// applyMocapPreset() khớp tên thật trong file (chuẩn hóa bằng
+// normalizeBoneName) và trả overrides { [tên xương nguồn thật]: tên xương
+// đích thật } để đưa thẳng vào buildBoneMap() làm manualOverrides.
+export const MOCAP_PRESETS = [
+  {
+    id: 'cmu31-mixamo41',
+    label: 'CMU 31 khớp → Mixamo 41 khớp',
+    sourceRig: 'cmu',
+    targetRig: 'mixamo',
+    sideNote: '',
+    pairs: [
+      { role: 'hips', source: 'Hips', target: 'Hips', note: '' },
+      { role: 'thighL', source: 'LHipJoint', target: null, note: 'Khớp nối trung gian của CMU, không có xương tương đương trên Mixamo — bỏ qua.' },
+      { role: 'thighL', source: 'LeftUpLeg', target: 'LeftUpLeg', note: '' },
+      { role: 'calfL', source: 'LeftLeg', target: 'LeftLeg', note: '' },
+      { role: 'footL', source: 'LeftFoot', target: 'LeftFoot', note: '' },
+      { role: 'toeL', source: 'LeftToeBase', target: 'LeftToeBase', note: '' },
+      { role: 'thighR', source: 'RHipJoint', target: null, note: 'Khớp nối trung gian của CMU, không có xương tương đương trên Mixamo — bỏ qua.' },
+      { role: 'thighR', source: 'RightUpLeg', target: 'RightUpLeg', note: '' },
+      { role: 'calfR', source: 'RightLeg', target: 'RightLeg', note: '' },
+      { role: 'footR', source: 'RightFoot', target: 'RightFoot', note: '' },
+      { role: 'toeR', source: 'RightToeBase', target: 'RightToeBase', note: '' },
+      { role: 'spine', source: 'LowerBack', target: 'Spine', note: '' },
+      { role: 'spine2', source: 'Spine', target: 'Spine1', note: '' },
+      { role: 'chest', source: 'Spine1', target: 'Spine2', note: '' },
+      { role: 'neck', source: 'Neck', target: 'Neck', note: '' },
+      { role: 'neck', source: 'Neck1', target: null, note: 'CMU có 2 đốt cổ (Neck, Neck1), Mixamo chỉ có 1 (Neck) — bỏ qua Neck1.' },
+      { role: 'head', source: 'Head', target: 'Head', note: '' },
+      { role: 'shoulderL', source: 'LeftShoulder', target: 'LeftShoulder', note: '' },
+      { role: 'upperArmL', source: 'LeftArm', target: 'LeftArm', note: '' },
+      { role: 'foreArmL', source: 'LeftForeArm', target: 'LeftForeArm', note: '' },
+      { role: 'handL', source: 'LeftHand', target: 'LeftHand', note: '' },
+      { role: 'handL', source: 'LeftFingerBase', target: 'LeftHandIndex1', note: 'Gốc ngón CMU → đốt 1 ngón trỏ Mixamo (gần nhất).' },
+      { role: 'handL', source: 'LeftHandIndex1', target: 'LeftHandIndex2', note: '' },
+      { role: 'handL', source: 'LThumb', target: 'LeftHandThumb1', note: '' },
+      { role: 'shoulderR', source: 'RightShoulder', target: 'RightShoulder', note: '' },
+      { role: 'upperArmR', source: 'RightArm', target: 'RightArm', note: '' },
+      { role: 'foreArmR', source: 'RightForeArm', target: 'RightForeArm', note: '' },
+      { role: 'handR', source: 'RightHand', target: 'RightHand', note: '' },
+      { role: 'handR', source: 'RightFingerBase', target: 'RightHandIndex1', note: 'Gốc ngón CMU → đốt 1 ngón trỏ Mixamo (gần nhất).' },
+      { role: 'handR', source: 'RightHandIndex1', target: 'RightHandIndex2', note: '' },
+      { role: 'handR', source: 'RThumb', target: 'RightHandThumb1', note: '' },
+    ],
+  },
+  {
+    id: 'mixamo41-cmu31',
+    label: 'Mixamo 41 khớp → CMU 31 khớp',
+    sourceRig: 'mixamo',
+    targetRig: 'cmu',
+    sideNote: '',
+    pairs: [
+      { role: 'hips', source: 'Hips', target: 'Hips', note: '' },
+      { role: 'spine', source: 'Spine', target: 'LowerBack', note: '' },
+      { role: 'spine2', source: 'Spine1', target: 'Spine', note: '' },
+      { role: 'chest', source: 'Spine2', target: 'Spine1', note: '' },
+      { role: 'neck', source: 'Neck', target: 'Neck', note: '' },
+      { role: 'head', source: 'Head', target: 'Head', note: '' },
+      { role: 'head', source: 'HeadTop_End', target: null, note: 'Đầu mút Mixamo, CMU không có — bỏ qua.' },
+      { role: 'shoulderL', source: 'LeftShoulder', target: 'LeftShoulder', note: '' },
+      { role: 'upperArmL', source: 'LeftArm', target: 'LeftArm', note: '' },
+      { role: 'foreArmL', source: 'LeftForeArm', target: 'LeftForeArm', note: '' },
+      { role: 'handL', source: 'LeftHand', target: 'LeftHand', note: '' },
+      { role: 'handL', source: 'LeftHandIndex1', target: 'LeftFingerBase', note: '' },
+      { role: 'handL', source: 'LeftHandIndex2', target: 'LeftHandIndex1', note: '' },
+      { role: 'handL', source: 'LeftHandThumb1', target: 'LThumb', note: '' },
+      { role: 'handL', source: 'LeftHandIndex3', target: null, note: 'CMU chỉ có 1 đốt ngón trỏ + 1 ngón cái — bỏ qua đốt ngón thừa.' },
+      { role: 'handL', source: 'LeftHandIndex4', target: null, note: 'CMU chỉ có 1 đốt ngón trỏ + 1 ngón cái — bỏ qua đốt ngón thừa.' },
+      { role: 'handL', source: 'LeftHandThumb2', target: null, note: 'CMU chỉ có 1 đốt ngón cái — bỏ qua.' },
+      { role: 'handL', source: 'LeftHandThumb3', target: null, note: 'CMU chỉ có 1 đốt ngón cái — bỏ qua.' },
+      { role: 'handL', source: 'LeftHandThumb4', target: null, note: 'CMU chỉ có 1 đốt ngón cái — bỏ qua.' },
+      { role: 'shoulderR', source: 'RightShoulder', target: 'RightShoulder', note: '' },
+      { role: 'upperArmR', source: 'RightArm', target: 'RightArm', note: '' },
+      { role: 'foreArmR', source: 'RightForeArm', target: 'RightForeArm', note: '' },
+      { role: 'handR', source: 'RightHand', target: 'RightHand', note: '' },
+      { role: 'handR', source: 'RightHandIndex1', target: 'RightFingerBase', note: '' },
+      { role: 'handR', source: 'RightHandIndex2', target: 'RightHandIndex1', note: '' },
+      { role: 'handR', source: 'RightHandThumb1', target: 'RThumb', note: '' },
+      { role: 'handR', source: 'RightHandIndex3', target: null, note: 'CMU chỉ có 1 đốt ngón trỏ + 1 ngón cái — bỏ qua đốt ngón thừa.' },
+      { role: 'handR', source: 'RightHandIndex4', target: null, note: 'CMU chỉ có 1 đốt ngón trỏ + 1 ngón cái — bỏ qua đốt ngón thừa.' },
+      { role: 'handR', source: 'RightHandThumb2', target: null, note: 'CMU chỉ có 1 đốt ngón cái — bỏ qua.' },
+      { role: 'handR', source: 'RightHandThumb3', target: null, note: 'CMU chỉ có 1 đốt ngón cái — bỏ qua.' },
+      { role: 'handR', source: 'RightHandThumb4', target: null, note: 'CMU chỉ có 1 đốt ngón cái — bỏ qua.' },
+      { role: 'thighL', source: 'LeftUpLeg', target: 'LeftUpLeg', note: '' },
+      { role: 'calfL', source: 'LeftLeg', target: 'LeftLeg', note: '' },
+      { role: 'footL', source: 'LeftFoot', target: 'LeftFoot', note: '' },
+      { role: 'toeL', source: 'LeftToeBase', target: 'LeftToeBase', note: '' },
+      { role: 'toeL', source: 'LeftToe_End', target: null, note: 'Đầu mút Mixamo, CMU không có — bỏ qua.' },
+      { role: 'thighR', source: 'RightUpLeg', target: 'RightUpLeg', note: '' },
+      { role: 'calfR', source: 'RightLeg', target: 'RightLeg', note: '' },
+      { role: 'footR', source: 'RightFoot', target: 'RightFoot', note: '' },
+      { role: 'toeR', source: 'RightToeBase', target: 'RightToeBase', note: '' },
+      { role: 'toeR', source: 'RightToe_End', target: null, note: 'Đầu mút Mixamo, CMU không có — bỏ qua.' },
+    ],
+  },
+  {
+    id: 'cmu31-unirig34',
+    label: 'CMU 31 khớp → UniRig 34 xương (bone_0…bone_33)',
+    sourceRig: 'cmu',
+    targetRig: 'unirig',
+    sideNote: 'UniRig dùng tên bone_0…bone_33, bên A (x+) / bên B (x-) chưa khẳng định được trái/phải — kiểm bằng mắt, bấm "Đổi bên trái/phải" nếu ngược.',
+    pairs: [
+      { role: 'hips', source: 'Hips', target: 'bone_0', note: '', side: null },
+      { role: 'spine', source: 'LowerBack', target: 'bone_1', note: '', side: null },
+      { role: 'spine2', source: 'Spine', target: 'bone_2', note: '', side: null },
+      { role: 'chest', source: 'Spine1', target: 'bone_3', note: '', side: null },
+      { role: 'neck', source: 'Neck', target: 'bone_4', note: '', side: null },
+      { role: 'neck', source: 'Neck1', target: null, note: 'UniRig chỉ có 1 đốt cổ (bone_4) — bỏ qua Neck1.', side: null },
+      { role: 'head', source: 'Head', target: 'bone_5', note: '', side: null },
+      { role: 'shoulderL', source: 'LeftShoulder', target: 'bone_6', note: '', side: 'A' },
+      { role: 'upperArmL', source: 'LeftArm', target: 'bone_7', note: '', side: 'A' },
+      { role: 'foreArmL', source: 'LeftForeArm', target: 'bone_8', note: '', side: 'A' },
+      { role: 'handL', source: 'LeftHand', target: 'bone_9', note: '', side: 'A' },
+      { role: 'handL', source: 'LeftFingerBase', target: 'bone_10', note: 'Gốc ngón CMU → đốt ngón 1 UniRig.', side: 'A' },
+      { role: 'handL', source: 'LeftHandIndex1', target: 'bone_11', note: '', side: 'A' },
+      { role: 'handL', source: 'LThumb', target: 'bone_13', note: '', side: 'A' },
+      { role: 'shoulderR', source: 'RightShoulder', target: 'bone_16', note: '', side: 'B' },
+      { role: 'upperArmR', source: 'RightArm', target: 'bone_17', note: '', side: 'B' },
+      { role: 'foreArmR', source: 'RightForeArm', target: 'bone_18', note: '', side: 'B' },
+      { role: 'handR', source: 'RightHand', target: 'bone_19', note: '', side: 'B' },
+      { role: 'handR', source: 'RightFingerBase', target: 'bone_20', note: 'Gốc ngón CMU → đốt ngón 1 UniRig.', side: 'B' },
+      { role: 'handR', source: 'RightHandIndex1', target: 'bone_21', note: '', side: 'B' },
+      { role: 'handR', source: 'RThumb', target: 'bone_23', note: '', side: 'B' },
+      { role: 'thighL', source: 'LHipJoint', target: null, note: 'Khớp nối trung gian của CMU — UniRig không có.', side: null },
+      { role: 'thighL', source: 'LeftUpLeg', target: 'bone_26', note: '', side: 'A' },
+      { role: 'calfL', source: 'LeftLeg', target: 'bone_27', note: '', side: 'A' },
+      { role: 'footL', source: 'LeftFoot', target: 'bone_28', note: '', side: 'A' },
+      { role: 'toeL', source: 'LeftToeBase', target: 'bone_29', note: '', side: 'A' },
+      { role: 'thighR', source: 'RHipJoint', target: null, note: 'Khớp nối trung gian của CMU — UniRig không có.', side: null },
+      { role: 'thighR', source: 'RightUpLeg', target: 'bone_30', note: '', side: 'B' },
+      { role: 'calfR', source: 'RightLeg', target: 'bone_31', note: '', side: 'B' },
+      { role: 'footR', source: 'RightFoot', target: 'bone_32', note: '', side: 'B' },
+      { role: 'toeR', source: 'RightToeBase', target: 'bone_33', note: '', side: 'B' },
+    ],
+  },
+  {
+    id: 'mixamo41-unirig34',
+    label: 'Mixamo 41 khớp → UniRig 34 xương (bone_0…bone_33)',
+    sourceRig: 'mixamo',
+    targetRig: 'unirig',
+    sideNote: 'UniRig dùng tên bone_0…bone_33, bên A (x+) / bên B (x-) chưa khẳng định được trái/phải — kiểm bằng mắt, bấm "Đổi bên trái/phải" nếu ngược.',
+    pairs: [
+      { role: 'hips', source: 'Hips', target: 'bone_0', note: '', side: null },
+      { role: 'spine', source: 'Spine', target: 'bone_1', note: '', side: null },
+      { role: 'spine2', source: 'Spine1', target: 'bone_2', note: '', side: null },
+      { role: 'chest', source: 'Spine2', target: 'bone_3', note: '', side: null },
+      { role: 'neck', source: 'Neck', target: 'bone_4', note: '', side: null },
+      { role: 'head', source: 'Head', target: 'bone_5', note: '', side: null },
+      { role: 'head', source: 'HeadTop_End', target: null, note: 'Đầu mút Mixamo, UniRig không có — bỏ qua.', side: null },
+      { role: 'shoulderL', source: 'LeftShoulder', target: 'bone_6', note: '', side: 'A' },
+      { role: 'upperArmL', source: 'LeftArm', target: 'bone_7', note: '', side: 'A' },
+      { role: 'foreArmL', source: 'LeftForeArm', target: 'bone_8', note: '', side: 'A' },
+      { role: 'handL', source: 'LeftHand', target: 'bone_9', note: '', side: 'A' },
+      { role: 'handL', source: 'LeftHandIndex1', target: 'bone_10', note: '', side: 'A' },
+      { role: 'handL', source: 'LeftHandIndex2', target: 'bone_11', note: '', side: 'A' },
+      { role: 'handL', source: 'LeftHandIndex3', target: 'bone_12', note: '', side: 'A' },
+      { role: 'handL', source: 'LeftHandIndex4', target: null, note: 'UniRig chỉ có 3 đốt ngón (bone_10…12) — bỏ qua đốt 4.', side: 'A' },
+      { role: 'handL', source: 'LeftHandThumb1', target: 'bone_13', note: '', side: 'A' },
+      { role: 'handL', source: 'LeftHandThumb2', target: 'bone_14', note: '', side: 'A' },
+      { role: 'handL', source: 'LeftHandThumb3', target: 'bone_15', note: '', side: 'A' },
+      { role: 'handL', source: 'LeftHandThumb4', target: null, note: 'UniRig chỉ có 3 đốt ngón cái — bỏ qua đốt 4.', side: 'A' },
+      { role: 'shoulderR', source: 'RightShoulder', target: 'bone_16', note: '', side: 'B' },
+      { role: 'upperArmR', source: 'RightArm', target: 'bone_17', note: '', side: 'B' },
+      { role: 'foreArmR', source: 'RightForeArm', target: 'bone_18', note: '', side: 'B' },
+      { role: 'handR', source: 'RightHand', target: 'bone_19', note: '', side: 'B' },
+      { role: 'handR', source: 'RightHandIndex1', target: 'bone_20', note: '', side: 'B' },
+      { role: 'handR', source: 'RightHandIndex2', target: 'bone_21', note: '', side: 'B' },
+      { role: 'handR', source: 'RightHandIndex3', target: 'bone_22', note: '', side: 'B' },
+      { role: 'handR', source: 'RightHandIndex4', target: null, note: 'UniRig chỉ có 3 đốt ngón (bone_20…22) — bỏ qua đốt 4.', side: 'B' },
+      { role: 'handR', source: 'RightHandThumb1', target: 'bone_23', note: '', side: 'B' },
+      { role: 'handR', source: 'RightHandThumb2', target: 'bone_24', note: '', side: 'B' },
+      { role: 'handR', source: 'RightHandThumb3', target: 'bone_25', note: '', side: 'B' },
+      { role: 'handR', source: 'RightHandThumb4', target: null, note: 'UniRig chỉ có 3 đốt ngón cái — bỏ qua đốt 4.', side: 'B' },
+      { role: 'thighL', source: 'LeftUpLeg', target: 'bone_26', note: '', side: 'A' },
+      { role: 'calfL', source: 'LeftLeg', target: 'bone_27', note: '', side: 'A' },
+      { role: 'footL', source: 'LeftFoot', target: 'bone_28', note: '', side: 'A' },
+      { role: 'toeL', source: 'LeftToeBase', target: 'bone_29', note: '', side: 'A' },
+      { role: 'toeL', source: 'LeftToe_End', target: null, note: 'Đầu mút Mixamo, UniRig không có — bỏ qua.', side: 'A' },
+      { role: 'thighR', source: 'RightUpLeg', target: 'bone_30', note: '', side: 'B' },
+      { role: 'calfR', source: 'RightLeg', target: 'bone_31', note: '', side: 'B' },
+      { role: 'footR', source: 'RightFoot', target: 'bone_32', note: '', side: 'B' },
+      { role: 'toeR', source: 'RightToeBase', target: 'bone_33', note: '', side: 'B' },
+      { role: 'toeR', source: 'RightToe_End', target: null, note: 'Đầu mút Mixamo, UniRig không có — bỏ qua.', side: 'B' },
+    ],
+  },
+];
+
+export function getMocapPreset(id) {
+  return MOCAP_PRESETS.find((p) => p.id === id) || null;
+}
+
+// Áp preset lên 2 bộ xương thật trong file: khớp tên nguồn/đích theo
+// normalizeBoneName (lột mixamorig:), chỉ cặp nào cả 2 đầu đều có mặt
+// trong file mới đưa vào overrides; cặp thiếu đầu nào thì ghi vào
+// missing (không bịa tên). Trả về { preset, rows, overrides, mapped,
+// total, coveragePct, missing }.
+// rows[i] = { role, source, target, status, note, side } với status:
+//   'mapped' | 'no-source' | 'no-target' | 'no-pair' (preset ghi null).
+export function applyMocapPreset(presetId, sourceBoneNames, targetBoneNames) {
+  const preset = getMocapPreset(presetId);
+  if (!preset) throw new Error(`applyMocapPreset: không có preset "${presetId}"`);
+  const src = [...new Set((sourceBoneNames || []).filter(Boolean))];
+  const tgt = [...new Set((targetBoneNames || []).filter(Boolean))];
+  const srcByNorm = new Map(src.map((s) => [normalizeBoneName(s), s]));
+  const tgtByNorm = new Map(tgt.map((t) => [normalizeBoneName(t), t]));
+  const rows = [];
+  const overrides = {};
+  const missing = [];
+  let mapped = 0;
+  for (const p of preset.pairs) {
+    const realSrc = srcByNorm.get(normalizeBoneName(p.source)) || null;
+    const realTgt = p.target ? (tgtByNorm.get(normalizeBoneName(p.target)) || null) : null;
+    let status = 'mapped';
+    if (!realSrc) status = 'no-source';
+    else if (!p.target) status = 'no-pair';
+    else if (!realTgt) status = 'no-target';
+    if (status === 'mapped') {
+      mapped++;
+      overrides[realSrc] = realTgt;
+    } else {
+      missing.push({ source: p.source, target: p.target, status, note: p.note || '' });
+    }
+    rows.push({ role: p.role, source: p.source, target: p.target, realSource: realSrc, realTarget: realTgt, status, note: p.note || '', side: p.side || null });
+  }
+  const total = preset.pairs.length;
+  return {
+    preset,
+    rows,
+    overrides,
+    mapped,
+    total,
+    coveragePct: total ? Math.round((mapped / total) * 100) : 0,
+    missing,
+  };
+}
+
+// Đảo bên A <-> B trong kết quả applyMocapPreset (dùng khi kiểm bằng mắt
+// thấy tay/chân UniRig bị ngược trái/phải): ghép cặp A/B theo vai trò
+// (role bỏ hậu tố L/R + thứ tự xuất hiện trong nhóm vai trò đó — vì có
+// cặp target null nên không được ghép theo chỉ số mảng). Cặp không có side
+// giữ nguyên. Trả về bản sao mới.
+export function swapPresetSides(applied) {
+  if (!applied || !applied.preset) throw new Error('swapPresetSides: cần kết quả applyMocapPreset');
+  const keyOf = (r, n) => `${String(r.role || '').replace(/[LR]$/, '')}#${n}`;
+  const seen = { A: {}, B: {} };
+  const byKey = {};
+  for (const r of applied.rows) {
+    if (r.side !== 'A' && r.side !== 'B') continue;
+    const n = seen[r.side][r.role] = (seen[r.side][r.role] || 0) + 1;
+    byKey[`${r.side}:${keyOf(r, n)}`] = r;
+  }
+  const swapMap = new Map();
+  for (const k of Object.keys(byKey)) {
+    if (!k.startsWith('A:')) continue;
+    const a = byKey[k];
+    const b = byKey[`B:${k.slice(2)}`];
+    if (a && b && a.realTarget && b.realTarget) {
+      swapMap.set(a.realTarget, b.realTarget);
+      swapMap.set(b.realTarget, a.realTarget);
+    }
+  }
+  const rows = applied.rows.map((r) => {
+    if (!r.side || !r.realTarget || !swapMap.has(r.realTarget)) return { ...r };
+    return { ...r, realTarget: swapMap.get(r.realTarget), target: swapMap.get(r.realTarget), swapped: true };
+  });
+  const overrides = {};
+  for (const r of rows) {
+    if (r.status === 'mapped' && r.realSource && r.realTarget) overrides[r.realSource] = r.realTarget;
+  }
+  return { ...applied, rows, overrides, swapped: true };
 }
 
 // Vai trò 23 (để bảng đo góc đi theo đúng thứ tự vai trò của mapping.js).
@@ -669,6 +968,7 @@ async function initApp() {
     if (!source || !source.clips.length) return;
     selectedClipIndex = ((i % source.clips.length) + source.clips.length) % source.clips.length;
     manualOverrides = {};
+    if (typeof presetApplied !== 'undefined') { presetApplied = null; renderPresetResult(); }
     document.querySelectorAll('#clip-list .clip-btn').forEach((el, j) => {
       el.classList.toggle('active', j === selectedClipIndex);
     });
@@ -780,8 +1080,76 @@ async function initApp() {
 
   $('btn-reset-map').addEventListener('click', () => {
     manualOverrides = {};
+    presetApplied = null;
+    renderPresetResult();
     rebuildMapping();
     toast('Đã đặt lại map tay về map tự động theo tên.');
+  });
+
+  // --- preset mapping mocap (Mixamo 41 <-> CMU 31 <-> UniRig 34) ---
+  let presetApplied = null;
+  function renderPresetResult() {
+    const box = $('preset-result');
+    const tbody = $('preset-rows');
+    if (!box || !tbody) return;
+    if (!presetApplied) {
+      box.textContent = 'Chưa áp preset — chọn preset rồi bấm "Áp preset".';
+      tbody.innerHTML = '<tr><td colspan="4" class="muted">Chưa áp preset.</td></tr>';
+      const sw = $('btn-swap-sides');
+      if (sw) sw.disabled = true;
+      return;
+    }
+    const a = presetApplied;
+    box.innerHTML = `Preset <b>${escapeHtml(a.preset.label)}</b>: map được <b>${a.mapped}/${a.total} cặp (${a.coveragePct}%)</b>` +
+      (a.preset.sideNote ? `<br><span class="muted">${escapeHtml(a.preset.sideNote)}</span>` : '') +
+      (a.swapped ? '<br><span class="muted">Đã đổi bên trái/phải (A ↔ B).</span>' : '');
+    tbody.innerHTML = '';
+    for (const r of a.rows) {
+      const tr = document.createElement('tr');
+      if (r.status !== 'mapped') tr.className = 'missing';
+      const badge = r.status === 'mapped' ? '✓ Map được'
+        : r.status === 'no-source' ? '✗ Nguồn không có xương này'
+        : r.status === 'no-target' ? '✗ Đích không có xương này'
+        : '— Không có cặp tương đương';
+      const tds = [r.source, r.realTarget || r.target || '—', badge + (r.note ? ` — ${r.note}` : ''), r.side ? `Bên ${r.side}` : '—'];
+      tds.forEach((txt, i) => {
+        const td = document.createElement('td');
+        td.textContent = txt;
+        if (i === 2) td.className = r.status === 'mapped' ? '' : 'warn-text';
+        tr.appendChild(td);
+      });
+      tbody.appendChild(tr);
+    }
+    const sw = $('btn-swap-sides');
+    if (sw) sw.disabled = !a.rows.some((r) => r.side);
+    if (pub) pub.preset = { id: a.preset.id, mapped: a.mapped, total: a.total, coveragePct: a.coveragePct, swapped: !!a.swapped };
+  }
+  const presetSel = $('mocap-preset');
+  if (presetSel) {
+    for (const p of MOCAP_PRESETS) {
+      const o = document.createElement('option');
+      o.value = p.id;
+      o.textContent = p.label;
+      presetSel.appendChild(o);
+    }
+  }
+  $('btn-apply-preset').addEventListener('click', () => {
+    if (!target || !source) { toast('Nạp file đích + file nguồn trước rồi mới áp preset.'); return; }
+    const srcNames = source.bones.map((b) => b.name);
+    const tgtNames = target.bones.map((b) => b.name);
+    presetApplied = applyMocapPreset(presetSel.value, srcNames, tgtNames);
+    manualOverrides = { ...presetApplied.overrides };
+    renderPresetResult();
+    rebuildMapping();
+    toast(t(getLang(), 'fbxMocapPresetApplied', { mapped: presetApplied.mapped, total: presetApplied.total, pct: presetApplied.coveragePct }));
+  });
+  $('btn-swap-sides').addEventListener('click', () => {
+    if (!presetApplied) return;
+    presetApplied = swapPresetSides(presetApplied);
+    manualOverrides = { ...presetApplied.overrides };
+    renderPresetResult();
+    rebuildMapping();
+    toast(mt('fbxMocapSwapSidesDone', 'Đã đổi bên trái/phải của preset — kiểm bằng mắt rồi Apply lại nếu cần.'));
   });
 
   // --- Apply ---

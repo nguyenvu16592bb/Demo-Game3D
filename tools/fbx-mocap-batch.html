@@ -1,0 +1,99 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>FBX Mocap Batch — Demo-Game3D</title>
+<link rel="stylesheet" href="../css/main.css">
+<script type="importmap">
+{ "imports": {
+  "three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js",
+  "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/"
+} }
+</script>
+<style>
+.queue-row { border: 1px solid var(--border); border-radius: 8px; padding: 8px 10px; margin-bottom: 6px; }
+.queue-row b { display: block; }
+.queue-row span { font-size: 12px; color: var(--muted); }
+.queue-row.done { border-left: 4px solid var(--ok); }
+.queue-row.failed { border-left: 4px solid var(--bad); }
+.queue-row.running { border-left: 4px solid var(--accent); }
+.queue-row.cancelled { border-left: 4px solid var(--warn); }
+.mini-bar { height: 6px; background: var(--panel2); border-radius: 3px; margin-top: 6px; overflow: hidden; }
+.mini-bar div { height: 100%; background: var(--accent); }
+#queue-list { max-height: 55vh; overflow-y: auto; min-width: 0; }
+#progress-box { margin-top: 10px; }
+.script-links a { display: block; margin: 6px 0; }
+@media (max-width: 900px) {
+  .layout.viewer-layout { grid-template-columns: 1fr; }
+  .left-col { border-right: 0; border-bottom: 1px solid var(--border); }
+}
+</style>
+</head>
+<body>
+<header class="top">
+  <div class="logo">Demo<span>-Game3D</span></div>
+  <h1>FBX Mocap Batch</h1>
+  <button id="btn-what">Công cụ này làm gì</button>
+  <button id="btn-add" class="primary">Thêm file vào hàng đợi</button>
+  <button id="btn-start" disabled>Chạy hàng loạt</button>
+  <button id="btn-clear">Xóa hàng đợi</button>
+  <input type="file" id="file-input" accept=".fbx,.bvh,.glb,.gltf" multiple hidden>
+  <div id="what-box">
+    <p>Chuyển đổi / tách hàng loạt file mocap FBX: mỗi file được tách thành từng clip, đo audit từng clip, rồi xuất BVH từng clip + manifest từng file. Chạy tuần tự từng file, có % từng file + % tổng + ETA + nút Hủy thật.</p>
+    <p class="muted">Chạy trong trình duyệt theo luật đo được, không phải AI cloud — không gọi API ngoài, không tải file lên máy chủ. Khác FBX Converter (batch đổi định dạng FBX→GLB/OBJ/STL): đây là batch MOCAP — tách clip + đo audit + xuất BVH/manifest. Trình duyệt không nén ZIP nên mỗi file xuất ra được tải về riêng. Muốn FBX thì dùng script Blender 5.1 ở mục bên phải — trình duyệt không xuất được FBX trực tiếp.</p>
+  </div>
+</header>
+<div class="layout viewer-layout">
+  <div class="left-col">
+    <nav class="side">
+      <a href="fbx-mocap-studio.html">FBX Mocap Studio</a>
+      <a href="fbx-mocap-batch.html" class="active">FBX Mocap Batch</a>
+      <a href="fbx-mocap-cleaner.html">FBX Mocap Cleaner</a>
+      <a href="fbx-mocap-blender.html">FBX Mocap Blender</a>
+      <a href="fbx-mocap-trimmer.html">FBX Mocap Trimmer</a>
+      <a href="fbx-motion-library.html">Motion Library</a>
+      <a href="fbx-video-mocap.html">FBX Video Mocap</a>
+      <a href="fbx-clip-library.html">FBX Clip Library</a>
+      <a href="animation.html">Hoạt ảnh</a>
+      <a href="../index.html">← Tất cả công cụ</a>
+    </nav>
+    <aside class="packs">
+      <h2>NHÂN VẬT XUẤT GLB (TÙY CHỌN)</h2>
+      <p class="muted" id="char-label">Chưa chọn nhân vật — chỉ xuất BVH + manifest (không có GLB).</p>
+      <div class="actions"><button id="btn-char">Chọn nhân vật (.fbx/.glb)</button></div>
+      <input type="file" id="file-char" accept=".fbx,.glb,.gltf" hidden>
+      <p class="muted">Batch hiện tại xuất BVH + manifest cho mọi file; GLB trên nhân vật sẽ có ở bản cập nhật sau (cần nhân vật + retarget từng clip).</p>
+    </aside>
+  </div>
+  <main class="workspace">
+    <h2>HÀNG ĐỢI</h2>
+    <p class="muted" id="queue-count">Hàng đợi: 0 file.</p>
+    <div id="queue-list"><p class="muted">Chưa có file nào — bấm "Thêm file". Nhận .fbx / .bvh / .glb.</p></div>
+    <div id="progress-box"></div>
+    <p class="muted" id="batch-result"></p>
+    <div>
+      <h3 style="margin:4px 0">Các bước quy trình</h3>
+      <div id="steps">
+        <span class="step active">1. Thêm file</span>
+        <span class="step">2. Chạy hàng loạt</span>
+        <span class="step">3. Xuất tất cả</span>
+      </div>
+    </div>
+  </main>
+  <aside class="state">
+    <h2>XUẤT HÀNG LOẠT</h2>
+    <div class="actions"><button id="btn-export-all" class="primary">Xuất tất cả (BVH + manifest)</button></div>
+    <p class="muted">Mỗi clip đã xong được tải về 1 file BVH + mỗi file gốc 1 manifest JSON. Trình duyệt không nén ZIP nên các file tải về riêng từng file.</p>
+    <h2>SCRIPT BLENDER 5.1</h2>
+    <div class="script-links">
+      <a href="../scripts/bvh_to_fbx_blender51.py" download="bvh_to_fbx_blender51.py" data-i18n-fbx="fbxMocapDownloadBvhToFbx">Tải script BVH → FBX (Blender 5.1)</a>
+      <a href="../scripts/autorig_genai_blender51.py" download="autorig_genai_blender51.py" data-i18n-fbx="fbxMocapDownloadAutorig">Tải script Auto-Rig Gen AI Pro (Blender 5.1)</a>
+    </div>
+    <p class="muted" data-i18n-fbx="fbxMocapBlenderScriptNote">Script chạy trên Blender 5.1 ở PC, không chạy trong trình duyệt; FBX xuất từ Blender chứ không xuất trực tiếp trong trình duyệt.</p>
+  </aside>
+</div>
+<div id="toast"></div>
+<script type="module" src="../js/fbx-mocap-batch-app.js"></script>
+</body>
+</html>

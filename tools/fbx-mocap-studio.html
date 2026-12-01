@@ -1,0 +1,160 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>FBX Mocap Studio — Demo-Game3D</title>
+<link rel="stylesheet" href="../css/main.css">
+<script type="importmap">
+{ "imports": {
+  "three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js",
+  "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/"
+} }
+</script>
+<style>
+#clip-list { display: flex; flex-direction: column; gap: 6px; max-height: 42vh; overflow-y: auto; min-width: 0; padding-right: 2px; }
+.clip-btn { display: block; width: 100%; text-align: left; margin-bottom: 0; }
+.clip-btn.active { border-color: var(--accent); background: var(--panel2); }
+.clip-btn b { display: block; }
+.clip-btn span { font-size: 12px; color: var(--muted); }
+#viewport.drop { outline: 3px dashed var(--accent); outline-offset: -3px; }
+#progress-box { margin-top: 10px; }
+.playback { flex-wrap: wrap; }
+.playback .time-label { font-variant-numeric: tabular-nums; font-size: 14px; white-space: nowrap; }
+.playback .frame-label { font-variant-numeric: tabular-nums; font-size: 13px; color: var(--muted); white-space: nowrap; }
+.measure-table { width: 100%; border-collapse: collapse; font-size: 13px; margin-top: 6px; }
+.measure-table th, .measure-table td { border: 1px solid var(--border); padding: 4px 6px; text-align: left; }
+.flag { padding: 6px 8px; border-radius: 8px; margin-bottom: 6px; background: var(--panel2); font-size: 13px; }
+.flag.high { border-left: 4px solid var(--bad); }
+.flag.medium { border-left: 4px solid var(--warn); }
+.flag.low { border-left: 4px solid var(--muted); }
+.script-links a { display: block; margin: 6px 0; }
+@media (max-width: 900px) {
+  .layout.viewer-layout { grid-template-columns: 1fr; }
+  .left-col { border-right: 0; border-bottom: 1px solid var(--border); }
+}
+</style>
+</head>
+<body>
+<header class="top">
+  <div class="logo">Demo<span>-Game3D</span></div>
+  <h1>FBX Mocap Studio</h1>
+  <button id="btn-what">Công cụ này làm gì</button>
+  <span id="char-status" class="status bad">Chưa tải nhân vật</span>
+  <button id="btn-import-char" class="primary">Nhập nhân vật (.fbx/.glb)</button>
+  <button id="btn-import-mocap">Nhập mocap (.fbx/.bvh/.glb)</button>
+  <button id="btn-lang">VI / EN</button>
+  <input type="file" id="file-char" accept=".fbx,.glb,.gltf" hidden>
+  <input type="file" id="file-mocap" accept=".fbx,.bvh,.glb,.gltf" multiple hidden>
+  <div id="what-box">
+    <p>Nhập mocap FBX/BVH + nhân vật FBX/GLB, retarget clip lên rig, phát thử, đo tay vung / trượt chân / góc khớp từng frame, kiểm biến dạng, rồi xuất GLB + BVH + manifest JSON.</p>
+    <p class="muted">Chạy trong trình duyệt theo luật đo được, không phải AI cloud — không gọi API ngoài, không tải file lên máy chủ. Góc khớp đo bằng FK với chiều dài đoạn xương cố định (người 1,8 m); trượt chân không có track vị trí hông chỉ là ước lượng. Trình duyệt không xuất được FBX trực tiếp — chỉ xuất GLB/BVH. Muốn FBX thì dùng script Blender 5.1 ở mục "Xuất file" bên phải.</p>
+  </div>
+</header>
+<div class="layout viewer-layout">
+  <div class="left-col">
+    <nav class="side">
+      <a href="fbx-mocap-studio.html" class="active">FBX Mocap Studio</a>
+      <a href="fbx-mocap-batch.html">FBX Mocap Batch</a>
+      <a href="fbx-mocap-cleaner.html">FBX Mocap Cleaner</a>
+      <a href="fbx-mocap-blender.html">FBX Mocap Blender</a>
+      <a href="fbx-mocap-trimmer.html">FBX Mocap Trimmer</a>
+      <a href="fbx-motion-library.html">Motion Library</a>
+      <a href="fbx-video-mocap.html">FBX Video Mocap</a>
+      <a href="fbx-clip-library.html">FBX Clip Library</a>
+      <a href="animation.html">Hoạt ảnh</a>
+      <a href="../index.html">← Tất cả công cụ</a>
+    </nav>
+    <aside class="packs">
+      <h2>DANH SÁCH CLIP</h2>
+      <p class="muted" id="clip-count">Chưa có clip nào.</p>
+      <div id="clip-list"></div>
+      <section><h3 style="font-size:12px;color:var(--muted)">CLIP ĐANG CHỌN</h3>
+        <p id="sel-name">Chưa chọn clip nào.</p>
+        <p class="muted" id="sel-meta">Nhập file mocap hoặc nhân vật có sẵn clip.</p>
+        <div class="actions">
+          <button id="btn-retarget" class="primary">Retarget + đo clip</button>
+          <button id="btn-measure">Đo lại clip</button>
+        </div>
+      </section>
+      <section><h3 style="font-size:12px;color:var(--muted)">PHÁT LẠI</h3>
+        <label><input type="checkbox" id="opt-loop" checked> Lặp lại clip (loop)</label><br>
+        <label for="speed-select">Tốc độ phát</label>
+        <select id="speed-select">
+          <option value="0.25">0.25x — chậm</option>
+          <option value="0.5">0.5x — nửa tốc độ</option>
+          <option value="1" selected>1x — bình thường</option>
+          <option value="2">2x — nhanh</option>
+        </select>
+      </section>
+      <section><h3 style="font-size:12px;color:var(--muted)">HIỂN THỊ</h3>
+        <label><input type="checkbox" id="opt-grid" checked> Lưới mặt đất</label>
+      </section>
+      <p class="muted">Kéo-thả file vào khung xem cũng được (file đầu tiên chưa có nhân vật sẽ thành nhân vật, các file sau thành mocap).</p>
+    </aside>
+  </div>
+  <main class="workspace">
+    <div id="viewport">
+      <div class="toolbar">
+        <button id="btn-fit">Vừa khít mô hình</button>
+        <button id="btn-reset-view">Đặt lại camera</button>
+        <span style="flex:1"></span>
+        <button id="btn-wire2">Khung dây</button>
+        <button id="btn-skeleton2">Bộ xương</button>
+      </div>
+      <div id="empty-state">
+        <h2>Nhập nhân vật đã rig + file mocap</h2>
+        <button id="btn-import-char2" class="primary">Nhập nhân vật (.fbx/.glb)</button>
+        <p class="muted">.fbx / .bvh / .glb · Xử lý trong trình duyệt của bạn. Không có gì được tải lên.</p>
+      </div>
+    </div>
+    <div id="progress-box"></div>
+    <div class="playback">
+      <button id="btn-play" class="primary" disabled>Phát</button>
+      <button id="btn-stop" disabled>Dừng</button>
+      <input type="range" id="seek" min="0" max="100" value="0" step="1" disabled aria-label="Tua timeline">
+      <span class="time-label" id="time-label">— / —</span>
+      <span class="frame-label" id="frame-label">Khung — / —</span>
+    </div>
+    <div>
+      <h3 style="margin:4px 0">Các bước quy trình</h3>
+      <div id="steps">
+        <span class="step active">1. Nhập nhân vật</span>
+        <span class="step">2. Nhập mocap</span>
+        <span class="step">3. Retarget + đo</span>
+        <span class="step">4. Xuất GLB/BVH</span>
+      </div>
+      <p class="muted" id="next-label">Tiếp theo: nhập nhân vật (.fbx/.glb) đã rig.</p>
+    </div>
+    <p class="muted">Kéo để xoay · Cuộn để thu phóng · Kéo chuột phải để di chuyển · Kéo-thả file vào khung xem</p>
+  </main>
+  <aside class="state">
+    <h2>MAPPING XƯƠNG</h2>
+    <p class="muted" id="map-info">Chưa tải nhân vật — mapping xương sẽ hiện ở đây sau khi nhập.</p>
+    <h2>KẾT QUẢ ĐO</h2>
+    <div id="measure-result"><p class="muted">Chưa đo clip nào — chọn clip rồi bấm "Retarget + đo clip".</p></div>
+    <h2>CỜ LỖI (AUDIT)</h2>
+    <div id="flags-list"><p class="muted">Chưa có cờ lỗi nào.</p></div>
+    <h2>KIỂM BIẾN DẠNG</h2>
+    <div class="actions"><button id="btn-deform">Kiểm biến dạng tư thế hiện tại</button></div>
+    <p class="muted" id="deform-result">So tư thế hiện tại của rig với tư thế nghỉ đã snapshot lúc nhập (ngưỡng 15°).</p>
+    <h2>XUẤT FILE</h2>
+    <div class="actions">
+      <button id="btn-export-glb" class="primary" disabled>Xuất GLB</button>
+      <button id="btn-export-bvh" disabled>Xuất BVH</button>
+      <button id="btn-export-manifest" disabled>Xuất manifest JSON</button>
+    </div>
+    <p class="muted">Trình duyệt không xuất được FBX trực tiếp — chỉ xuất GLB/BVH. Mở GLB trong Blender rồi xuất lại FBX nếu cần.</p>
+    <p id="export-result"></p>
+    <h2>SCRIPT BLENDER 5.1</h2>
+    <div class="script-links">
+      <a href="../scripts/bvh_to_fbx_blender51.py" download="bvh_to_fbx_blender51.py" data-i18n-fbx="fbxMocapDownloadBvhToFbx">Tải script BVH → FBX (Blender 5.1)</a>
+      <a href="../scripts/autorig_genai_blender51.py" download="autorig_genai_blender51.py" data-i18n-fbx="fbxMocapDownloadAutorig">Tải script Auto-Rig Gen AI Pro (Blender 5.1)</a>
+    </div>
+    <p class="muted" data-i18n-fbx="fbxMocapBlenderScriptNote">Script chạy trên Blender 5.1 ở PC, không chạy trong trình duyệt; FBX xuất từ Blender chứ không xuất trực tiếp trong trình duyệt.</p>
+  </aside>
+</div>
+<div id="toast"></div>
+<script type="module" src="../js/fbx-mocap-studio-app.js"></script>
+</body>
+</html>

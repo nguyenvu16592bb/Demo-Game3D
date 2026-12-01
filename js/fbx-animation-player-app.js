@@ -13,6 +13,16 @@
 // không chạm DOM) để test/test-fbx-animation-player.js kiểm được.
 // Phần trình duyệt chỉ chạy khi `document` tồn tại và nạp three /
 // FBXLoader / Viewer bằng dynamic import (import map của trang).
+import { autoMap } from './mapping.js';
+import { t, getLang } from './i18n.js';
+
+// Chuỗi mới dùng t('fbxMocap...') — key chưa có trong js/i18n.js (coordinator
+// gộp sau) nên t() trả lại đúng key; mt() rơi về chuỗi VI ghi sẵn. Không sửa
+// js/i18n.js trực tiếp. Bảng key đầy đủ (VI + EN) nằm trong báo cáo bàn giao.
+export function mt(key, fallback) {
+  const v = t(getLang(), key);
+  return v === key ? fallback : v;
+}
 
 export const DISPLAY_FPS = 30;
 export const SPEEDS = [0.25, 0.5, 1, 2];
@@ -110,6 +120,114 @@ export function classifyBoneMotion(deltaDeg) {
 // Xếp xương theo độ lệch giảm dần (xương chuyển động mạnh nhất lên đầu).
 export function rankMovingBones(bones) {
   return [...bones].sort((a, b) => b.deltaDeg - a.deltaDeg);
+}
+
+// ---------- Motion Path: quãng di chuyển cổ tay / bàn chân (đo theo khung) ----------
+// Mẫu vị trí world của 1 khớp: [{ t, pos: [x, y, z] }] (mét, theo thứ tự
+// thời gian — trình duyệt lấy mẫu bằng cách bước mixer từng khung, xem
+// measureTravel trong initApp). travelFromSamples trả về:
+//   { frames, distanceM (quãng đường = tổng độ dài đoạn gấp khúc),
+//     displacementM (dịch thẳng từ điểm đầu tới điểm cuối),
+//     lateralM (dịch NGANG |Δx|), verticalM (|Δy|), forwardM (|Δz|),
+//     startPos, endPos (vị trí TRƯỚC/SAU), maxStepM, avgStepM }.
+// "Trước/sau" = vị trí khung đầu / khung cuối; "ngang" = lateralM.
+// Trả null khi < 2 mẫu (không đủ dữ kiện, không bịa số 0 thành "đứng yên"
+// mà ghi rõ là chưa đo được).
+export function travelFromSamples(samples) {
+  const s = (samples || []).filter((p) => p && Array.isArray(p.pos) && p.pos.length === 3
+    && p.pos.every((v) => Number.isFinite(v)));
+  if (s.length < 2) return null;
+  let distance = 0;
+  let maxStep = 0;
+  for (let i = 1; i < s.length; i++) {
+    const dx = s[i].pos[0] - s[i - 1].pos[0];
+    const dy = s[i].pos[1] - s[i - 1].pos[1];
+    const dz = s[i].pos[2] - s[i - 1].pos[2];
+    const d = Math.hypot(dx, dy, dz);
+    distance += d;
+    if (d > maxStep) maxStep = d;
+  }
+  const a = s[0].pos;
+  const b = s[s.length - 1].pos;
+  return {
+    frames: s.length,
+    distanceM: distance,
+    displacementM: Math.hypot(b[0] - a[0], b[1] - a[1], b[2] - a[2]),
+    lateralM: Math.abs(b[0] - a[0]),
+    verticalM: Math.abs(b[1] - a[1]),
+    forwardM: Math.abs(b[2] - a[2]),
+    startPos: [...a],
+    endPos: [...b],
+    maxStepM: maxStep,
+    avgStepM: distance / (s.length - 1),
+  };
+}
+
+// 4 khớp đo: cổ tay trái/phải + bàn chân trái/phải. limbs:
+// { wristL, wristR, footL, footR } — mỗi cái là mảng mẫu như trên
+// (khớp nào không có xương thì để null/[] và báo 'no-bone', không bịa).
+export const TRAVEL_LIMBS = [
+  { id: 'wristL', label: 'Cổ tay trái', role: 'handL' },
+  { id: 'wristR', label: 'Cổ tay phải', role: 'handR' },
+  { id: 'footL', label: 'Bàn chân trái', role: 'footL' },
+  { id: 'footR', label: 'Bàn chân phải', role: 'footR' },
+];
+export function limbTravelReport(limbs) {
+  const out = {};
+  let totalDistance = 0;
+  let measured = 0;
+  for (const limb of TRAVEL_LIMBS) {
+    const travel = travelFromSamples((limbs || {})[limb.id]);
+    out[limb.id] = { ...limb, travel, status: travel ? 'measured' : 'no-data' };
+    if (travel) {
+      totalDistance += travel.distanceM;
+      measured++;
+    }
+  }
+  return { limbs: out, totalDistanceM: totalDistance, measured, total: TRAVEL_LIMBS.length };
+}
+
+// So sánh 2 lần đo (vd clip trước/sau khi đổi clip, hoặc trước/sau khi
+// retarget ở trang khác): { beforeM, afterM, deltaM, deltaPct }.
+// deltaPct null khi before = 0 (không chia cho 0).
+export function compareTravel(beforeM, afterM) {
+  const b = Number(beforeM);
+  const a = Number(afterM);
+  if (!Number.isFinite(b) || !Number.isFinite(a)) return null;
+  return {
+    beforeM: b,
+    afterM: a,
+    deltaM: a - b,
+    deltaPct: b === 0 ? null : ((a - b) / b) * 100,
+  };
+}
+
+// Rút gọn mẫu vẽ Motion Path về tối đa maxPoints điểm (lấy đều, luôn giữ
+// điểm đầu + cuối) — chỉ để vẽ/hiển thị, không dùng cho số đo (số đo dùng
+// đủ mẫu trong travelFromSamples).
+export function downsampleSamples(samples, maxPoints = 300) {
+  const s = samples || [];
+  if (s.length <= maxPoints || maxPoints < 2) return [...s];
+  const out = [];
+  for (let i = 0; i < maxPoints; i++) {
+    out.push(s[Math.min(s.length - 1, Math.round((i * (s.length - 1)) / (maxPoints - 1)))]);
+  }
+  return out;
+}
+
+// Tìm xương cổ tay / bàn chân trong file theo vai trò 23 của js/mapping.js
+// (autoMap — chỉ import, không sửa). Trả { wristL, wristR, footL, footR }
+// (tên xương thật hoặc null). Clip nguồn video (GLB/BVH đã retarget từ
+// studio) cũng đi qua đúng đường này — KHÔNG lọc theo nguồn clip, mọi clip
+// trong file đều đo được như nhau.
+export function resolveTravelBones(boneNames) {
+  const mapping = autoMap(boneNames || []);
+  return {
+    wristL: mapping.map.handL || null,
+    wristR: mapping.map.handR || null,
+    footL: mapping.map.footL || null,
+    footR: mapping.map.footR || null,
+  };
 }
 
 // ---------- Minimal binary-FBX inventory (Node + browser safe) ----------
@@ -620,6 +738,99 @@ async function initApp() {
     $('time-label').textContent = `${formatTime(t)} / ${formatTime(clip.duration)}`;
     $('frame-label').textContent = `Khung ${timeToFrame(t)} / ${frameCount(clip.duration)}`;
   }
+
+  // --- Motion Path: đo quãng di chuyển cổ tay / bàn chân theo khung ---
+  // Lấy mẫu vị trí world của 4 khớp (cổ tay + bàn chân) bằng cách bước
+  // mixer từng khung (tạm dừng phát trong lúc đo, xong khôi phục đúng trạng
+  // thái cũ). Mọi clip trong file đều đo được như nhau — KHÔNG lọc theo
+  // nguồn clip (clip CMU/pack/upload/video trích từ studio đều qua đây).
+  // % thật theo chunk (30 khung/chunk) + Hủy thật qua bar.signal.
+  let lastTravel = null; // { clipName, totalDistanceM } — để so trước/sau với lần đo trước
+  function renderTravel(report, clipName) {
+    const box = $('travel-results');
+    if (!box) return;
+    if (!report) {
+      box.innerHTML = '<p class="muted">Không đo được — file không có xương cổ tay/bàn chân (cần vai trò handL/handR/footL/footR theo js/mapping.js).</p>';
+      return;
+    }
+    const fmt = (v) => `${v.toFixed(3)} m`;
+    const fmtPos = (p) => `(${p[0].toFixed(2)}, ${p[1].toFixed(2)}, ${p[2].toFixed(2)})`;
+    let html = `<table id="travel-table"><thead><tr><th>Khớp</th><th>Quãng đường</th><th>Dịch thẳng</th><th>Ngang |Δx|</th><th>Dọc |Δy|</th><th>Trước → Sau</th><th>Bước lớn nhất/khung</th></tr></thead><tbody>`;
+    for (const limb of TRAVEL_LIMBS) {
+      const r = report.limbs[limb.id];
+      if (!r.travel) {
+        html += `<tr><td>${limb.label}</td><td colspan="6" class="muted">Không có xương này trong file — không đo được.</td></tr>`;
+        continue;
+      }
+      const t = r.travel;
+      html += `<tr><td>${limb.label}</td><td class="num">${fmt(t.distanceM)}</td><td class="num">${fmt(t.displacementM)}</td><td class="num">${fmt(t.lateralM)}</td><td class="num">${fmt(t.verticalM)}</td><td class="num">${fmtPos(t.startPos)} → ${fmtPos(t.endPos)}</td><td class="num">${(t.maxStepM * 1000).toFixed(1)} mm</td></tr>`;
+    }
+    html += `</tbody></table>`;
+    html += `<p class="muted">Clip "${escapeHtml(clipName)}" · ${report.measured}/${report.total} khớp đo được · tổng quãng đường 4 khớp ${fmt(report.totalDistanceM)} · lấy mẫu ${DISPLAY_FPS} fps (tối đa 600 mẫu/khớp, bước nhảy ghi trong nhật ký đo). Đơn vị mét, theo vị trí world.</p>`;
+    if (lastTravel && lastTravel.clipName !== clipName) {
+      const cmp = compareTravel(lastTravel.totalDistanceM, report.totalDistanceM);
+      if (cmp) {
+        html += `<p class="muted">So với lần đo trước (clip "${escapeHtml(lastTravel.clipName)}"): tổng quãng đường ${cmp.deltaM >= 0 ? '+' : ''}${cmp.deltaM.toFixed(3)} m${cmp.deltaPct === null ? '' : ` (${cmp.deltaPct >= 0 ? '+' : ''}${cmp.deltaPct.toFixed(1)}%)`}.</p>`;
+      }
+    }
+    box.innerHTML = html;
+    lastTravel = { clipName, totalDistanceM: report.totalDistanceM };
+  }
+
+  async function measureTravel() {
+    if (!mixer || !currentAction || currentIndex < 0) { toast(mt('fbxMocapTravelNeedClip', 'Chưa có clip để đo — nhập file .fbx có clip rồi chọn 1 clip.')); return; }
+    const clip = clips[currentIndex];
+    const boneByName = new Map(bones.map((b) => [b.name, b.object]));
+    const travelBones = resolveTravelBones(bones.map((b) => b.name));
+    const wanted = TRAVEL_LIMBS.filter((l) => travelBones[l.id] && boneByName.get(travelBones[l.id]));
+    if (!wanted.length) { renderTravel(null, clip.name); return; }
+    const totalFrames = Math.max(1, frameCount(clip.duration, DISPLAY_FPS));
+    const step = Math.max(1, Math.ceil(totalFrames / 600));
+    const samples = { wristL: [], wristR: [], footL: [], footR: [] };
+    const wasPlaying = playing;
+    currentAction.paused = true;
+    playing = false;
+    updatePlayButton();
+    $('progress-box').style.display = '';
+    const CHUNK = 30;
+    const chunks = Math.ceil(totalFrames / CHUNK);
+    bar.start(chunks, mt('fbxMocapTravelRunning', 'Đo quãng di chuyển…'));
+    const v = new THREE.Vector3();
+    try {
+      for (let f = 0; f < totalFrames; f += CHUNK) {
+        if (bar.signal.aborted) {
+          bar.cancel();
+          toast(mt('fbxMocapTravelCancelled', 'Đã hủy đo quãng di chuyển.'));
+          return;
+        }
+        const end = Math.min(totalFrames, f + CHUNK);
+        for (let k = f; k < end; k += step) {
+          const t = Math.min(frameToTime(k, DISPLAY_FPS), Math.max(clip.duration - 0.001, 0));
+          currentAction.time = t;
+          mixer.update(0);
+          for (const limb of wanted) {
+            const obj = boneByName.get(travelBones[limb.id]);
+            obj.getWorldPosition(v);
+            samples[limb.id].push({ t, pos: [v.x, v.y, v.z] });
+          }
+        }
+        bar.setProgress(Math.ceil(end / CHUNK), chunks, `Lấy mẫu khung ${end}/${totalFrames}`);
+        await new Promise((r) => setTimeout(r, 0));
+      }
+      bar.complete(`Đã đo xong clip "${displayClipName(clip.name)}"`);
+      renderTravel(limbTravelReport(samples), displayClipName(clip.name));
+    } catch (err) {
+      bar.fail('Không đo được: ' + (err && err.message ? err.message : err));
+    } finally {
+      currentAction.time = 0;
+      mixer.update(0);
+      playing = wasPlaying;
+      currentAction.paused = !wasPlaying;
+      updatePlayButton();
+      updateBoneTable();
+    }
+  }
+  $('btn-measure-travel').addEventListener('click', measureTravel);
 
   // Vòng lặp vẽ của Viewer gọi hook này mỗi khung hình.
   viewer.onTick = (dt) => {

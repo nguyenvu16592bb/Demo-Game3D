@@ -9,8 +9,9 @@
 // khung + fps đích -> lấy mẫu clip bằng THREE.AnimationMixer (mỗi khung:
 // vị trí world của xương gốc CHIA cho world scale của cha xương gốc — file
 // Blender nằm dưới Group scale 100, không chia thì gốc BVH ra 48 m thay
-// vì 0,48 m — + góc Euler ZXY tương đối so với tư thế nghỉ của từng
-// xương) -> dựng BVH bằng js/bvh-export.js buildBVH (CHỈ IMPORT,
+// vì 0,48 m — + góc Euler XYZ tương đối so với tư thế nghỉ của từng
+// xương, theo hợp đồng của buildBVH (nhận Euler XYZ, tự đổi sang ZXY khi
+// viết kênh) -> dựng BVH bằng js/bvh-export.js buildBVH (CHỈ IMPORT,
 // không sửa) -> kiểm lại BVH xuất ra bằng parser BVH của repo
 // (js/mocap-bvh.js parseBVH) -> tải .bvh về.
 //
@@ -20,8 +21,17 @@
 
 import { buildBVH } from './bvh-export.js';
 import { parseBVH } from './mocap-bvh.js';
-import { quatMultiply, quatNormalize, eulerToQuatOrdered } from './clip-tracks.js';
+import { quatMultiply, quatNormalize, eulerToQuatOrdered, quatToEulerXYZ } from './clip-tracks.js';
 import { wireAutoGenBar, runSteps } from './autogen-progress.js';
+import { t, getLang } from './i18n.js';
+
+// Chuỗi mới dùng t('fbxMocap...') — key chưa có trong js/i18n.js (coordinator
+// gộp sau) nên t() trả lại đúng key; mt() rơi về chuỗi VI ghi sẵn. Không sửa
+// js/i18n.js trực tiếp. Bảng key đầy đủ (VI + EN) nằm trong báo cáo bàn giao.
+export function mt(key, fallback) {
+  const v = t(getLang(), key);
+  return v === key ? fallback : v;
+}
 
 export const FBX_TO_BVH_ACCEPT = '.fbx';
 export const FBX_TO_BVH_FPS_OPTIONS = [12, 24, 30, 60];
@@ -156,6 +166,19 @@ export function relativeEulerZXYDeg(restQuat, curQuat) {
   return quatToEulerZXYDeg(qRel);
 }
 
+// Góc Euler XYZ (độ) của tư thế hiện tại so với tư thế nghỉ — cùng qRel
+// như relativeEulerZXYDeg, chỉ khác cách viết Euler.
+// VIDEOMOCAP-ALLPAGES 2026-12-01: buildBVH nhận rotations Euler XYZ (nó tự
+// đổi sang ZXY khi viết kênh Zrotation Xrotation Yrotation); trước đây 2
+// chỗ lấy mẫu dưới dùng relativeEulerZXYDeg nên BVH xuất ra lệch khớp tới
+// ~82° khi đọc lại (cùng lỗi như js/bvh-export.js trước khi sửa). Giữ
+// relativeEulerZXYDeg cho code/test khác cần ZXY (vd kiểm tra round-trip).
+export function relativeEulerXYZDeg(restQuat, curQuat) {
+  const [rx, ry, rz, rw] = quatNormalize(restQuat);
+  const qRel = quatMultiply([-rx, -ry, -rz, rw], quatNormalize(curQuat));
+  return quatToEulerXYZ(qRel);
+}
+
 // ---------- vị trí gốc world -> mét ----------
 // FBXLoader đặt file Blender (đơn vị cm) dưới một Group scale 100:
 // vị trí LOCAL của xương đã là mét (Hips local [0, -0.03, 0.48]) nhưng
@@ -175,8 +198,9 @@ export function rootWorldPosToMeters(worldPos, worldScale) {
 // ---------- dựng BVH từ các frame đã lấy mẫu ----------
 // joints: [{name, parent|null, position:[x,y,z]}] (vị trí nghỉ local).
 // sampledFrames: [{rootPos:[x,y,z], rotations:{boneName:[xDeg,yDeg,zDeg]}}]
-// (rotations theo thứ tự [x, y, z] — buildBVH tự viết ra theo Z X Y).
-// Trả về {text, frames, joints, channels, bytes} của buildBVH.
+// (rotations là Euler XYZ — hợp đồng của buildBVH: nó tự đổi XYZ sang ZXY
+// khi viết ra kênh Z X Y). Trả về {text, frames, joints, channels, bytes}
+// của buildBVH.
 export function sampledFramesToBVH(joints, sampledFrames, fps) {
   const out = buildBVH(joints, sampledFrames, { fps });
   return { ...out, bytes: new TextEncoder().encode(out.text).length };
@@ -249,6 +273,79 @@ export function bvhFileName(fbxName, clipName) {
   const base = String(fbxName || 'model').replace(/\.fbx$/i, '');
   const clip = String(clipName || 'clip').replace(/[^\w.-]+/g, '_');
   return `${base}_${clip}.bvh`.replace(/[^\w.\-]+/g, '_');
+}
+
+// ---------- hàng đợi batch (pure, không DOM) ----------
+// Queue: { items: [{ id, name, size, status, progress, clipName,
+//   bvhName, bvhText, stats, error }] }.
+// status: 'queued' | 'running' | 'done' | 'failed' | 'cancelled'.
+// progress: 0..1 của file đang chạy (0 khi chưa chạy). Hủy thật = trình
+// duyệt đặt cờ hủy, vòng batch dừng sau file/chunk hiện tại: file đang
+// chạy -> 'cancelled', file chưa chạy giữ 'queued' (không xóa, chạy tiếp
+// được khi bấm lại "Chuyển tất cả").
+let batchSeq = 0;
+export function newBatchQueue() {
+  return { items: [] };
+}
+export function batchAdd(queue, files) {
+  const q = queue || newBatchQueue();
+  const added = [];
+  for (const f of files || []) {
+    if (!f || !f.name) continue;
+    const item = {
+      id: `batch-${Date.now()}-${++batchSeq}`,
+      name: String(f.name),
+      size: Number(f.size) || 0,
+      status: 'queued',
+      progress: 0,
+      clipName: null,
+      bvhName: null,
+      bvhText: null,
+      stats: null,
+      error: null,
+    };
+    q.items.push(item);
+    added.push(item);
+  }
+  return added;
+}
+export function batchRemove(queue, id) {
+  const q = queue || { items: [] };
+  const i = q.items.findIndex((x) => x.id === id);
+  if (i < 0) return false;
+  if (q.items[i].status === 'running') return false; // đang chạy thì không xóa
+  q.items.splice(i, 1);
+  return true;
+}
+export function batchMark(queue, id, patch) {
+  const item = (queue?.items || []).find((x) => x.id === id);
+  if (!item) return null;
+  Object.assign(item, patch || {});
+  return item;
+}
+export function batchNextQueued(queue) {
+  return (queue?.items || []).find((x) => x.status === 'queued') || null;
+}
+export function batchSummary(queue) {
+  const items = queue?.items || [];
+  const count = (s) => items.filter((x) => x.status === s).length;
+  const done = count('done');
+  const total = items.length;
+  return {
+    total,
+    queued: count('queued'),
+    running: count('running'),
+    done,
+    failed: count('failed'),
+    cancelled: count('cancelled'),
+    pct: total ? Math.round((done / total) * 100) : 0,
+    allDone: total > 0 && done === total,
+  };
+}
+// Tên BVH cho 1 file batch: clip đầu tiên của file (ghi rõ trong UI —
+// batch chuyển 1 clip/file, muốn clip khác thì dùng chế độ 1 file ở trên).
+export function batchOutputName(fbxName, clipName) {
+  return bvhFileName(fbxName, clipName);
 }
 
 // ---------- phần trình duyệt (chỉ chạy khi có document) ----------
@@ -486,7 +583,7 @@ if (typeof document !== 'undefined') {
                 const rootPos = rootWorldPosToMeters([wp.x, wp.y, wp.z], rootScale);
                 const rotations = {};
                 for (const b of bones) {
-                  rotations[b.name] = relativeEulerZXYDeg(
+                  rotations[b.name] = relativeEulerXYZDeg(
                     state.restQuat.get(b.name) || [0, 0, 0, 1],
                     [b.quaternion.x, b.quaternion.y, b.quaternion.z, b.quaternion.w],
                   );
@@ -585,6 +682,240 @@ if (typeof document !== 'undefined') {
     log(`Đã tải về ${state.bvhName} (${formatBytes(state.bvhStats?.bytes || state.bvhText.length)}).`);
   }
 
+  // ---------- chế độ batch: queue nhiều file FBX, chuyển từng file sang BVH ----------
+  // Mỗi file chuyển CLIP ĐẦU TIÊN của nó (ghi rõ trong UI). Luồng lấy mẫu
+  // giống hệt chế độ 1 file (root world / scale cha, Euler ZXY tương đối,
+  // buildBVH + parse lại kiểm chứng) — chỉ khác là chạy trên file riêng
+  // của hàng đợi thay vì state.fbxObj. Hủy thật: AbortController chung của
+  // batch, kiểm tra giữa các chunk lấy mẫu (30 khung/chunk) và giữa các
+  // file; file đang chạy -> 'cancelled', file chưa chạy giữ 'queued'.
+  const batchQueue = newBatchQueue();
+  const batchFiles = new Map(); // queue item id -> File
+  let batchRunning = false;
+  let batchAbort = null;
+
+  async function ensureThree() {
+    if (!state.three) {
+      const THREE = await import('three');
+      const { FBXLoader } = await import('three/addons/loaders/FBXLoader.js');
+      state.three = { THREE, FBXLoader };
+    }
+    return state.three;
+  }
+
+  function throwIfAborted(signal) {
+    if (signal && signal.aborted) throw new DOMException('Đã hủy', 'AbortError');
+  }
+
+  async function convertOneFile(file, { signal, onProgress }) {
+    const { THREE, FBXLoader } = await ensureThree();
+    throwIfAborted(signal);
+    const buf = await file.arrayBuffer();
+    throwIfAborted(signal);
+    const obj = new FBXLoader().parse(buf, '');
+    const bones = [];
+    obj.traverse((n) => { if (n.isBone) bones.push(n); });
+    const clips = obj.animations || [];
+    if (!bones.length) throw new Error(`File ${file.name} không có xương nào.`);
+    if (!clips.length) throw new Error(`File ${file.name} không có clip animation nào — không trích được BVH.`);
+    const clip = clips[0];
+    const fps = Number($('fps-select').value) || FBX_TO_BVH_DEFAULT_FPS;
+    const range = frameRangeForClip({
+      duration: clip.duration,
+      fps,
+      fromFrame: 0,
+      toFrame: Math.round(clip.duration * fps),
+    });
+    const joints = bones.map((b) => ({
+      name: b.name,
+      parent: (b.parent && b.parent.isBone) ? b.parent.name : null,
+      position: [b.position.x, b.position.y, b.position.z],
+    }));
+    const restQuat = new Map(bones.map((b) => [b.name, [b.quaternion.x, b.quaternion.y, b.quaternion.z, b.quaternion.w]]));
+    const rootBone = bones.find((b) => !b.parent || !b.parent.isBone) || bones[0];
+    obj.updateMatrixWorld(true);
+    const _ws = new THREE.Vector3();
+    if (rootBone.parent) _ws.setFromMatrixScale(rootBone.parent.matrixWorld);
+    else _ws.set(1, 1, 1);
+    const rootScale = _ws.x;
+    const mixer = new THREE.AnimationMixer(obj);
+    const action = mixer.clipAction(clip);
+    action.play();
+    action.paused = true;
+    const sampled = [];
+    const CHUNK = 30;
+    try {
+      for (let f = 0; f < range.frameCount; f += CHUNK) {
+        throwIfAborted(signal);
+        const end = Math.min(range.frameCount, f + CHUNK);
+        for (let k = f; k < end; k++) {
+          const t = range.startTime + k * range.dt;
+          action.time = t;
+          mixer.update(0);
+          obj.updateMatrixWorld(true);
+          const wp = new THREE.Vector3();
+          rootBone.getWorldPosition(wp);
+          const rootPos = rootWorldPosToMeters([wp.x, wp.y, wp.z], rootScale);
+          const rotations = {};
+          for (const b of bones) {
+            rotations[b.name] = relativeEulerXYZDeg(
+              restQuat.get(b.name) || [0, 0, 0, 1],
+              [b.quaternion.x, b.quaternion.y, b.quaternion.z, b.quaternion.w],
+            );
+          }
+          sampled.push({ time: range.startTime + k * range.dt, rootPos, rotations });
+        }
+        if (onProgress) onProgress(end / range.frameCount, `Lấy mẫu khung ${end}/${range.frameCount}`);
+        await new Promise((r) => setTimeout(r, 0));
+      }
+    } finally {
+      action.stop();
+      mixer.setTime(0);
+      obj.updateMatrixWorld(true);
+    }
+    throwIfAborted(signal);
+    const out = sampledFramesToBVH(joints, sampled, fps);
+    const check = validateBVHText(out.text, range.frameCount, joints.length);
+    if (!check.ok) throw new Error(`BVH kiểm lại KHÔNG đạt: ${check.errors.join('; ')}`);
+    return {
+      bvhText: out.text,
+      bvhName: bvhFileName(file.name, clip.name),
+      stats: out,
+      clipName: clip.name || '(không tên)',
+      fps,
+      frames: range.frameCount,
+    };
+  }
+
+  function renderBatch() {
+    const tbody = $('batch-rows');
+    if (!tbody) return;
+    tbody.innerHTML = '';
+    if (!batchQueue.items.length) {
+      tbody.innerHTML = '<tr><td colspan="5" class="muted">Chưa có file nào trong hàng đợi.</td></tr>';
+    }
+    for (const item of batchQueue.items) {
+      const tr = document.createElement('tr');
+      const statusText = item.status === 'done' ? `✓ Xong — ${item.clipName || ''}`
+        : item.status === 'running' ? 'Đang chuyển…'
+        : item.status === 'failed' ? `✗ Lỗi: ${item.error || ''}`
+        : item.status === 'cancelled' ? 'Đã hủy'
+        : 'Đang chờ';
+      const cells = [
+        `${item.name} · ${formatBytes(item.size)}`,
+        item.clipName || '—',
+        statusText,
+        item.status === 'done' ? '100%' : item.status === 'running' ? `${Math.round((item.progress || 0) * 100)}%` : '—',
+      ];
+      cells.forEach((txt, i) => {
+        const td = document.createElement('td');
+        td.textContent = txt;
+        if (i === 2) td.className = item.status === 'done' ? 'ok-text' : (item.status === 'failed' || item.status === 'cancelled') ? 'warn-text' : '';
+        tr.appendChild(td);
+      });
+      const tdAct = document.createElement('td');
+      if (item.status === 'done' && item.bvhText) {
+        const dl = document.createElement('button');
+        dl.textContent = 'Tải .bvh';
+        dl.addEventListener('click', () => {
+          const blob = new Blob([item.bvhText], { type: 'text/plain' });
+          const a = document.createElement('a');
+          a.href = URL.createObjectURL(blob);
+          a.download = item.bvhName || 'motion.bvh';
+          document.body.appendChild(a);
+          a.click();
+          setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 1000);
+          log(`Đã tải về ${item.bvhName} (batch).`);
+        });
+        tdAct.appendChild(dl);
+      } else if (item.status !== 'running') {
+        const rm = document.createElement('button');
+        rm.textContent = 'Xóa';
+        rm.addEventListener('click', () => {
+          batchFiles.delete(item.id);
+          batchRemove(batchQueue, item.id);
+          renderBatch();
+        });
+        tdAct.appendChild(rm);
+      }
+      tr.appendChild(tdAct);
+      tbody.appendChild(tr);
+    }
+    const s = batchSummary(batchQueue);
+    $('batch-summary').textContent = batchQueue.items.length
+      ? `Hàng đợi: ${s.done}/${s.total} xong · ${s.failed} lỗi · ${s.cancelled} đã hủy · ${s.queued} đang chờ (${s.pct}%).`
+      : 'Chưa có file nào trong hàng đợi.';
+    $('btn-batch-start').disabled = batchRunning || !batchQueue.items.some((i) => i.status === 'queued');
+    $('btn-batch-cancel').disabled = !batchRunning;
+  }
+
+  async function runBatch() {
+    if (batchRunning) return;
+    if (!batchQueue.items.some((i) => i.status === 'queued')) { toast('Hàng đợi không còn file nào chờ chuyển.'); return; }
+    batchRunning = true;
+    batchAbort = new AbortController();
+    const { bar, signal } = wireAutoGenBar($('batch-progress'));
+    bar.start();
+    renderBatch();
+    const t0 = performance.now();
+    const total = batchQueue.items.length;
+    try {
+      let item;
+      while ((item = batchNextQueued(batchQueue))) {
+        if (batchAbort.signal.aborted) break;
+        const file = batchFiles.get(item.id);
+        if (!file) {
+          batchMark(batchQueue, item.id, { status: 'failed', error: 'Không còn file trong phiên (đã tải lại trang?)' });
+          renderBatch();
+          continue;
+        }
+        batchMark(batchQueue, item.id, { status: 'running', progress: 0 });
+        renderBatch();
+        const doneBefore = batchSummary(batchQueue).done;
+        bar.setProgress(doneBefore, total, `Chuyển ${item.name}…`);
+        try {
+          const res = await convertOneFile(file, {
+            signal: batchAbort.signal,
+            onProgress: (frac) => {
+              batchMark(batchQueue, item.id, { progress: frac });
+              renderBatch();
+            },
+          });
+          batchMark(batchQueue, item.id, {
+            status: 'done', progress: 1, clipName: res.clipName,
+            bvhName: res.bvhName, bvhText: res.bvhText, stats: res.stats,
+          });
+          log(`Batch xong ${item.name}: clip "${res.clipName}" -> ${res.bvhName}, ${res.frames} frame, ${res.stats.joints} khớp, ${formatBytes(res.stats.bytes)}.`);
+        } catch (e) {
+          if (e && (e.name === 'AbortError' || batchAbort.signal.aborted)) {
+            batchMark(batchQueue, item.id, { status: 'cancelled', progress: 0 });
+            log(`Batch: đã hủy khi chuyển ${item.name}.`);
+            break;
+          }
+          batchMark(batchQueue, item.id, { status: 'failed', error: e?.message || String(e) });
+          log(`Batch lỗi ${item.name}: ${e?.message || e}`);
+        }
+        renderBatch();
+        bar.setProgress(batchSummary(batchQueue).done, total, `Đã xong ${batchSummary(batchQueue).done}/${total} file`);
+        await new Promise((r) => setTimeout(r, 0));
+      }
+    } finally {
+      batchRunning = false;
+      batchAbort = null;
+    }
+    const s = batchSummary(batchQueue);
+    if (signal.aborted || s.cancelled > 0) {
+      bar.cancel();
+      log(`Batch đã hủy sau ${((performance.now() - t0) / 1000).toFixed(1)} s — ${s.done}/${s.total} file xong, ${s.queued} file vẫn chờ.`);
+      toast(t(getLang(), 'fbxMocapBatchCancelled', { done: s.done, total: s.total, queued: s.queued }));
+    } else {
+      bar.complete();
+      log(`Batch xong: ${s.done}/${s.total} file, ${s.failed} lỗi, ${((performance.now() - t0) / 1000).toFixed(1)} s.`);
+      toast(t(getLang(), 'fbxMocapBatchDone', { done: s.done, total: s.total }) + (s.failed ? t(getLang(), 'fbxMocapBatchFailedSuffix', { failed: s.failed }) : ''));
+    }
+    renderBatch();
+  }
+
   function resetAll() {
     state.fbxObj = null; state.clips = []; state.bones = []; state.joints = [];
     state.restQuat = new Map(); state.selectedClip = null; state.mapping = null;
@@ -618,6 +949,26 @@ if (typeof document !== 'undefined') {
     $('btn-download').addEventListener('click', downloadBVH);
     $('btn-reset').addEventListener('click', resetAll);
     $('btn-what').addEventListener('click', () => $('what-box').classList.toggle('show'));
+    // --- batch ---
+    $('btn-batch-add').addEventListener('click', () => $('batch-input').click());
+    $('batch-input').addEventListener('change', (e) => {
+      const files = [...(e.target.files || [])];
+      let added = 0;
+      for (const f of files) {
+        if (!/\.fbx$/i.test(f.name)) { toast(`Bỏ qua ${f.name} — chỉ nhận file .fbx.`); continue; }
+        if (f.size > FBX_TO_BVH_MAX_FILE_BYTES) { toast(`Bỏ qua ${f.name} — quá 100 MB.`); continue; }
+        const [item] = batchAdd(batchQueue, [f]);
+        if (item) { batchFiles.set(item.id, f); added++; }
+      }
+      if (added) log(`Đã thêm ${added} file vào hàng đợi batch (tổng ${batchQueue.items.length} file).`);
+      e.target.value = '';
+      renderBatch();
+    });
+    $('btn-batch-start').addEventListener('click', runBatch);
+    $('btn-batch-cancel').addEventListener('click', () => {
+      if (batchAbort) batchAbort.abort();
+    });
+    renderBatch();
     renderClips();
     renderMapping();
     log('FBX → BVH sẵn sàng. Nạp 1 file .fbx có clip animation để trích ra .bvh.');

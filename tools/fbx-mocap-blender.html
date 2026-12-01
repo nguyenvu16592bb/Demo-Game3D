@@ -1,0 +1,119 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>FBX Mocap Blender — Demo-Game3D</title>
+<link rel="stylesheet" href="../css/main.css">
+<script type="importmap">
+{ "imports": {
+  "three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js",
+  "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/"
+} }
+</script>
+<style>
+#viewport.drop { outline: 3px dashed var(--accent); outline-offset: -3px; }
+#progress-box { margin-top: 10px; }
+.playback { flex-wrap: wrap; }
+.clip-info { font-size: 13px; color: var(--muted); margin: 4px 0 10px; }
+input[type=range] { width: 100%; }
+.script-links a { display: block; margin: 6px 0; }
+@media (max-width: 900px) {
+  .layout.viewer-layout { grid-template-columns: 1fr; }
+  .left-col { border-right: 0; border-bottom: 1px solid var(--border); }
+}
+</style>
+</head>
+<body>
+<header class="top">
+  <div class="logo">Demo<span>-Game3D</span></div>
+  <h1>FBX Mocap Blender</h1>
+  <button id="btn-what">Công cụ này làm gì</button>
+  <button id="btn-load-a" class="primary">Nhập clip A (.fbx/.bvh/.glb)</button>
+  <button id="btn-load-b" class="primary">Nhập clip B (.fbx/.bvh/.glb)</button>
+  <button id="btn-load-char">Nhập nhân vật (.fbx/.glb, tùy chọn)</button>
+  <input type="file" id="file-a" accept=".fbx,.bvh,.glb,.gltf" hidden>
+  <input type="file" id="file-b" accept=".fbx,.bvh,.glb,.gltf" hidden>
+  <input type="file" id="file-char" accept=".fbx,.glb,.gltf" hidden>
+  <div id="what-box">
+    <p>Trộn 2 clip mocap FBX/BVH thành 1 clip mới trên cùng trục xương: crossfade (A chạy trước, chuyển dần sang B trong cửa sổ fade) hoặc chồng lớp (B cộng độ lệch lên nền A, nhân trọng số). Xem trước trên skeleton xem trước hoặc trên nhân vật (nếu có), audit clip đã trộn, xuất BVH + GLB + manifest.</p>
+    <p class="muted">Chạy trong trình duyệt theo luật đo được, không phải AI cloud — không gọi API ngoài, không tải file lên máy chủ. Hai clip được resample về cùng fps trước khi trộn. Trình duyệt không xuất được FBX trực tiếp — chỉ xuất GLB/BVH; muốn FBX thì dùng script Blender 5.1 bên phải.</p>
+  </div>
+</header>
+<div class="layout viewer-layout">
+  <div class="left-col">
+    <nav class="side">
+      <a href="fbx-mocap-studio.html">FBX Mocap Studio</a>
+      <a href="fbx-mocap-batch.html">FBX Mocap Batch</a>
+      <a href="fbx-mocap-cleaner.html">FBX Mocap Cleaner</a>
+      <a href="fbx-mocap-blender.html" class="active">FBX Mocap Blender</a>
+      <a href="fbx-mocap-trimmer.html">FBX Mocap Trimmer</a>
+      <a href="fbx-motion-library.html">Motion Library</a>
+      <a href="fbx-video-mocap.html">FBX Video Mocap</a>
+      <a href="fbx-clip-library.html">FBX Clip Library</a>
+      <a href="animation.html">Hoạt ảnh</a>
+      <a href="../index.html">← Tất cả công cụ</a>
+    </nav>
+    <aside class="packs">
+      <h2>CLIP A</h2>
+      <p class="clip-info" id="clip-a-info">Chưa nhập clip A.</p>
+      <h2>CLIP B</h2>
+      <p class="clip-info" id="clip-b-info">Chưa nhập clip B.</p>
+      <h2>NHÂN VẬT (TÙY CHỌN)</h2>
+      <p class="clip-info" id="char-info">Chưa có nhân vật — xem trước trên skeleton CMU 31 khớp.</p>
+      <h2>THÔNG SỐ TRỘN</h2>
+      <label for="mode">Chế độ trộn</label>
+      <select id="mode">
+        <option value="crossfade">Crossfade (A → B)</option>
+        <option value="layer">Chồng lớp (B cộng thêm lên A)</option>
+      </select>
+      <label for="weight">Trọng số clip B: <span id="weight-val">0.50</span></label>
+      <input type="range" id="weight" min="0" max="1" step="0.05" value="0.5">
+      <label for="fade">Crossfade: <span id="fade-val">15 frame</span></label>
+      <input type="range" id="fade" min="0" max="60" step="1" value="15">
+      <div class="actions" style="margin-top:10px"><button id="btn-blend" class="primary" disabled>Trộn clip</button></div>
+      <section><h3 style="font-size:12px;color:var(--muted)">HIỂN THỊ</h3>
+        <label><input type="checkbox" id="opt-grid" checked> Lưới mặt đất</label>
+      </section>
+    </aside>
+  </div>
+  <main class="workspace">
+    <div id="viewport">
+      <div class="toolbar">
+        <button id="btn-fit">Vừa khít mô hình</button>
+        <button id="btn-reset-view">Đặt lại camera</button>
+        <span style="flex:1"></span>
+        <button id="btn-skeleton2">Bộ xương</button>
+      </div>
+      <div id="empty-state">
+        <h2>Trộn 2 clip mocap thành 1 clip mới</h2>
+        <p class="muted">Nhập clip A và clip B, chỉnh trọng số + crossfade, bấm "Trộn clip". Chưa có nhân vật thì xem trước trên skeleton CMU 31 khớp.</p>
+      </div>
+    </div>
+    <div id="progress-box"></div>
+    <div class="playback">
+      <button id="btn-play" class="primary" disabled>Phát clip trộn</button>
+      <button id="btn-stop">Dừng</button>
+    </div>
+    <p class="muted" id="blend-result">Chưa trộn clip nào.</p>
+  </main>
+  <aside class="state">
+    <h2>XUẤT FILE</h2>
+    <div class="actions">
+      <button id="btn-export-bvh" class="primary" disabled>Xuất BVH clip trộn</button>
+      <button id="btn-export-glb" disabled>Xuất GLB (cần nhân vật)</button>
+      <button id="btn-export-manifest" disabled>Xuất manifest JSON</button>
+    </div>
+    <p class="muted">Trình duyệt không xuất được FBX trực tiếp — chỉ xuất GLB/BVH.</p>
+    <h2>SCRIPT BLENDER 5.1</h2>
+    <div class="script-links">
+      <a href="../scripts/bvh_to_fbx_blender51.py" download="bvh_to_fbx_blender51.py" data-i18n-fbx="fbxMocapDownloadBvhToFbx">Tải script BVH → FBX (Blender 5.1)</a>
+      <a href="../scripts/autorig_genai_blender51.py" download="autorig_genai_blender51.py" data-i18n-fbx="fbxMocapDownloadAutorig">Tải script Auto-Rig Gen AI Pro (Blender 5.1)</a>
+    </div>
+    <p class="muted" data-i18n-fbx="fbxMocapBlenderScriptNote">Script chạy trên Blender 5.1 ở PC, không chạy trong trình duyệt; FBX xuất từ Blender chứ không xuất trực tiếp trong trình duyệt.</p>
+  </aside>
+</div>
+<div id="toast"></div>
+<script type="module" src="../js/fbx-mocap-blender-app.js"></script>
+</body>
+</html>

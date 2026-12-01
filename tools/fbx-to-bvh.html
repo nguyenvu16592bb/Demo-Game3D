@@ -25,6 +25,7 @@ table.mapping th, table.mapping td { text-align: left; padding: 6px 8px; border-
 .ok-text { color: var(--ok); }
 .warn-text { color: var(--warn); }
 #fbx-bvh-log { white-space: pre-wrap; word-break: break-word; background: var(--panel2); border: 1px solid var(--border); border-radius: 8px; padding: 10px; max-height: 260px; overflow: auto; font-size: 13px; margin: 0; }
+#batch-progress { margin-top: 10px; }
 .table-wrap { overflow-x: auto; }
 .actions { display: flex; flex-wrap: wrap; gap: 8px; }
 @media (max-width: 480px) {
@@ -42,8 +43,8 @@ table.mapping th, table.mapping td { text-align: left; padding: 6px 8px; border-
   <button id="btn-import" class="primary">Nạp file FBX</button>
   <input type="file" id="file-input" accept=".fbx" hidden>
   <div id="what-box">
-    <p>Trích 1 clip animation từ file .fbx ra file .bvh (Biovision Hierarchy): chọn clip, chọn khoảng khung và fps đích, xem bảng mapping xương FBX → xương BVH, rồi tải .bvh về.</p>
-    <p class="muted">Mọi xử lý chạy local trong trình duyệt, không tải lên máy chủ. BVH xuất ra được kiểm lại bằng cách parse lại ngay trên trang (số frame và số khớp phải khớp clip gốc). Xương nào clip không có track thì xuất với góc 0 (tư thế nghỉ) và được ghi rõ trong bảng mapping — không bịa chuyển động.</p>
+    <p>Trích 1 clip animation từ file .fbx ra file .bvh (Biovision Hierarchy): chọn clip, chọn khoảng khung và fps đích, xem bảng mapping xương FBX → xương BVH, rồi tải .bvh về. Chế độ batch (mục 4) chuyển nhiều file .fbx liên tiếp, mỗi file lấy clip đầu tiên.</p>
+    <p class="muted">Trình duyệt không xuất được FBX trực tiếp — trang này xuất BVH. Mọi xử lý chạy trong trình duyệt theo luật đo được, không phải AI cloud, không tải lên máy chủ. BVH xuất ra được kiểm lại bằng cách parse lại ngay trên trang (số frame và số khớp phải khớp clip gốc). Xương nào clip không có track thì xuất với góc 0 (tư thế nghỉ) và được ghi rõ trong bảng mapping — không bịa chuyển động.</p>
   </div>
 </header>
 <div class="layout viewer-layout">
@@ -119,6 +120,25 @@ table.mapping th, table.mapping td { text-align: left; padding: 6px 8px; border-
           <button id="btn-reset">Nạp file khác</button>
         </div>
         <p class="muted" id="bvh-info">Chưa xuất BVH.</p>
+      </section>
+
+      <section>
+        <h3 style="margin:4px 0" data-i18n="fbxMocapBatchTitle">4. Chế độ batch — nhiều file FBX</h3>
+        <p class="muted">Thêm nhiều file .fbx vào hàng đợi, bấm "Chuyển tất cả" — mỗi file chuyển <b>clip đầu tiên</b> của nó sang .bvh (muốn chọn clip khác thì dùng chế độ 1 file ở mục 1–3). Tiến độ từng file hiện trong bảng; nút "Hủy batch" dừng thật: file đang chạy dừng lại, file chưa chạy giữ nguyên trong hàng đợi để chạy tiếp sau. Mỗi file xong có nút tải .bvh riêng.</p>
+        <div class="actions">
+          <button id="btn-batch-add">Thêm file .fbx vào hàng đợi</button>
+          <button id="btn-batch-start" class="primary" disabled data-i18n="fbxMocapBatchStart">Chuyển tất cả sang BVH</button>
+          <button id="btn-batch-cancel" disabled data-i18n="fbxMocapBatchCancel">Hủy batch</button>
+        </div>
+        <input type="file" id="batch-input" accept=".fbx" multiple hidden>
+        <div id="batch-progress"></div>
+        <p class="muted" id="batch-summary">Chưa có file nào trong hàng đợi.</p>
+        <div class="table-wrap">
+          <table class="mapping">
+            <thead><tr><th>File FBX</th><th>Clip</th><th>Trạng thái</th><th>Tiến độ</th><th>Tải về</th></tr></thead>
+            <tbody id="batch-rows"><tr><td colspan="5" class="muted">Chưa có file nào trong hàng đợi.</td></tr></tbody>
+          </table>
+        </div>
       </section>
 
       <section>

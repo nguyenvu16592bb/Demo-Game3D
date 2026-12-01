@@ -51,7 +51,7 @@
   <input type="file" id="file-input" accept=".fbx" hidden>
   <div id="what-box">
     <p>Thư viện clip duyệt + gắn lên file FBX đã rig: nhập 1 file .fbx nhân vật, chọn clip trong thư viện (81 clip procedural + 12 clip mocap CMU thật), xem trước trên nhân vật, bấm "Gắn clip" (gắn nhiều clip thì lặp lại), rồi xuất GLB kèm các clip đã gắn.</p>
-    <p class="muted">Clip procedural là clip SINH TẠI CHỖ bằng keyframe sine trong trình duyệt — không phải file FBX gốc của 3DLabTools. Clip CMU là mocap thật (.bvh), được retarget lên rig của bạn trong trình duyệt bằng luồng parseBVH + importMocap có sẵn. Trình duyệt không xuất được FBX trực tiếp — chỉ xuất GLB (mở trong Blender rồi xuất lại FBX nếu cần). File .fbx chỉ nạp 1 file: texture ngoài (.fbm) không kèm theo sẽ không hiện — hình học, xương và clip vẫn chạy bình thường. Mọi xử lý chạy local trong trình duyệt, không tải lên máy chủ.</p>
+    <p class="muted">Clip procedural là clip SINH TẠI CHỖ bằng keyframe sine trong trình duyệt — không phải file FBX gốc của 3DLabTools. Clip CMU là mocap thật (.bvh), được retarget lên rig của bạn trong trình duyệt bằng luồng parseBVH + importMocap có sẵn. Clip tải lên (.bvh) và clip trích từ video chỉ sống trong phiên này. Trình duyệt không xuất được FBX trực tiếp — chỉ xuất GLB (mở trong Blender rồi xuất lại FBX nếu cần). File .fbx chỉ nạp 1 file: texture ngoài (.fbm) không kèm theo sẽ không hiện — hình học, xương và clip vẫn chạy bình thường. Mọi xử lý chạy trong trình duyệt theo luật đo được, không phải AI cloud, không tải lên máy chủ.</p>
   </div>
 </header>
 <div class="layout viewer-layout">
@@ -85,10 +85,16 @@
         <option value="dance">Múa / bay</option>
       </select>
       <input type="search" id="lib-search" placeholder="Tìm clip theo tên… (vd: walk, slash, idle)" aria-label="Tìm clip">
+      <div class="actions">
+        <button id="btn-upload-bvh" data-i18n="fbxMocapUploadBvh">Tải clip BVH lên (phiên này)</button>
+      </div>
+      <input type="file" id="upload-input" accept=".bvh" multiple hidden>
+      <p class="muted">Clip .bvh tải lên chỉ sống trong phiên này (không lưu, không tải lên máy chủ) — trang parse BVH rồi đo audit (spike) ngay lúc tải lên. Clip trích từ video do trang video-mocap để lại trong phiên cũng hiện ở đây với nguồn "Trích từ video".</p>
       <div id="clip-list"></div>
       <section><h3 style="font-size:12px;color:var(--muted)">CLIP ĐANG CHỌN</h3>
         <p id="sel-name">Chưa chọn clip nào.</p>
         <p class="muted" id="sel-meta">Chọn một clip trong thư viện để xem trước.</p>
+        <p class="muted" id="sel-audit"></p>
         <p class="muted" id="sel-coverage"></p>
         <div class="actions">
           <button id="btn-attach" class="primary" disabled>Gắn clip vào file</button>

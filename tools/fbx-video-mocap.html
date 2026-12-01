@@ -1,0 +1,145 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>FBX Video Mocap — Demo-Game3D</title>
+<link rel="stylesheet" href="../css/main.css">
+<script type="importmap">
+{ "imports": {
+  "three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js",
+  "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/"
+} }
+</script>
+<style>
+#viewport.drop { outline: 3px dashed var(--accent); outline-offset: -3px; }
+#progress-box { margin-top: 10px; }
+.playback { flex-wrap: wrap; }
+#video-preview { width: 100%; max-height: 240px; background: #000; border-radius: 8px; display: none; }
+#overlay-canvas { width: 100%; border: 1px solid var(--border); border-radius: 8px; }
+.flag { padding: 6px 8px; border-radius: 8px; margin-bottom: 6px; background: var(--panel2); font-size: 13px; }
+.flag.high { border-left: 4px solid var(--bad); }
+.flag.medium { border-left: 4px solid var(--warn); }
+.flag.low { border-left: 4px solid var(--muted); }
+.script-links a { display: block; margin: 6px 0; }
+@media (max-width: 900px) {
+  .layout.viewer-layout { grid-template-columns: 1fr; }
+  .left-col { border-right: 0; border-bottom: 1px solid var(--border); }
+}
+</style>
+</head>
+<body>
+<header class="top">
+  <div class="logo">Demo<span>-Game3D</span></div>
+  <h1>FBX Video Mocap</h1>
+  <button id="btn-what">Công cụ này làm gì</button>
+  <span id="video-status" class="status bad">Chưa tải video</span>
+  <button id="btn-import-video" class="primary">Nhập video (.mp4/.webm)</button>
+  <button id="btn-load-char">Nhập nhân vật (.fbx/.glb, tùy chọn)</button>
+  <input type="file" id="file-video" accept="video/mp4,video/webm,.mp4,.webm" hidden>
+  <input type="file" id="file-char" accept=".fbx,.glb,.gltf" hidden>
+  <div id="what-box">
+    <p>Nhập VIDEO (mp4/webm) → trích pose 3D từng frame bằng MediaPipe Tasks Vision Pose Landmarker chạy trong trình duyệt → giải 31 khớp CMU → làm mượt → audit khớp tay/chân từng frame → retarget lên rig nhân vật FBX/GLB → xuất GLB + BVH + manifest. Clip trích xong gửi được sang Motion Library (nguồn "video").</p>
+    <p class="muted">Chạy trong trình duyệt theo luật đo được, không phải AI cloud — không gọi API ngoài (trừ lần đầu tải file .task MediaPipe ~9 MB), không tải video lên máy chủ. GIỚI HẠN THẬT: file .task cần mạng lần đầu; quay nghiêng làm hông nghiêng theo (góc nhìn camera, không phải lỗi rig); cờ cổ tay khi đấm nhanh không tin cậy được ở cả hai pipeline; MediaPipe chỉ thấy skeleton, không thấy mesh. Trình duyệt KHÔNG xuất trực tiếp ra FBX — muốn FBX thì mở BVH trong Blender rồi Export FBX, hoặc dùng script Blender 5.1 bên phải.</p>
+  </div>
+</header>
+<div class="layout viewer-layout">
+  <div class="left-col">
+    <nav class="side">
+      <a href="fbx-mocap-studio.html">FBX Mocap Studio</a>
+      <a href="fbx-mocap-batch.html">FBX Mocap Batch</a>
+      <a href="fbx-mocap-cleaner.html">FBX Mocap Cleaner</a>
+      <a href="fbx-mocap-blender.html">FBX Mocap Blender</a>
+      <a href="fbx-mocap-trimmer.html">FBX Mocap Trimmer</a>
+      <a href="fbx-motion-library.html">Motion Library</a>
+      <a href="fbx-video-mocap.html" class="active">FBX Video Mocap</a>
+      <a href="fbx-clip-library.html">FBX Clip Library</a>
+      <a href="animation.html">Hoạt ảnh</a>
+      <a href="../index.html">← Tất cả công cụ</a>
+    </nav>
+    <aside class="packs">
+      <h2>VIDEO GỐC</h2>
+      <video id="video-preview" controls muted playsinline></video>
+      <h2>TRÍCH POSE</h2>
+      <label for="extract-fps">Tốc độ trích (fps)</label>
+      <select id="extract-fps">
+        <option value="10" selected>10 fps (mặc định)</option>
+        <option value="15">15 fps</option>
+        <option value="24">24 fps</option>
+      </select>
+      <label for="extract-model">Model Pose Landmarker</label>
+      <select id="extract-model">
+        <option value="auto" selected>auto (lite → full nếu máy nhanh)</option>
+        <option value="lite">lite (~5,5 MB)</option>
+        <option value="full">full (~9 MB)</option>
+        <option value="heavy">heavy (~29 MB)</option>
+      </select>
+      <label><input type="checkbox" id="opt-smooth" checked> Làm mượt clip (moving average)</label>
+      <div class="actions" style="margin-top:8px">
+        <button id="btn-extract" class="primary" disabled data-i18n-fbx="fbxMocapExtractPose">Trích pose từ video</button>
+        <button id="btn-model-info">Thông tin model</button>
+      </div>
+      <p class="muted" id="model-info"></p>
+      <p class="muted" id="extract-info"></p>
+      <p class="muted" id="char-info">Chưa có nhân vật — trích xong vẫn xuất được BVH + GLB skeleton-only (không mesh).</p>
+      <section><h3 style="font-size:12px;color:var(--muted)">HIỂN THỊ</h3>
+        <label><input type="checkbox" id="opt-grid" checked> Lưới mặt đất</label>
+      </section>
+    </aside>
+  </div>
+  <main class="workspace">
+    <div id="viewport">
+      <div class="toolbar">
+        <button id="btn-fit">Vừa khít mô hình</button>
+        <button id="btn-reset-view">Đặt lại camera</button>
+        <span style="flex:1"></span>
+        <button id="btn-skeleton2">Bộ xương</button>
+      </div>
+      <div id="empty-state">
+        <h2>Nhập video để trích mocap</h2>
+        <p class="muted">Video mp4/webm, người ở trong khung hình, đủ sáng, quay mặt về camera. Có nhân vật thì phát thử clip trích được trên rig.</p>
+      </div>
+    </div>
+    <div id="progress-box"></div>
+    <div class="playback">
+      <button id="btn-play" class="primary" disabled>Phát trên nhân vật</button>
+      <button id="btn-stop">Dừng</button>
+    </div>
+    <div id="extract-result"><p class="muted">Chưa trích pose — kết quả + presence + cờ audit sẽ hiện ở đây.</p></div>
+    <h2>OVERLAY SKELETON (FRAME GIỮA)</h2>
+    <canvas id="overlay-canvas"></canvas>
+    <p class="muted" id="overlay-note">Chưa có overlay — sau khi trích xong, tự xem ảnh này: khớp tay/chân có thẳng tự nhiên không, hông có nghiêng do quay nghiêng không.</p>
+    <h2>CỜ LỖI (AUDIT)</h2>
+    <div id="flags-list"><p class="muted">Chưa có cờ lỗi nào.</p></div>
+  </main>
+  <aside class="state">
+    <h2>GỬI SANG MOTION LIBRARY</h2>
+    <label for="state-select">Trạng thái clip</label>
+    <select id="state-select">
+      <option>Unknown</option><option>Idle</option><option>Walk</option><option>Run</option>
+      <option>Attack</option><option>Dance</option><option>Jump</option>
+    </select>
+    <div class="actions">
+      <button id="btn-send-library" class="primary" disabled data-i18n-fbx="fbxMocapSendToLibrary">Gửi sang Motion Library</button>
+    </div>
+    <p class="muted">Clip gửi sang lưu session-only trong Motion Library (nguồn "video", kèm audit + độ tin cậy).</p>
+    <h2>XUẤT FILE</h2>
+    <div class="actions">
+      <button id="btn-export-bvh" class="primary" disabled>Xuất BVH</button>
+      <button id="btn-export-glb-skeleton" disabled>Xuất GLB skeleton-only</button>
+      <button id="btn-export-glb-char" disabled>Xuất GLB trên nhân vật</button>
+      <button id="btn-export-manifest" disabled>Xuất manifest JSON</button>
+    </div>
+    <p class="muted">Trình duyệt không xuất được FBX trực tiếp. Muốn FBX: Blender → Import → Motion Capture (.bvh) → Export FBX; hoặc mở GLB trong Blender rồi Export FBX.</p>
+    <h2>SCRIPT BLENDER 5.1</h2>
+    <div class="script-links">
+      <a href="../scripts/bvh_to_fbx_blender51.py" download="bvh_to_fbx_blender51.py" data-i18n-fbx="fbxMocapDownloadBvhToFbx">Tải script BVH → FBX (Blender 5.1)</a>
+      <a href="../scripts/autorig_genai_blender51.py" download="autorig_genai_blender51.py" data-i18n-fbx="fbxMocapDownloadAutorig">Tải script Auto-Rig Gen AI Pro (Blender 5.1)</a>
+    </div>
+    <p class="muted" data-i18n-fbx="fbxMocapBlenderScriptNote">Script chạy trên Blender 5.1 ở PC, không chạy trong trình duyệt; FBX xuất từ Blender chứ không xuất trực tiếp trong trình duyệt.</p>
+  </aside>
+</div>
+<div id="toast"></div>
+<script type="module" src="../js/fbx-video-mocap-app.js"></script>
+</body>
+</html>

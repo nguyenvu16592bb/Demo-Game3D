@@ -82,7 +82,7 @@
     <a class="tool-card" href="tools/videomocap-presets.html"><h3>Video Mocap Presets</h3><p>Preset pipeline trích mocap theo loại video: Múa quyền, Đi bộ, Đánh nhau, Nhảy múa + preset tùy chỉnh (session-only) — chạy bằng MediaPipe PoseLandmarker local, xuất BVH/GLB/report.json.</p><span class="badge">Sẵn sàng</span></a>
   </div>
 
-  <h2>Danh mục FBX — 15 công cụ</h2>
+  <h2>Danh mục FBX — 26 công cụ</h2>
   <div class="tool-grid">
     <a class="tool-card" href="tools/fbx-viewer.html"><h3>FBX Viewer</h3><p>FBX — xem file .fbx bằng three.js: solid/wireframe, hiện/ẩn skeleton, danh sách clip + xương, thống kê, auto-fit, chụp ảnh.</p><span class="badge">Sẵn sàng</span></a>
     <a class="tool-card" href="tools/fbx-converter.html"><h3>FBX Converter</h3><p>FBX — đổi FBX → GLB/OBJ/STL/JSON; file đã rig thì cảnh báo rõ skin/binding mất khi sang OBJ/STL, không chặn.</p><span class="badge">Sẵn sàng</span></a>
@@ -103,6 +103,13 @@
     <a class="tool-card" href="tools/fbx-clip-library.html"><h3>FBX Clip Library</h3><p>FBX — duyệt + gắn 81 clip procedural và 12 clip CMU lên file FBX, xuất GLB kèm clip đã chọn.</p><span class="badge">Sẵn sàng</span></a>
     <a class="tool-card" href="tools/fbx-animation-mixer.html"><h3>FBX Animation Mixer</h3><p>FBX — trộn 2 clip thành 1 clip mới, làm mượt chỗ nối, xuất GLB.</p><span class="badge">Sẵn sàng</span></a>
     <a class="tool-card" href="tools/fbx-pose-library.html"><h3>FBX Pose Library</h3><p>FBX — thư viện 28 tư thế có sẵn (đứng/chào/chiến đấu/ngồi-nằm), áp lên file FBX đã rig rồi xuất GLB.</p><span class="badge">Sẵn sàng</span></a>
+    <a class="tool-card" href="tools/fbx-mocap-studio.html"><h3>FBX Mocap Studio</h3><p>FBX — nhập mocap FBX/BVH + nhân vật FBX/GLB, retarget, phát, đo tay vung / trượt chân / góc khớp, kiểm biến dạng, xuất GLB/BVH + manifest; trình duyệt không xuất được FBX trực tiếp.</p><span class="badge">Sẵn sàng</span></a>
+    <a class="tool-card" href="tools/fbx-mocap-batch.html"><h3>FBX Mocap Batch</h3><p>FBX — chuyển đổi / tách hàng loạt file mocap FBX: hàng đợi nhiều file, tiến độ từng file + ETA, audit từng clip, xuất BVH + manifest từng file.</p><span class="badge">Sẵn sàng</span></a>
+    <a class="tool-card" href="tools/fbx-mocap-cleaner.html"><h3>FBX Mocap Cleaner</h3><p>FBX — làm sạch mocap FBX: gỡ spike, làm mượt jitter, sửa trượt chân, audit khớp từng frame + bảng cờ lỗi, so điểm trước/sau.</p><span class="badge">Sẵn sàng</span></a>
+    <a class="tool-card" href="tools/fbx-mocap-blender.html"><h3>FBX Mocap Blender</h3><p>FBX — blend 2 clip mocap FBX (crossfade, chồng lớp, trọng số từng clip), xem trước trên skeleton CMU 31 khớp, xuất GLB/BVH.</p><span class="badge">Sẵn sàng</span></a>
+    <a class="tool-card" href="tools/fbx-mocap-trimmer.html"><h3>FBX Mocap Trimmer</h3><p>FBX — cắt / lặp / tách clip mocap theo khoảng frame, tìm điểm lặp có lỗi mối nối nhỏ nhất, xuất BVH từng đoạn.</p><span class="badge">Sẵn sàng</span></a>
+    <a class="tool-card" href="tools/fbx-motion-library.html"><h3>FBX Motion Library</h3><p>FBX — danh mục clip mocap: tìm kiếm / lọc, cờ audit từng clip + độ tin cậy + nguồn gốc (12 clip CMU của repo + clip user tải lên + clip trích từ video, lưu session-only).</p><span class="badge">Sẵn sàng</span></a>
+    <a class="tool-card" href="tools/fbx-video-mocap.html"><h3>FBX Video Mocap</h3><p>FBX — nhập video mp4/webm, trích pose 3D từng frame bằng MediaPipe trong trình duyệt, làm mượt, audit khớp, retarget lên rig, xuất GLB + BVH; muốn FBX thì dùng script Blender 5.1 từ BVH.</p><span class="badge">Sẵn sàng</span></a>
   </div>
   <p class="muted"><span data-i18n="homeTotalNote">Tổng 29 tên riêng, bản clone: 29/29 Sẵn sàng (trang gốc: 9 Sẵn sàng + 20 Sắp ra mắt). Landscape Studio có trong thanh điều hướng trái của các tool nhưng KHÔNG có trong mục Tất cả công cụ.</span>.</p>
   <p class="muted" style="margin-top:20px" data-i18n="homeCloneNote">Bản clone tự viết (không phải mã nguồn của 3DLabTools). Trạng thái trên trang gốc (3dlabtools.com/vi/tools, quan sát ngày 2026-11-29): 9 Sẵn sàng + 20 Sắp ra mắt; bản clone đã làm đủ 29 tool, kể cả Landscape Studio, Phòng thí nghiệm Toán &amp; Vật lý và Asset Pipeline. Chạy hoàn toàn trên trình duyệt, không cần localhost — mở qua GitHub Pages từ điện thoại.</p>

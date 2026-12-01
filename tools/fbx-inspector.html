@@ -56,7 +56,7 @@ table.kv th { color: var(--muted); font-size: 12px; }
   <input type="file" id="file-input" accept=".fbx" hidden>
   <div id="what-box">
     <p>Soi sâu cấu trúc file .fbx: phiên bản FBX, cây phân cấp node, bảng xương, clip hoạt ảnh và track chi tiết từng clip, vật liệu, texture, morph target — kèm cảnh báo (xương trùng tên, track thiếu key, texture thiếu file, clip rỗng).</p>
-    <p class="muted">Chỉ đọc và hiển thị, không sửa, không convert, không rig file. Mọi xử lý chạy local trong trình duyệt, không tải lên máy chủ.</p>
+    <p class="muted">Chỉ đọc và hiển thị, không sửa, không convert, không rig file. Trình duyệt không xuất được FBX trực tiếp — trang này chỉ đọc, không xuất file. Mọi xử lý chạy trong trình duyệt theo luật đo được, không phải AI cloud, không tải lên máy chủ.</p>
   </div>
 </header>
 <div class="layout viewer-layout">
@@ -125,6 +125,8 @@ table.kv th { color: var(--muted); font-size: 12px; }
     <div id="tab-bones" class="insp-panel"><div id="bone-table"><p class="muted">Chưa tải file.</p></div></div>
     <div id="tab-clips" class="insp-panel">
       <div id="clip-table"><p class="muted">Chưa tải file.</p></div>
+      <h3 style="margin:12px 0 6px" data-i18n="fbxMocapMetaTitle">Metadata clip mocap</h3>
+      <div id="mocap-meta"><p class="muted">Chưa tải file.</p></div>
       <h3 style="margin:12px 0 6px">Track chi tiết từng clip</h3>
       <select id="clip-select" disabled style="width:100%;margin-bottom:8px"></select>
       <div id="track-table"><p class="muted">Chưa tải file.</p></div>
