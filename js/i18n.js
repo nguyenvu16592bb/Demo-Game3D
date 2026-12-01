@@ -1536,6 +1536,9 @@ export const I18N = {
     'mocap.trackTable.note': '“Đã phát” = channel đã convert sang track phát 7-key; “Không phát” vẫn được liệt kê đầy đủ để không mất dấu dữ liệu gốc.',
     'mocap.trackTable.status': 'Trạng thái',
     'mocap.trackTable.type': 'Loại',
+    iksTitle: '🎯 IK Studio',
+    iksSubtitle: 'Nhập nhân vật GLB/FBX → kéo target IK trong viewport → chạy solver 2-bone / FABRIK / cột sống / toàn thân → phát clip + khóa chân + blend IK/FK → làm mượt da → đo biến dạng → xuất GLB (chỉ nhân vật + clip đã apply).',
+    iksHonestyTitle: 'Giới hạn thật — đọc trước khi chạy',
   },
   en: {
     // ---------- common ----------
@@ -3047,6 +3050,9 @@ export const I18N = {
     'mocap.trackTable.note': '“Played” = channel converted to a 7-key playback track; “Not played” channels are still listed in full so no source data is silently lost.',
     'mocap.trackTable.status': 'Status',
     'mocap.trackTable.type': 'Type',
+    iksTitle: '🎯 IK Studio',
+    iksSubtitle: 'Import a GLB/FBX character → drag the IK target in the viewport → run 2-bone / FABRIK / spine / full-body solvers → play clips + foot lock + IK/FK blend → smooth skin → measure deformation → export GLB (character + applied clip only).',
+    iksHonestyTitle: 'Real limits — read before running',
   },
 };
 

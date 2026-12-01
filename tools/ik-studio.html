@@ -1,0 +1,235 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>IK Studio — 2-bone / FABRIK / Cột sống / Foot Lock / Blend / Làm mượt da</title>
+<meta name="description" content="Nhập nhân vật GLB/FBX, kéo target IK trong viewport, chạy solver 2-bone / FABRIK / cột sống / toàn thân, phát clip, khóa chân, blend IK/FK, làm mượt da, đo biến dạng, xuất GLB.">
+<script type="importmap">
+{ "imports": {
+  "three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js",
+  "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/"
+} }
+</script>
+<style>
+  :root { --bg:#0f1115; --panel:#171a21; --line:#2a2f3a; --txt:#e8eaf0; --mut:#9aa3b2; --acc:#4da3ff; --ok:#3ecf6e; --warn:#ffb020; --bad:#ff5c5c; }
+  * { box-sizing:border-box; }
+  body { margin:0; background:var(--bg); color:var(--txt); font:15px/1.55 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif; overflow-x:hidden; }
+  header { padding:16px 20px; border-bottom:1px solid var(--line); }
+  header h1 { margin:0 0 4px; font-size:22px; }
+  header p { margin:0; color:var(--mut); max-width:1100px; }
+  main { max-width:1280px; margin:0 auto; padding:16px 20px 40px; display:grid; gap:16px; }
+  section { background:var(--panel); border:1px solid var(--line); border-radius:12px; padding:16px; min-width:0; }
+  h2 { margin:0 0 10px; font-size:18px; }
+  h3 { margin:14px 0 8px; font-size:15px; }
+  .row { display:flex; flex-wrap:wrap; gap:10px; align-items:center; }
+  .grid2 { display:grid; grid-template-columns:1fr 1fr; gap:16px; }
+  @media (max-width:768px){ .grid2{ grid-template-columns:1fr; } header h1{ font-size:19px; } }
+  @media (max-width:390px){ main{ padding:12px 10px 32px; } section{ padding:12px; } button{ padding:9px 10px; } }
+  @media (min-width:1919px){ main{ max-width:1600px; } }
+  button { background:var(--acc); color:#04101f; border:0; border-radius:8px; padding:9px 14px; font-weight:600; cursor:pointer; }
+  button.ghost { background:transparent; color:var(--txt); border:1px solid var(--line); }
+  button.warn { background:var(--warn); color:#231600; }
+  button:disabled { opacity:.45; cursor:not-allowed; }
+  input[type=file]{ max-width:100%; }
+  select, input[type=number], input[type=text] { background:#0d0f13; color:var(--txt); border:1px solid var(--line); border-radius:8px; padding:8px; max-width:100%; }
+  input[type=number]{ width:84px; }
+  input[type=range]{ max-width:100%; }
+  label { color:var(--mut); font-size:13px; }
+  .drop { border:2px dashed var(--line); border-radius:12px; padding:22px; text-align:center; color:var(--mut); }
+  .drop.over { border-color:var(--acc); color:var(--txt); }
+  .note { background:#0d0f13; border:1px solid var(--line); border-left:3px solid var(--warn); border-radius:8px; padding:10px 12px; color:var(--mut); font-size:13.5px; }
+  .note b { color:var(--txt); }
+  .ok { color:var(--ok); } .bad { color:var(--bad); } .warn-t { color:var(--warn); }
+  .job-progress { margin-top:10px; display:none; }
+  .job-progress .bar-out { background:#0d0f13; border:1px solid var(--line); border-radius:8px; height:14px; overflow:hidden; }
+  .job-progress .bar-in { background:var(--acc); height:100%; width:0%; transition:width .15s; }
+  .job-progress .lbl { color:var(--mut); font-size:13px; margin-top:4px; }
+  #iks-viewport { width:100%; height:420px; background:#000; border-radius:10px; overflow:hidden; touch-action:none; }
+  #iks-viewport canvas { display:block; width:100% !important; height:100% !important; }
+  @media (max-width:768px){ #iks-viewport{ height:340px; } }
+  @media (max-width:390px){ #iks-viewport{ height:300px; } }
+  @media (min-width:1919px){ #iks-viewport{ height:520px; } }
+  table { width:100%; border-collapse:collapse; font-size:13.5px; }
+  th, td { border-bottom:1px solid var(--line); padding:5px 8px; text-align:left; }
+  th { color:var(--mut); font-weight:600; }
+  td.num { text-align:right; font-variant-numeric:tabular-nums; }
+  .scroll { max-height:320px; overflow:auto; }
+  .kv { display:grid; grid-template-columns:repeat(auto-fit,minmax(150px,1fr)); gap:8px; }
+  .kv div { background:#0d0f13; border:1px solid var(--line); border-radius:8px; padding:8px 10px; }
+  .kv b { display:block; font-size:18px; }
+  .kv span { color:var(--mut); font-size:12.5px; }
+  #iks-error { color:var(--bad); font-weight:600; white-space:pre-wrap; }
+  pre.result { background:#0d0f13; border:1px solid var(--line); border-radius:8px; padding:10px 12px; font-size:13px; white-space:pre-wrap; word-break:break-word; margin:8px 0 0; max-height:320px; overflow:auto; }
+  footer { color:var(--mut); font-size:13px; padding:0 20px 30px; max-width:1280px; margin:0 auto; }
+  .dot { display:inline-block; width:12px; height:12px; border-radius:50%; vertical-align:-1px; margin-right:6px; }
+</style>
+</head>
+<body>
+<header>
+  <h1 data-i18n="iksTitle">🎯 IK Studio</h1>
+  <p data-i18n="iksSubtitle">Nhập nhân vật GLB/FBX → kéo target IK trong viewport → chạy solver 2-bone / FABRIK / cột sống / toàn thân → phát clip + khóa chân + blend IK/FK → làm mượt da → đo biến dạng → xuất GLB (chỉ nhân vật + clip đã apply).</p>
+</header>
+<main>
+  <section>
+    <h2 data-i18n="iksHonestyTitle">Giới hạn thật — đọc trước khi chạy</h2>
+    <div class="note">
+      <b>Luật đo được trong trình duyệt — không phải AI cloud, không gọi API ngoài.</b> Mọi solver (js/ik-*.js) đều là toán thuần chạy local; không API key, không model cloud.<br>
+      <b>Trình duyệt KHÔNG xuất được FBX</b> (three.js không có FBX writer). Trang xuất GLB; muốn FBX thì dùng script Blender 5.1 từ GLB/BVH.<br>
+      <b>FABRIK không giữ twist:</b> roll cổ tay / cẳng tay, twist cột sống, hướng bàn tay/bàn chân KHÔNG được giải — FABRIK chỉ xử lý vị trí khớp.<br>
+      <b>Cúi sâu:</b> FABRIK cột sống + giới hạn khớp KHÔNG hội tụ khi cúi sâu (residual đo được 38,8–93,7 mm) — trang tự chuyển sang solveSpine khi cúi sâu và ghi rõ.<br>
+      <b>Blend mặc định 16 khung (0,533 s), không phải 0,5 s:</b> chênh thật 20,52° với smoothstep 0,5 s cho nhảy tối đa 2,05°/khung, vượt ngưỡng 2°/khung — cần ≥16 khung mới đạt.<br>
+      <b>Giới hạn cổ tay ±70° / cổ chân ±45° CHƯA được motion thật kiểm chứng</b> (không clip nào dùng tới); cổ chân đo theo ĐỘ LỆCH so với tư thế nghỉ (đứng đã ~69° tuyệt đối), không đo góc tuyệt đối.<br>
+      <b>Làm mượt da chỉ MÔ PHỎNG dual quaternion</b> (three.js r128 dùng linear blend skinning, không có DQS thật) — làm mượt trọng số qua đỉnh kề để vùng chuyển tiếp ở khớp rộng và đều hơn.
+    </div>
+  </section>
+
+  <section id="sec-char">
+    <h2>1. Nhập nhân vật</h2>
+    <div class="drop" id="iks-char-drop">Kéo-thả file nhân vật vào đây (.glb / .fbx — đã rig hoặc mesh-only)
+      <div style="margin-top:10px"><input type="file" id="iks-char-file" accept=".glb,.gltf,.fbx"></div>
+    </div>
+    <div class="row" style="margin-top:12px">
+      <button id="iks-btn-autorig" disabled>🤖 Auto-Rig (chỉ khi mesh-only)</button>
+      <span id="iks-char-info" style="color:var(--mut)">Chưa có nhân vật.</span>
+    </div>
+    <div class="job-progress" id="iks-autorig-progress">
+      <div class="bar-out"><div class="bar-in"></div></div>
+      <div class="lbl"></div>
+      <div class="row" style="margin-top:6px"><button class="ghost iks-cancel">Hủy</button></div>
+    </div>
+    <div id="iks-viewport" style="margin-top:12px"></div>
+    <div class="kv" id="iks-char-kv" style="margin-top:12px"></div>
+    <div id="iks-error" style="margin-top:8px"></div>
+  </section>
+
+  <section id="sec-ik">
+    <h2>2. Chuỗi xương + solver IK</h2>
+    <div class="row">
+      <label>Chuỗi
+        <select id="iks-chain">
+          <option value="armL">Tay trái (armL)</option>
+          <option value="armR">Tay phải (armR)</option>
+          <option value="legL">Chân trái (legL)</option>
+          <option value="legR">Chân phải (legR)</option>
+          <option value="spine">Cột sống (spine)</option>
+          <option value="fullbody">Toàn thân (full-body)</option>
+        </select>
+      </label>
+      <label>Solver
+        <select id="iks-solver">
+          <option value="twobone">2-bone (analytic, tay/chân)</option>
+          <option value="fabrik">FABRIK (chuỗi bất kỳ)</option>
+          <option value="spine">Cột sống — solveSpine (cúi/nghiêng/ngồi)</option>
+          <option value="hand">Tay + nhìn (hand reach + look-at)</option>
+          <option value="fullbody">Toàn thân FABRIK (spine → tay/chân)</option>
+        </select>
+      </label>
+      <label><input type="checkbox" id="iks-hard-clamp" checked> Clamp cứng góc solve (khuỷu 145° / gối 140°)</label>
+    </div>
+    <div class="row" style="margin-top:10px">
+      <span><span class="dot" style="background:#ff5c5c"></span>Target (kéo trong viewport hoặc nhập số, mét):</span>
+      <label>X <input type="number" id="iks-target-x" step="0.01" value="0.30"></label>
+      <label>Y <input type="number" id="iks-target-y" step="0.01" value="0.50"></label>
+      <label>Z <input type="number" id="iks-target-z" step="0.01" value="0.30"></label>
+      <span><span class="dot" style="background:#ffd400"></span>Pole (hướng gập khuỷu/gối):</span>
+      <label>X <input type="number" id="iks-pole-x" step="0.1" value="0.3"></label>
+      <label>Y <input type="number" id="iks-pole-y" step="0.1" value="0"></label>
+      <label>Z <input type="number" id="iks-pole-z" step="0.1" value="-1"></label>
+    </div>
+    <div class="row" id="iks-spine-ctl" style="margin-top:10px; display:none">
+      <label>Cúi (°) <input type="number" id="iks-spine-bend" step="1" value="20" min="-45" max="45"></label>
+      <label>Nghiêng (°) <input type="number" id="iks-spine-lean" step="1" value="0" min="-30" max="30"></label>
+      <label>Xoay thân (°) <input type="number" id="iks-spine-twist" step="1" value="0" min="-40" max="40"></label>
+      <label>Hạ hông — ngồi (m) <input type="number" id="iks-spine-squat" step="0.02" value="0" min="0" max="0.3"></label>
+      <span style="color:var(--mut); font-size:13px">Cúi tối đa 45° (cap đốt sống 15°/đốt); cúi sâu FABRIK không hội tụ → trang tự dùng solveSpine.</span>
+    </div>
+    <div class="row" style="margin-top:12px">
+      <button id="iks-btn-solve" disabled>▶ Chạy IK</button>
+      <button id="iks-btn-reset-pose" class="ghost" disabled>↩ Đặt lại tư thế nghỉ</button>
+      <label><input type="checkbox" id="iks-lookat"> Đầu nhìn vào target (yaw ±60° / pitch ±40°)</label>
+    </div>
+    <div class="row" style="margin-top:10px">
+      <label>Blend IK/FK — số khung <input type="number" id="iks-blend-frames" step="1" value="16" min="1" max="120"></label>
+      <label>Ease
+        <select id="iks-blend-ease">
+          <option value="smoothstep" selected>smoothstep</option>
+          <option value="linear">linear</option>
+          <option value="easeInOutCubic">easeInOutCubic</option>
+        </select>
+      </label>
+      <button id="iks-btn-blend-check" class="ghost" disabled>Kiểm tra blend</button>
+      <button id="iks-btn-blend-apply" class="ghost" disabled>Chuyển mượt tới tư thế IK</button>
+      <span id="iks-blend-info" style="color:var(--mut)">Mặc định 16 khung (0,533 s): chênh thật 20,52° cần ≥16 khung smoothstep mới ≤2°/khung.</span>
+    </div>
+    <pre class="result" id="iks-ik-result">Chưa chạy IK — nhập nhân vật trước.</pre>
+  </section>
+
+  <section id="sec-clip">
+    <h2>3. Clip — phát + IK trên clip + Foot Lock + jitter</h2>
+    <div class="row">
+      <label>Clip trong file / đã bake
+        <select id="iks-clip-select"><option value="">— chưa có clip —</option></select>
+      </label>
+      <button id="iks-btn-play" disabled>▶ Phát</button>
+      <button id="iks-btn-stop" class="ghost" disabled>Dừng</button>
+      <input type="range" id="iks-scrub" min="0" max="1" step="0.01" value="0" style="flex:1; min-width:140px">
+      <span id="iks-time-label" style="color:var(--mut)">0,00 / 0,00 s</span>
+    </div>
+    <div class="row" style="margin-top:10px">
+      <label>Thư viện CMU (12 clip)
+        <select id="iks-cmu-select"><option value="">— chọn clip —</option></select>
+      </label>
+      <button id="iks-btn-cmu" class="ghost">Tải clip CMU</button>
+      <span id="iks-cmu-info" style="color:var(--mut)"></span>
+    </div>
+    <div class="row" style="margin-top:12px">
+      <button id="iks-btn-bake" disabled>🎬 Chạy IK trên clip (bake → clip mới)</button>
+      <label>Chân Foot Lock
+        <select id="iks-footlock-leg">
+          <option value="legL">Chân trái (legL)</option>
+          <option value="legR">Chân phải (legR)</option>
+        </select>
+      </label>
+      <button id="iks-btn-footlock" disabled>🦶 Foot Lock clip đang chọn</button>
+    </div>
+    <div class="job-progress" id="iks-job-progress">
+      <div class="bar-out"><div class="bar-in"></div></div>
+      <div class="lbl"></div>
+      <div class="row" style="margin-top:6px"><button class="ghost iks-cancel">Hủy</button></div>
+    </div>
+    <div class="row" style="margin-top:12px">
+      <button id="iks-btn-jitter" class="ghost" disabled>📈 Đo jitter quỹ đạo đầu mút (clip đang chọn)</button>
+      <button id="iks-btn-oneeuro" class="ghost" disabled>🌊 Lọc One Euro + bake lại (chỉ khi jitter &gt; 2 mm)</button>
+    </div>
+    <pre class="result" id="iks-clip-result">Chưa có clip — nhập nhân vật có clip, hoặc tải 1 clip CMU.</pre>
+  </section>
+
+  <section id="sec-skin">
+    <h2>4. Da + biến dạng</h2>
+    <div class="row">
+      <button id="iks-btn-skin" disabled>✨ Làm mượt da — Laplacian (3 pass, λ=0,5)</button>
+      <button id="iks-btn-skin-restore" class="ghost" disabled>↩ Khôi phục weight gốc</button>
+      <button id="iks-btn-deform" disabled>📏 Đo biến dạng tư thế hiện tại (IMPORT)</button>
+    </div>
+    <pre class="result" id="iks-skin-result">Chưa đo — nhập nhân vật đã rig rồi bấm nút.</pre>
+  </section>
+
+  <section id="sec-export">
+    <h2>5. Xuất GLB</h2>
+    <p style="color:var(--mut); margin:0 0 8px">Chỉ xuất <b>nhân vật</b> (đối tượng nhân vật, không xuất cả scene / lưới / gizmo) + clip đang chọn (nếu có). Tư thế IK đang áp sẽ thành tư thế tĩnh của file xuất.</p>
+    <div class="row">
+      <button id="iks-btn-export" disabled>⬇ Xuất GLB (nhân vật + clip đang chọn)</button>
+      <button id="iks-btn-reimport" class="ghost" disabled>🔁 Kiểm lại bằng cách import lại GLB vừa xuất</button>
+      <span id="iks-export-info" style="color:var(--mut)"></span>
+    </div>
+    <div class="job-progress" id="iks-export-progress">
+      <div class="bar-out"><div class="bar-in"></div></div>
+      <div class="lbl"></div>
+    </div>
+  </section>
+</main>
+<footer>IK Studio — tái dùng qua import: js/import.js (nhập GLB/FBX), js/viewer.js (viewport), js/mapping.js (auto-map), js/mocap-bvh.js + js/mocap-import.js + js/clip-tracks.js (clip CMU), js/auto-rig.js (Auto-Rig mesh-only), js/rigbiendang.js (đo biến dạng IMPORT), js/export.js (downloadBlob) + 10 module solver js/ik-two-bone.js, js/ik-limits.js, js/ik-fabrik.js, js/ik-spine.js, js/ik-footlock.js, js/ik-hand.js, js/ik-blend.js, js/ik-smooth.js, js/ik-skin.js. Không sửa file hiện có nào ngoài 1 dòng link index.html + key i18n mới (prefix iks).</footer>
+<script type="module" src="../js/ik-studio-app.js"></script>
+</body>
+</html>

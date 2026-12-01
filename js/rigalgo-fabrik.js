@@ -16,7 +16,11 @@ function clampDir(dirOut, dirIn, maxDeg) {
     dirIn[0] * dirOut[1] - dirIn[1] * dirOut[0]]);
   if (len(axis) < 1e-9) return dirOut;
   // Rotate dirOut toward dirIn by (a - maxDeg) around the axis.
-  return norm(rotVecAxis(dirOut, axis, (a - maxDeg) * Math.PI / 180));
+  // NOTE (ik-fabrik round, 2026-12-01): the sign was flipped — rotating
+  // by +(a - maxDeg) around cross(dirIn, dirOut) moves dirOut AWAY from
+  // dirIn (measured: limit 30 deg still yielded bend 150 deg,
+  // limitsOk=false). Negating the angle rotates toward dirIn.
+  return norm(rotVecAxis(dirOut, axis, -(a - maxDeg) * Math.PI / 180));
 }
 
 function bendAt(pts, i) {
