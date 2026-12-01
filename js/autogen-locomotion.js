@@ -115,6 +115,14 @@ export function generateLocomotionClip({ kind = 'walk', speed = 1.2, strideLengt
   return {
     id, name: `${P.kind === 'run' ? 'Run' : 'Walk'} ${speed} m/s (stride ${P.strideLength.toFixed(2)} m)`,
     duration: dur, fps, frames, procedural: true, locomotion: true,
+    // AUTOGEN-POSROT (2026-12-01): `kind` at the top level, not only in
+    // params.kind. adaptClipToRig (js/ba-real.js) reads procClip.kind
+    // directly for the elbow-bend injection (walk/run/locomotion), so a
+    // kind-less locomotion clip played with straight elbows (foreArm 0 deg)
+    // even though addKneeBendTracks already recovered the knees via
+    // effectiveClipKind() in js/clip-tracks.js. Keep params.kind as well:
+    // effectiveClipKind() prefers .kind and falls back to params.kind.
+    kind: P.kind,
     params: { kind: P.kind, speed, strideLength: P.strideLength, height, cycleDuration: P.cycleDuration },
     tracks,
   };

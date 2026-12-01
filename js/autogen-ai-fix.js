@@ -92,6 +92,12 @@ export const HONESTY_SHORT = 'Luật đo được, chạy trong trình duyệt �
 export const CAUSES = [
   'pose-bake', 'joint-misplaced', 'skin-weight',
   'neck-fail', 'mapping-fail', 'pose-fail', 'clean', 'unknown',
+  // AUTOGEN-POSROT (2026-12-01): rotation/position causes — measured by
+  // js/autorig-armaxis.js (hingeAxisCheck / measureArmSwing),
+  // js/autogen-locomotion.js (kind) and js/mocap-import.js (track table).
+  // These are CODE bugs: the engine diagnoses them but cannot fix them at
+  // runtime (see the 'none' steps in diagnoseToPlan).
+  'loco-kind-missing', 'arm-axis', 'hinge-roll', 'retarget-track-loss',
 ];
 
 export const CAUSE_LABELS = {
@@ -101,6 +107,11 @@ export const CAUSE_LABELS = {
   'neck-fail': 'Neck-check FAIL (thiếu hình học quanh cổ/đầu)',
   'mapping-fail': 'Mapping FAIL (map xương thiếu, dưới 80%)',
   'pose-fail': 'Pose Test Rig FAIL (từng pose cụ thể)',
+  // AUTOGEN-POSROT (2026-12-01) — xem thêm key i18n autogenPosrot.cause.*.
+  'loco-kind-missing': 'Clip Locomotion thiếu kind (khuỷu không được tiêm)',
+  'arm-axis': 'Trục vung tay sai (clip xoay sai trục)',
+  'hinge-roll': 'Trục bản lề lệch (roll nghỉ sai, |dot| < 0,9995)',
+  'retarget-track-loss': 'Retarget mất track rotation (khuỷu/gối/bàn chân không phát)',
   clean: 'Không biến dạng',
   unknown: 'Chưa xác định được nguyên nhân từ số đo',
 };
@@ -380,6 +391,44 @@ export function diagnoseToPlan(diagnosis = {}, form = 'unknown', ctx = null) {
     causes.push('pose-fail');
     whyByCause['pose-fail'] = `pose fail: ${failedPoses.map((f) => f.label || f.id).join(', ')}`;
   }
+  // 6) Rotation/position (AUTOGEN-POSROT 2026-12-01): measured rotation
+  // evidence the page passes in diagnosis.rotation. These are CODE bugs,
+  // not runtime-fixable: the engine lists each cause + the exact file to
+  // fix as a 'none' step below (same pattern as the quadruped-neck case)
+  // and never pretends resetPose/rebind can fix them.
+  //   rotation: { kindMissing, kindMissingDetail, armAxisIssues[],
+  //     hingeDots: [{joint, dot}], droppedMotionChannels: [{bone, ampDeg}] }
+  const ROT_FIX_NOTE = {
+    'loco-kind-missing': 'Sửa gốc: generateLocomotionClip phải trả kind (js/autogen-locomotion.js) — key i18n autogenPosrot.fix.locoKindMissing.',
+    'arm-axis': 'Sửa gốc: đo lại trục bằng detectArmAxes trên file thật (js/ba-real.js) — key i18n autogenPosrot.fix.armAxis.',
+    'hinge-roll': 'Sửa gốc: chạy fixArmRoll cho rig nhập (js/autorig-armaxis.js) — ngưỡng |dot| 0,9995, key i18n autogenPosrot.fix.hingeRoll.',
+    'retarget-track-loss': 'Sửa gốc: thêm key phát cho khuỷu/gối/bàn chân (js/mocap-import.js, PLAYBACK_ROLES) — key i18n autogenPosrot.fix.retargetTrackLoss.',
+  };
+  const rot = diagnosis.rotation && typeof diagnosis.rotation === 'object' ? diagnosis.rotation : null;
+  if (rot) {
+    if (rot.kindMissing === true && !causes.includes('loco-kind-missing')) {
+      causes.push('loco-kind-missing');
+      whyByCause['loco-kind-missing'] = rot.kindMissingDetail
+        || 'clip Locomotion không có kind ở cấp cao nhất nên adaptClipToRig bỏ qua tiêm khuỷu';
+    }
+    if (Array.isArray(rot.armAxisIssues) && rot.armAxisIssues.length && !causes.includes('arm-axis')) {
+      causes.push('arm-axis');
+      whyByCause['arm-axis'] = rot.armAxisIssues.join('; ');
+    }
+    const lowDots = Array.isArray(rot.hingeDots)
+      ? rot.hingeDots.filter((h) => h && typeof h.dot === 'number' && h.dot < 0.9995) : [];
+    if (lowDots.length && !causes.includes('hinge-roll')) {
+      causes.push('hinge-roll');
+      const worst = lowDots.reduce((a, b) => (a.dot <= b.dot ? a : b));
+      whyByCause['hinge-roll'] = `${lowDots.length} khớp có |dot| trục bản lề < 0,9995 (tệ nhất ${worst.joint || '?'} ${worst.dot}) — trôi ngang ~ L·sin(lệch trục)`;
+    }
+    const dropped = Array.isArray(rot.droppedMotionChannels)
+      ? rot.droppedMotionChannels.filter((c) => c && typeof c.ampDeg === 'number' && c.ampDeg > 1) : [];
+    if (dropped.length && !causes.includes('retarget-track-loss')) {
+      causes.push('retarget-track-loss');
+      whyByCause['retarget-track-loss'] = `mất track rotation có chuyển động thật: ${dropped.map((c) => `${c.bone} ${c.ampDeg}°`).join(', ')} (không có key phát trong mô hình 7-key)`;
+    }
+  }
 
   const deformed = diagnosis.deformed === true || joints.length > 0
     || (meshMm != null && meshMm > MESH_DEFORM_MM)
@@ -405,7 +454,10 @@ export function diagnoseToPlan(diagnosis = {}, form = 'unknown', ctx = null) {
 
   // Thứ tự sửa: khử pose-bake trước (reset), rồi căn khớp theo tỉ lệ dạng,
   // rồi map lại, rồi cổ, rồi bind lại, rồi sửa từng pose fail, cuối cùng đo lại.
-  const ORDER = ['pose-bake', 'joint-misplaced', 'mapping-fail', 'neck-fail', 'skin-weight', 'pose-fail'];
+  // Rotation causes (AUTOGEN-POSROT) xếp cuối: chúng cần sửa code, không
+  // sửa được bằng bước runtime — xem bước 'none' ở dưới.
+  const ORDER = ['pose-bake', 'joint-misplaced', 'mapping-fail', 'neck-fail', 'skin-weight', 'pose-fail',
+    'loco-kind-missing', 'arm-axis', 'hinge-roll', 'retarget-track-loss'];
   const ordered = [...causes].sort((a, b) => ORDER.indexOf(a) - ORDER.indexOf(b));
   const steps = [];
   const notes = [];
@@ -487,6 +539,20 @@ export function diagnoseToPlan(diagnosis = {}, form = 'unknown', ctx = null) {
         poseLabel: poseLabelOf(poseId),
       });
     }
+  }
+  // Rotation causes (AUTOGEN-POSROT): code-level fixes only. Each gets a
+  // 'none' step (available=false + note naming the exact file/function),
+  // exactly like the quadruped neck-not-applicable step — the engine
+  // diagnoses them but never claims a runtime step can fix them.
+  for (const c of ordered) {
+    if (!ROT_FIX_NOTE[c]) continue;
+    steps.push({
+      id: `rot-fix-${c}`,
+      label: `Sửa gốc (code): ${CAUSE_LABELS[c]}`,
+      action: 'none', cause: c, requires: null, available: false,
+      note: ROT_FIX_NOTE[c],
+    });
+    notes.push(`${CAUSE_LABELS[c]} — ${ROT_FIX_NOTE[c]}`);
   }
   // Bước đo lại luôn có cuối kế hoạch (autoFix thực hiện đo lại sau mỗi
   // bước sửa; bước này chỉ để hiển thị + không chạy qua runSteps).
@@ -596,12 +662,22 @@ async function executeStepAction(step, ctx) {
       return { ok: false, detail: 'không làm được vì thiếu callback runNeckAutofix' };
     }
     case 'rebind': {
-      await maybeAwait(ctx.rebind());
-      return { ok: true, detail: 'Đã bind lại skin weights' };
+      // Như neckAutofix: callback trả {ok:false} (vd rig nhập sẵn không có
+      // khớp generate để bind lại) thì ghi fail thật, không báo ok bịa.
+      const r = await maybeAwait(ctx.rebind());
+      if (r && r.ok === false) {
+        return { ok: false, detail: r.reason || r.detail || 'không bind lại được skin weights' };
+      }
+      return { ok: true, detail: (r && r.detail) || 'Đã bind lại skin weights' };
     }
     case 'fixPose': {
-      await maybeAwait(ctx.fixPose(step.poseId));
-      return { ok: true, detail: `Đã sửa tư thế ${step.poseLabel || step.poseId}` };
+      // Như neckAutofix: callback trả {ok:false} (vd sửa pose cần refit
+      // khớp + skin mà trang không có máy refit) thì ghi fail thật.
+      const r = await maybeAwait(ctx.fixPose(step.poseId));
+      if (r && r.ok === false) {
+        return { ok: false, detail: r.reason || r.detail || `không sửa được tư thế ${step.poseLabel || step.poseId}` };
+      }
+      return { ok: true, detail: (r && r.detail) || `Đã sửa tư thế ${step.poseLabel || step.poseId}` };
     }
     case 'recheck':
       return { ok: true, detail: 'Đã đo lại' };
@@ -675,6 +751,7 @@ export async function autoFix(ctx = {}, { onStep = null, signal = null, maxRound
       }
     }
     let executedAny = false;
+    let anySucceeded = false;
     if (fixSteps.length) {
       const runList = fixSteps.map((s) => ({
         label: s.label,
@@ -688,9 +765,16 @@ export async function autoFix(ctx = {}, { onStep = null, signal = null, maxRound
           executedAny = true;
           stepsLog.push({ id: s.id, label: s.label, ok: !!outcome.ok, detail: outcome.detail || '', round });
           if (!outcome.ok) addUnfixable(s.cause, outcome.detail || `Bước "${s.label}" thất bại.`);
-          // Đo lại sau mỗi bước bằng detectDeformation + runGates.
-          const m = await measureNow(ctx);
-          if (m) { detection = m.detection; gates = m.gates; }
+          else anySucceeded = true;
+          // Chỉ đo lại khi bước THÀNH CÔNG — bước thất bại không đổi được
+          // cổng nào (gates vẫn như cũ), đo lại chỉ tốn 1 lần Test Rig
+          // đầy đủ mỗi bước thất bại. Trước sửa này: soidown có 13 bước,
+          // mỗi bước đo lại toàn bộ cổng (150k verts) × 3 vòng ≈ 45 lần
+          // đo -> kẹt ở bước autofix > 428 s trong trình duyệt.
+          if (outcome.ok) {
+            const m = await measureNow(ctx);
+            if (m) { detection = m.detection; gates = m.gates; }
+          }
           return outcome;
         },
       }));
@@ -725,6 +809,10 @@ export async function autoFix(ctx = {}, { onStep = null, signal = null, maxRound
     // Không bước nào thực thi được trong vòng này -> lặp lại cũng vậy, dừng sớm.
     if (!executedAny && fixSteps.length === 0) break;
     if (!executedAny) break;
+    // Không bước nào THÀNH CÔNG trong vòng này -> kế hoạch vòng sau giống
+    // hệt (cùng cổng FAIL), các bước sẽ thất bại y hệt; dừng sớm thay vì
+    // đo lại toàn bộ cổng thêm 2 vòng nữa (xem chú thích ở đo-lại-trên).
+    if (!anySucceeded) break;
   }
 
   if (!fixed) {
@@ -735,14 +823,23 @@ export async function autoFix(ctx = {}, { onStep = null, signal = null, maxRound
     }
     if (gates && gates.pass !== true) {
       const failed = [];
-      if (!gates.testRig.pass) { failed.push(`Test Rig ${gates.testRig.score ?? '?'} < ${TEST_RIG_MIN}`); addUnfixable('skin-weight', `Test Rig ${gates.testRig.score ?? '?'} < ${TEST_RIG_MIN} sau ${roundsDone} vòng.`); }
-      if (!gates.mapping.pass) { failed.push(`Mapping ${gates.mapping.pct ?? '?'}% < ${MAPPING_MIN_PCT}%`); addUnfixable('mapping-fail', `Mapping ${gates.mapping.pct ?? '?'}% < ${MAPPING_MIN_PCT}% sau ${roundsDone} vòng.`); }
-      if (!gates.neck.pass) { failed.push('Neck-check FAIL'); addUnfixable('neck-fail', `Neck-check vẫn FAIL sau ${roundsDone} vòng.`); }
-      if (!gates.poses.pass) { failed.push(`Poses ${gates.poses.passed}/${gates.poses.total}`); addUnfixable('pose-fail', `Còn pose fail sau ${roundsDone} vòng: ${(gates.poses.failed || []).map((f) => f.label || f.id).join(', ')}.`); }
+      // VIDEOMOCAP-ALLPAGES 2026-12-01 (b): cổng chưa đo được (unmeasured)
+      // không phải FAIL — không ghi unfixable "vẫn FAIL sau N vòng" cho nó.
+      if (!gates.testRig.pass && !gates.testRig.unmeasured) { failed.push(`Test Rig ${gates.testRig.score ?? '?'} < ${TEST_RIG_MIN}`); addUnfixable('skin-weight', `Test Rig ${gates.testRig.score ?? '?'} < ${TEST_RIG_MIN} sau ${roundsDone} vòng.`); }
+      if (!gates.mapping.pass && !gates.mapping.unmeasured) { failed.push(`Mapping ${gates.mapping.pct ?? '?'}% < ${MAPPING_MIN_PCT}%`); addUnfixable('mapping-fail', `Mapping ${gates.mapping.pct ?? '?'}% < ${MAPPING_MIN_PCT}% sau ${roundsDone} vòng.`); }
+      if (!gates.neck.pass && !gates.neck.unmeasured) { failed.push('Neck-check FAIL'); addUnfixable('neck-fail', `Neck-check vẫn FAIL sau ${roundsDone} vòng.`); }
+      if (!gates.poses.pass && !gates.poses.unmeasured) { failed.push(`Poses ${gates.poses.passed}/${gates.poses.total}`); addUnfixable('pose-fail', `Còn pose fail sau ${roundsDone} vòng: ${(gates.poses.failed || []).map((f) => f.label || f.id).join(', ')}.`); }
       void failed;
     }
     if (!unfixable.length) {
-      addUnfixable('unknown', `Vẫn biến dạng sau ${roundsDone} vòng mà không rõ nguyên nhân từ số đo.`);
+      // VIDEOMOCAP-ALLPAGES 2026-12-01 (b): chưa xong chỉ vì cổng chưa đo
+      // được thì không ghi "không rõ nguyên nhân" — ghi rõ là chưa đo được.
+      const allUnmeasured = gates && ['testRig', 'mapping', 'neck', 'poses'].every((k) => !gates[k] || gates[k].pass || gates[k].unmeasured);
+      if (allUnmeasured && gates.unmeasured && gates.unmeasured.length) {
+        addUnfixable('gates-unmeasured', `Cổng chưa đo được sau ${roundsDone} vòng: ${gates.unmeasured.join(', ')} — không tính là biến dạng, cần mesh live để đo.`);
+      } else {
+        addUnfixable('unknown', `Vẫn biến dạng sau ${roundsDone} vòng mà không rõ nguyên nhân từ số đo.`);
+      }
     }
   }
 

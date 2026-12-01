@@ -1,0 +1,190 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title data-i18n="rgPageTitle">Auto Gen Rig AI Pro — Sinh Rig — Demo-Game3D</title>
+<link rel="stylesheet" href="../css/main.css">
+<script type="importmap">
+{ "imports": {
+  "three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js",
+  "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/"
+} }
+</script>
+<style>
+@media (max-width: 900px) { .viewer-layout { grid-template-columns: 1fr; } }
+#rg-dropzone { border: 2px dashed var(--border); border-radius: 10px; padding: 14px; text-align: center; color: var(--muted); font-size: 13px; }
+#rg-dropzone.drag, #rg-viewport.drag { border-color: var(--accent); background: rgba(79,140,255,.08); }
+.actions { display: flex; flex-wrap: wrap; gap: 8px; margin: 8px 0; }
+button.primary { background: var(--accent); color: #fff; border-color: var(--accent); }
+button.primary:disabled { opacity: .45; }
+.field-row { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin: 6px 0; }
+.field-row label { color: var(--muted); font-size: 13px; min-width: 110px; }
+.field-row select { flex: 1 1 140px; min-width: 120px; }
+table.measure { width: 100%; border-collapse: collapse; font-size: 12px; }
+table.measure th, table.measure td { border: 1px solid var(--border); padding: 5px 7px; text-align: left; vertical-align: top; word-break: break-word; }
+table.measure th { background: var(--panel2); }
+table.measure td.ok { color: var(--ok); font-weight: 600; }
+table.measure td.warn { color: #e0a030; font-weight: 600; }
+table.measure td.bad { color: #e05252; font-weight: 600; }
+pre.report { white-space: pre-wrap; word-break: break-word; font-size: 12px; background: var(--panel2); border-radius: 8px; padding: 10px; margin: 6px 0; max-height: 260px; overflow: auto; }
+#rg-fail-box { border: 2px solid #e05252; border-radius: 10px; padding: 12px; margin: 8px 0; background: rgba(224,82,82,.08); }
+#rg-fail-box h3 { color: #e05252; margin: 0 0 6px; font-size: 15px; }
+#rg-neck-note, #rg-verify-note { color: #e0a030; font-size: 13px; white-space: pre-wrap; word-break: break-word; }
+#rg-viewport { min-height: 320px; position: relative; height: 420px; overflow: hidden; background: #101218; border: 1px solid var(--border); border-radius: 10px; }
+#rg-empty-state { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; text-align: center; padding: 20px; z-index: 1; }
+@media (max-width: 900px) { #rg-viewport { height: 320px; } }
+#rg-viewport canvas { display: block; width: 100%; height: 100%; }
+.honesty { background: var(--panel2); border: 1px solid var(--border); border-radius: 8px; padding: 8px 10px; font-size: 13px; }
+#rg-status-line { font-size: 13px; margin: 6px 0; word-break: break-word; }
+.scroll-table { max-height: 320px; overflow: auto; }
+.calib-summary { font-size: 13px; font-weight: 600; }
+.calib-negative { color: #e05252; font-size: 13px; font-weight: 600; }
+#rg-calib-status { font-size: 13px; white-space: pre-wrap; word-break: break-word; }
+#rg-corrections { font-size: 13px; white-space: pre-wrap; word-break: break-word; }
+#rg-fix-box p, #rg-time-box p { font-size: 13px; margin: 4px 0; word-break: break-word; }
+</style>
+</head>
+<body>
+<header class="top">
+  <div class="logo">Demo<span>-Game3D</span></div>
+  <h1 data-i18n="rgHeading">Auto Gen Rig AI Pro — Sinh Rig</h1>
+  <button id="rg-btn-what" data-i18n="whatDoes">Công cụ này làm gì</button>
+  <span id="rg-char-status" class="status bad" data-i18n="notLoaded">Chưa tải nhân vật</span>
+  <button id="rg-btn-import" class="primary" data-i18n="rgImport">Nhập GLB / FBX / Blend</button>
+  <input type="file" id="rg-file-input" accept=".glb,.gltf,.fbx,.blend" hidden>
+  <div id="rg-what-box" style="display:none">
+    <p data-i18n="rgWhat1">Sinh rig đầy đủ trong trình duyệt: nhập mesh → đo landmark thật → hiệu chuẩn → đặt xương có hiệu chỉnh → dựng rig + skin → kiểm (Test Rig, mapping, cổ, 14 tư thế, sai số từng khớp mm) → vòng sửa tối đa N vòng → xuất GLB.</p>
+    <p class="muted" data-i18n="rgWhat2">Không API key, không model cloud, không tài khoản AutoClaw — đo và sinh rig bằng luật đo được trong trình duyệt.</p>
+  </div>
+</header>
+<div class="layout viewer-layout">
+  <div class="left-col">
+    <nav class="side">
+      <a href="animation.html">Hoạt ảnh</a>
+      <a href="autorig-genai.html">Auto Rig Pro Gen AI</a>
+      <a href="autorig-rig-generator.html" class="active">Auto Gen Rig AI Pro <span class="tag">MỚI</span></a>
+      <a href="../index.html">← Tất cả công cụ</a>
+    </nav>
+    <aside class="packs">
+      <h2 data-i18n="rgSettings">CÀI ĐẶT TRƯỚC KHI CHẠY (chọn 1 lần)</h2>
+      <div class="field-row"><label for="rg-profile-sel" data-i18n="rgProfile">Profile rig</label>
+        <select id="rg-profile-sel">
+          <option value="standard64" selected data-i18n="rgProfileStandard">Standard 64</option>
+          <option value="basic35" data-i18n="rgProfileBasic">Basic 35</option>
+          <option value="advanced133" data-i18n="rgProfileAdvanced">Advanced 133</option>
+        </select>
+      </div>
+      <div class="field-row"><label for="rg-form-sel" data-i18n="rgForm">Dạng cơ thể</label>
+        <select id="rg-form-sel">
+          <option value="auto" selected data-i18n="rgFormAuto">Tự đo từ mesh</option>
+          <option value="standard" data-i18n="rgFormHuman">Người 2 chân</option>
+          <option value="quadruped" data-i18n="rgFormQuad">Thú 4 chân</option>
+        </select>
+      </div>
+      <div class="field-row"><label for="rg-rounds-sel" data-i18n="rgRounds">Vòng sửa tối đa</label>
+        <select id="rg-rounds-sel">
+          <option value="1">1</option>
+          <option value="2">2</option>
+          <option value="3" selected>3</option>
+          <option value="4">4</option>
+          <option value="5">5</option>
+        </select>
+      </div>
+      <div id="rg-dropzone" data-i18n="rgDropHint">Kéo-thả file .glb / .fbx / .blend vào đây hoặc bấm Nhập ở trên</div>
+      <div class="actions"><button id="rg-btn-run" class="primary" data-i18n="rgRun" disabled>Sinh Rig</button></div>
+      <div id="rg-bar-slot"></div>
+      <p id="rg-status-line"></p>
+      <div id="rg-fail-box" style="display:none">
+        <h3 data-i18n="rgFailTitle">DỪNG Ở BƯỚC NÀY — KHÔNG GIẢ VỜ XONG</h3>
+        <p><b id="rg-fail-step"></b></p>
+        <p id="rg-fail-msg"></p>
+      </div>
+      <div id="rg-blend-box" style="display:none">
+        <h3 data-i18n="rgBlendTitle">File .blend — chỉ phân tích được header / block / tên</h3>
+        <p class="muted" data-i18n="rgBlendNote">Trình duyệt không đọc được geometry / rig / animation trong .blend.</p>
+        <pre class="report" id="rg-blend-report"></pre>
+      </div>
+    </aside>
+  </div>
+  <main class="workspace">
+    <div id="rg-viewport">
+      <div class="toolbar">
+        <button id="rg-btn-fit" data-i18n="fitModel">Vừa khít mô hình</button>
+        <span style="flex:1"></span>
+        <button id="rg-btn-import2" class="primary" data-i18n="rgImport">Nhập GLB / FBX / Blend</button>
+      </div>
+      <div id="rg-empty-state">
+        <h2 data-i18n="emptyTitle">Chưa tải mô hình</h2>
+        <p class="muted" data-i18n="localFilesNote">GLB · glTF · FBX · Tệp cục bộ nằm lại trong trình duyệt của bạn.</p>
+      </div>
+    </div>
+    <div>
+      <h3 style="margin:4px 0" data-i18n="rgLandmarks">LANDMARK ĐÃ ĐO</h3>
+      <p class="muted" id="rg-lm-meta" style="font-size:13px"></p>
+      <div class="scroll-table"><table class="measure">
+        <thead><tr><th data-i18n="rgLmName">Landmark</th><th data-i18n="rgLmPos">Vị trí (m)</th><th data-i18n="rgLmConf">Tin cậy</th><th data-i18n="rgLmMethod">Cách đo</th></tr></thead>
+        <tbody id="rg-lm-body"></tbody>
+      </table></div>
+    </div>
+    <div>
+      <h3 style="margin:4px 0" data-i18n="rgCalibration">BẢNG HIỆU CHUẨN</h3>
+      <p id="rg-calib-status"></p>
+      <p class="honesty" data-i18n="rgCalibNegative">Kết quả âm tính đã biết — đo landmark THUA tỉ lệ chiều cao cũ trên chibi nv2 (trung bình 19 khớp: đo 99,2 mm / tối đa 225,2 mm; cũ 66,6 mm / tối đa 102 mm). Bảng dưới hiện rõ điểm này, không giấu.</p>
+      <div id="rg-calib-box"><p class="muted">—</p></div>
+    </div>
+    <div>
+      <h3 style="margin:4px 0" data-i18n="rgJoints">XƯƠNG ĐÃ ĐẶT</h3>
+      <p class="muted" id="rg-joint-meta" style="font-size:13px"></p>
+      <p id="rg-corrections"></p>
+      <div class="scroll-table"><table class="measure">
+        <thead><tr><th data-i18n="rgJointName">Xương</th><th data-i18n="rgJointRole">Vai trò</th><th data-i18n="rgJointPos">Vị trí (m)</th><th data-i18n="rgJointSource">Nguồn</th></tr></thead>
+        <tbody id="rg-joint-body"></tbody>
+      </table></div>
+    </div>
+    <div>
+      <h3 style="margin:4px 0" data-i18n="rgGates">CỔNG KIỂM</h3>
+      <table class="measure">
+        <thead><tr><th data-i18n="rgGate">Cổng</th><th data-i18n="rgGateResult">Kết quả</th><th>Pass</th></tr></thead>
+        <tbody id="rg-gate-body"></tbody>
+      </table>
+      <p id="rg-neck-note"></p>
+      <p id="rg-verify-note"></p>
+    </div>
+    <div>
+      <h3 style="margin:4px 0" data-i18n="rgFixRounds">VÒNG SỬA</h3>
+      <div id="rg-fix-box"><p class="muted">—</p></div>
+    </div>
+    <div>
+      <h3 style="margin:4px 0" data-i18n="rgJointErrors">SAI SỐ ĐẶT KHỚP (mm) — SO VỚI RIG GỐC CỦA FILE NHẬP</h3>
+      <div id="rg-err-box"><p class="muted">—</p></div>
+    </div>
+    <div>
+      <h3 style="margin:4px 0" data-i18n="rgTimings">THỜI GIAN CHẠY TỪNG BƯỚC</h3>
+      <div id="rg-time-box"><p class="muted">—</p></div>
+    </div>
+    <div>
+      <h3 style="margin:4px 0" data-i18n="rgStepExport">Xuất GLB</h3>
+      <p class="muted" id="rg-export-info" style="font-size:13px"></p>
+      <p class="honesty" data-i18n="rgExportNote">GLB đã tải về kèm file JSON khớp + script Blender 5.1 bên dưới. File GLB xuất ra chỉ mang rig (không kèm clip) — clip Walk nằm ở trang Auto Rig Pro Gen AI.</p>
+      <div class="actions">
+        <button id="rg-btn-dl-glb" data-i18n="rgDownloadGlb" disabled>Tải lại GLB</button>
+        <button id="rg-btn-dl-json" data-i18n="rgDownloadJoints" disabled>Tải JSON khớp đã đo</button>
+      </div>
+      <p style="font-size:13px"><span data-i18n="rgDownloadScripts">Script Blender 5.1</span>:
+        <a href="../scripts/autorig_generate_rig_blender51.py" download>autorig_generate_rig_blender51.py</a>
+        <span id="rg-blender-status" class="status bad">—</span>
+      </p>
+      <p class="muted" style="font-size:13px" data-i18n="rgFbxNote">Trình duyệt không xuất FBX trực tiếp — muốn FBX thì mở file GLB đã xuất trong Blender 5.1 rồi chạy script trên (hoặc File → Export → FBX trong Blender).</p>
+    </div>
+    <p class="muted" data-i18n="orbitHint">Kéo để xoay · Cuộn để thu phóng · Kéo chuột phải để di chuyển</p>
+  </main>
+  <aside class="state">
+    <h2 data-i18n="rgHeading">Auto Gen Rig AI Pro — Sinh Rig</h2>
+    <p class="muted" style="font-size:13px" data-i18n="rgWhat2">Không API key, không model cloud, không tài khoản AutoClaw — đo và sinh rig bằng luật đo được trong trình duyệt.</p>
+  </aside>
+</div>
+<div id="toast"></div>
+<script type="module" src="../js/autorig-rig-generator.js"></script>
+</body>
+</html>

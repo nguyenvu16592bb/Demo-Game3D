@@ -106,6 +106,67 @@ export function eulerToQuatXYZ(deg) {
   ];
 }
 
+// Quaternion -> Euler angles (degrees) for a LISTED axis order — the exact
+// inverse of eulerToQuatOrdered(angles, order).
+// VIDEOMOCAP-ALLPAGES 2026-12-01: buildBVH (js/bvh-export.js) wrote Euler
+// XYZ values into Zrotation/Xrotation/Yrotation (ZXY) slots, so every BVH
+// it exported recomposed to a DIFFERENT rotation on re-import — measured
+// joint-angle error up to 81,6° (MonkForm knee_L), mean 4,6–9,1° on all 5
+// video-mocap clips. The fix converts XYZ -> ZXY here before writing.
+// Supported orders (the ones BVH files + this repo actually use):
+//   ['x','y','z'] R = Rx*Ry*Rz (THREE 'XYZ', same as quatToEulerXYZ),
+//   ['z','x','y'] R = Rz*Rx*Ry (repo BVH channels Zrotation Xrotation Yrotation),
+//   ['z','y','x'] R = Rz*Ry*Rx (Python pipeline + CMU files: Zrotation Yrotation Xrotation).
+// Any other order throws — a caller must not silently misread a file whose
+// order it cannot convert. Returns {x, y, z} (degrees, axis-named).
+export function quatToEulerOrdered(q, order) {
+  const [x, y, z, w] = quatNormalize(q);
+  const R = [
+    [1 - 2 * (y * y + z * z), 2 * (x * y - z * w), 2 * (x * z + y * w)],
+    [2 * (x * y + z * w), 1 - 2 * (x * x + z * z), 2 * (y * z - x * w)],
+    [2 * (x * z - y * w), 2 * (y * z + x * w), 1 - 2 * (x * x + y * y)],
+  ];
+  const key = (order || []).join('');
+  const clamp1 = (v) => Math.max(-1, Math.min(1, v));
+  if (key === 'xyz') {
+    const e = quatToEulerXYZ(q);
+    return { x: e[0], y: e[1], z: e[2] };
+  }
+  if (key === 'zxy') {
+    // R = Rz*Rx*Ry: R[2][1] = sin x.
+    const ex = Math.asin(clamp1(R[2][1]));
+    if (Math.abs(Math.cos(ex)) > 1e-6) {
+      return {
+        x: ex * RAD2DEG,
+        y: Math.atan2(-R[2][0], R[2][2]) * RAD2DEG,
+        z: Math.atan2(-R[0][1], R[1][1]) * RAD2DEG,
+      };
+    }
+    return { x: ex * RAD2DEG, y: Math.atan2(R[0][2], R[0][0]) * RAD2DEG, z: 0 };
+  }
+  if (key === 'zyx') {
+    // R = Rz*Ry*Rx: R[2][0] = -sin y.
+    const ey = Math.asin(clamp1(-R[2][0]));
+    if (Math.abs(Math.cos(ey)) > 1e-6) {
+      return {
+        x: Math.atan2(R[2][1], R[2][2]) * RAD2DEG,
+        y: ey * RAD2DEG,
+        z: Math.atan2(R[1][0], R[0][0]) * RAD2DEG,
+      };
+    }
+    return { x: Math.atan2(-R[1][2], R[1][1]) * RAD2DEG, y: ey * RAD2DEG, z: 0 };
+  }
+  throw new Error(`quatToEulerOrdered: unsupported order "${(order || []).join(',')}" (supported: xyz, zxy, zyx)`);
+}
+
+// Quaternion -> Euler ZXY degrees as [x, y, z] (array shape matches the
+// local quatToEulerZXY helpers in js/videomocap-mixer.js,
+// js/fbx-to-bvh-app.js and js/mocap-ai-fixer.js). R = Rz*Rx*Ry.
+export function quatToEulerZXY(q) {
+  const e = quatToEulerOrdered(q, ['z', 'x', 'y']);
+  return [e.x, e.y, e.z];
+}
+
 const IDENTITY_QUAT = [0, 0, 0, 1];
 
 // Euler angles in degrees, composed in the LISTED axis order:
@@ -287,15 +348,15 @@ export function quadSpineTwistMax(procClip) {
 // UniRig 34/46, soidown hind legs), and the play guard re-runs the arm
 // adaptation for the upper limbs; calf tracks ride the same axis.
 // Effective gait kind of a procedural clip: the authored `kind` when
-// present, else the locomotion params' kind. Locomotion clips
-// (js/autogen-locomotion.js generateLocomotionClip) carry NO `kind` —
-// only `locomotion: true` + `params.kind` ('walk'/'run'). Without this,
-// addKneeBendTracks (below) and — in the page wrappers — the elbow-bend
-// injection in js/ba-real.js adaptClipToRig both skip locomotion clips,
-// so an Auto Gen — Locomotion Walk/Run plays with straight elbows and
-// straight knees while the pack Walk/Run bends both. Mocap clips from
-// files have neither field and return null (their baked motion is used
-// as-is — no gait can be inferred from them here).
+// present, else the locomotion params' kind. Locomotion clips USED to
+// carry NO `kind` — only `locomotion: true` + `params.kind` ('walk'/
+// 'run') — so addKneeBendTracks (below) and the elbow-bend injection in
+// js/ba-real.js adaptClipToRig both skipped them. generateLocomotionClip
+// (js/autogen-locomotion.js) now returns kind at the top level too
+// (AUTOGEN-POSROT 2026-12-01); the params.kind fallback below is kept so
+// older saved/serialised locomotion clips without .kind still bend.
+// Mocap clips from files have neither field and return null (their baked
+// motion is used as-is — no gait can be inferred from them here).
 export function effectiveClipKind(procClip) {
   if (!procClip) return null;
   if (typeof procClip.kind === 'string' && procClip.kind) return procClip.kind;

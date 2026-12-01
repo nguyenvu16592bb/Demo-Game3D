@@ -1,0 +1,166 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title data-i18n="argPageTitle">Auto Rig Pro Gen AI — Rig không đoán xương — Demo-Game3D</title>
+<link rel="stylesheet" href="../css/main.css">
+<script type="importmap">
+{ "imports": {
+  "three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js",
+  "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/"
+} }
+</script>
+<style>
+@media (max-width: 900px) { .viewer-layout { grid-template-columns: 1fr; } }
+#dropzone { border: 2px dashed var(--border); border-radius: 10px; padding: 14px; text-align: center; color: var(--muted); font-size: 13px; }
+#dropzone.drag, #viewport.drag { border-color: var(--accent); background: rgba(79,140,255,.08); }
+.actions { display: flex; flex-wrap: wrap; gap: 8px; margin: 8px 0; }
+button.primary { background: var(--accent); color: #fff; border-color: var(--accent); }
+button.primary:disabled { opacity: .45; }
+.field-row { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin: 6px 0; }
+.field-row label { color: var(--muted); font-size: 13px; min-width: 110px; }
+.field-row select { flex: 1 1 140px; min-width: 120px; }
+table.measure { width: 100%; border-collapse: collapse; font-size: 12px; }
+table.measure th, table.measure td { border: 1px solid var(--border); padding: 5px 7px; text-align: left; vertical-align: top; word-break: break-word; }
+table.measure th { background: var(--panel2); }
+table.measure td.ok { color: var(--ok); font-weight: 600; }
+table.measure td.warn { color: #e0a030; font-weight: 600; }
+table.measure td.bad { color: #e05252; font-weight: 600; }
+pre.report { white-space: pre-wrap; word-break: break-word; font-size: 12px; background: var(--panel2); border-radius: 8px; padding: 10px; margin: 6px 0; max-height: 260px; overflow: auto; }
+#fail-box { border: 2px solid #e05252; border-radius: 10px; padding: 12px; margin: 8px 0; background: rgba(224,82,82,.08); }
+#fail-box h3 { color: #e05252; margin: 0 0 6px; font-size: 15px; }
+#stiff-warn, #neck-note, #verify-note { color: #e0a030; font-size: 13px; white-space: pre-wrap; word-break: break-word; }
+#viewport { min-height: 320px; position: relative; }
+#viewport canvas { display: block; width: 100%; height: 100%; }
+.honesty { background: var(--panel2); border: 1px solid var(--border); border-radius: 8px; padding: 8px 10px; font-size: 13px; }
+#status-line { font-size: 13px; margin: 6px 0; word-break: break-word; }
+.scroll-table { max-height: 320px; overflow: auto; }
+</style>
+</head>
+<body>
+<header class="top">
+  <div class="logo">Demo<span>-Game3D</span></div>
+  <h1 data-i18n="argHeading">Auto Rig Pro Gen AI</h1>
+  <button id="btn-what" data-i18n="whatDoes">Công cụ này làm gì</button>
+  <span id="char-status" class="status bad" data-i18n="notLoaded">Chưa tải nhân vật</span>
+  <button id="btn-import" class="primary" data-i18n="argImport">Nhập GLB / FBX / Blend</button>
+  <input type="file" id="file-input" accept=".glb,.gltf,.fbx,.blend" hidden>
+  <div id="what-box" style="display:none">
+    <p data-i18n="argWhat1">Đo landmark thật từ hình học mesh rồi mới đặt xương: 1 nút chạy hết từ đầu tới cuối.</p>
+    <p class="muted" data-i18n="argWhat2">Chạy hoàn toàn trong trình duyệt theo luật đo được. Không API key, không model cloud, không tài khoản AutoClaw.</p>
+  </div>
+</header>
+<div class="layout viewer-layout">
+  <div class="left-col">
+    <nav class="side">
+      <a href="animation.html">Hoạt ảnh</a>
+      <a href="animation-spline.html">Animation Spline</a>
+      <a href="autorig-genai.html" class="active">Auto Rig Pro Gen AI <span class="tag">MỚI</span></a>
+      <a href="../index.html">← Tất cả công cụ</a>
+    </nav>
+    <aside class="packs">
+      <h2 data-i18n="argSettings">CÀI ĐẶT TRƯỚC KHI CHẠY (chọn 1 lần)</h2>
+      <div class="field-row"><label for="profile-sel" data-i18n="argProfile">Profile rig</label>
+        <select id="profile-sel">
+          <option value="standard64" selected data-i18n="argProfileStandard">Standard 64</option>
+          <option value="basic35" data-i18n="argProfileBasic">Basic 35</option>
+          <option value="advanced133" data-i18n="argProfileAdvanced">Advanced 133</option>
+        </select>
+      </div>
+      <div class="field-row"><label for="fps-sel" data-i18n="argFps">FPS khi bake clip</label>
+        <select id="fps-sel"><option value="24">24</option><option value="30" selected>30</option><option value="60">60</option></select>
+      </div>
+      <div class="field-row"><label for="form-sel" data-i18n="argForm">Dạng cơ thể</label>
+        <select id="form-sel">
+          <option value="auto" selected data-i18n="argFormAuto">Tự đo từ mesh</option>
+          <option value="standard" data-i18n="argFormHuman">Người 2 chân</option>
+          <option value="quadruped" data-i18n="argFormQuad">Thú 4 chân</option>
+        </select>
+      </div>
+      <div id="dropzone" data-i18n="argDropHint">Kéo-thả file .glb / .fbx / .blend vào đây hoặc bấm Nhập ở trên</div>
+      <div class="actions"><button id="btn-run" class="primary" data-i18n="argRun" disabled>Auto Rig Pro Gen AI</button></div>
+      <div id="bar-slot"></div>
+      <p id="status-line"></p>
+      <div id="fail-box" style="display:none">
+        <h3 data-i18n="argFailTitle">DỪNG Ở BƯỚC NÀY — KHÔNG GIẢ VỜ XONG</h3>
+        <p><b id="fail-step"></b></p>
+        <p id="fail-msg"></p>
+      </div>
+      <div id="blend-box" style="display:none">
+        <h3 data-i18n="argBlendTitle">File .blend — chỉ phân tích được header / block / tên</h3>
+        <p class="muted" data-i18n="argBlendNote">Trình duyệt không đọc được geometry / rig / animation trong .blend.</p>
+        <pre class="report" id="blend-report"></pre>
+      </div>
+    </aside>
+  </div>
+  <main class="workspace">
+    <div id="viewport">
+      <div class="toolbar">
+        <button id="btn-fit" data-i18n="fitModel">Vừa khít mô hình</button>
+        <span style="flex:1"></span>
+        <button id="btn-import2" class="primary" data-i18n="argImport">Nhập GLB / FBX / Blend</button>
+      </div>
+      <div id="empty-state">
+        <h2 data-i18n="emptyTitle">Chưa tải mô hình</h2>
+        <p class="muted" data-i18n="localFilesNote">GLB · glTF · FBX · Tệp cục bộ nằm lại trong trình duyệt của bạn.</p>
+      </div>
+    </div>
+    <div>
+      <h3 style="margin:4px 0" data-i18n="argViewport">XEM TRƯỚC FILE GLB ĐÃ XUẤT (đọc lại độc lập)</h3>
+      <div class="actions">
+        <button id="btn-play" class="primary" data-i18n="argPlay">Phát clip Walk</button>
+        <button id="btn-stop" data-i18n="argStop">Dừng</button>
+      </div>
+    </div>
+    <div>
+      <h3 style="margin:4px 0" data-i18n="argLandmarks">LANDMARK ĐÃ ĐO</h3>
+      <p class="muted" id="lm-meta" style="font-size:13px"></p>
+      <div class="scroll-table"><table class="measure">
+        <thead><tr><th data-i18n="argLmName">Landmark</th><th data-i18n="argLmPos">Vị trí (m)</th><th data-i18n="argLmConf">Tin cậy</th><th data-i18n="argLmMethod">Cách đo</th></tr></thead>
+        <tbody id="lm-body"></tbody>
+      </table></div>
+    </div>
+    <div>
+      <h3 style="margin:4px 0" data-i18n="argGates">CỔNG KIỂM</h3>
+      <table class="measure">
+        <thead><tr><th data-i18n="argGate">Cổng</th><th data-i18n="argGateResult">Kết quả</th><th>Pass</th></tr></thead>
+        <tbody id="gate-body"></tbody>
+      </table>
+      <p id="neck-note"></p>
+      <p id="verify-note"></p>
+    </div>
+    <div>
+      <h3 style="margin:4px 0" data-i18n="argArmSwing">VUNG TAY (clip Walk)</h3>
+      <div id="swing-box"><p class="muted">—</p></div>
+      <p id="stiff-warn"></p>
+    </div>
+    <div>
+      <h3 style="margin:4px 0" data-i18n="argClipBake">CLIP ĐÃ BAKE</h3>
+      <div id="clip-box"><p class="muted">—</p></div>
+    </div>
+    <div>
+      <h3 style="margin:4px 0" data-i18n="argStepExport">Xuất GLB</h3>
+      <p class="muted" id="export-info" style="font-size:13px"></p>
+      <p class="honesty" data-i18n="argExportNote">GLB đã tải về kèm file JSON khớp + script Blender 5.1 bên dưới.</p>
+      <div class="actions">
+        <button id="btn-dl-glb" data-i18n="argDownloadGlb" disabled>Tải lại GLB</button>
+        <button id="btn-dl-json" data-i18n="argDownloadJoints" disabled>Tải JSON khớp đã đo</button>
+      </div>
+      <p style="font-size:13px"><span data-i18n="argDownloadScripts">Script Blender 5.1</span>:
+        <a href="../scripts/rebuild_rig_blender51.py" download>rebuild_rig_blender51.py</a> ·
+        <a href="../scripts/fix_arm_rig_blender51.py" download>fix_arm_rig_blender51.py</a> ·
+        <a href="../scripts/check_arm_rig_blender51.py" download>check_arm_rig_blender51.py</a>
+      </p>
+    </div>
+    <p class="muted" data-i18n="orbitHint">Kéo để xoay · Cuộn để thu phóng · Kéo chuột phải để di chuyển</p>
+  </main>
+  <aside class="state">
+    <h2 data-i18n="argHeading">Auto Rig Pro Gen AI</h2>
+    <p class="muted" style="font-size:13px" data-i18n="argWhat2">Chạy hoàn toàn trong trình duyệt theo luật đo được. Không API key, không model cloud, không tài khoản AutoClaw.</p>
+  </aside>
+</div>
+<div id="toast"></div>
+<script type="module" src="../js/autorig-genai.js"></script>
+</body>
+</html>

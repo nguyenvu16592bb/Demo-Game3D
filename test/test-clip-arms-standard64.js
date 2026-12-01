@@ -11,13 +11,14 @@
 //     FK-predicted wrist travel (walk 0.359 m vs 0.36 predicted, run 0.55 m,
 //     attack fist +0.446 m FORWARD at u=0.5);
 //   * the REAL remaining local bug was the Auto Gen — Locomotion path:
-//     generateLocomotionClip returns NO `kind` (only params.kind), so
-//     adaptClipToRig skipped the elbow-bend injection and addKneeBendTracks
-//     skipped the knee bend — locomotion Walk played with straight elbows
-//     (foreArm 0 deg) and straight knees (knee=false), wrist 0.38 m vs
-//     0.44 m after the fix. Fixed by effectiveClipKind() in
-//     js/clip-tracks.js + kind normalisation in the play wrappers
-//     (tools/animation.html, tools/advanced-animation.html).
+//     generateLocomotionClip returned NO `kind` (only params.kind), so
+//     adaptClipToRig skipped the elbow-bend injection — locomotion Walk
+//     played with straight elbows (foreArm 0 deg) and straight knees.
+//     effectiveClipKind() in js/clip-tracks.js + kind normalisation in
+//     the play wrappers (tools/animation.html, tools/advanced-animation.html)
+//     worked around it; AUTOGEN-POSROT (2026-12-01) fixed it at the root —
+//     the generator now returns kind at the top level — and this test
+//     pins the root fix (section F) instead of the workaround.
 // This test pins the fixed behaviour in pure Node (FK through the real
 // nv3 joint positions, measured in the browser 2026-11-30 — see below).
 // Run: node test/test-clip-arms-standard64.js (writes test-clip-arms-standard64.json).
@@ -202,34 +203,46 @@ const measured = {};
   }
 }
 
-// ---------- F. locomotion kind hole (the fix) ----------
+// ---------- F. locomotion kind (root fix, AUTOGEN-POSROT 2026-12-01) ----------
+// generateLocomotionClip used to return NO `kind` (only params.kind), so
+// adaptClipToRig skipped the elbow-bend injection and the locomotion Walk
+// played with straight elbows (foreArm 0 deg) — the wrappers worked around
+// it by normalising a copy ({...clip, kind: params.kind}). The generator
+// now returns kind at the top level, so the direct play pipeline injects
+// the elbow; the params.kind fallback in effectiveClipKind() is kept for
+// older kind-less clips (a kind-less copy below still loses the elbow in
+// adaptClipToRig, while addKneeBendTracks still recovers the knee via the
+// fallback — that asymmetry is pinned here, not hidden).
 {
   const locoWalk = generateLocomotionClip({ kind: 'walk', speed: 1.4, strideLength: 0.6, height: 1 });
   const locoRun = generateLocomotionClip({ kind: 'run', speed: 3.0, strideLength: 0.6, height: 1 });
-  check('loco: generated clip has NO kind field (the hole)', locoWalk.kind === undefined && locoWalk.locomotion === true && locoWalk.params.kind === 'walk');
-  check('loco: effectiveClipKind reads params.kind', effectiveClipKind(locoWalk) === 'walk' && effectiveClipKind(locoRun) === 'run');
+  check('loco: generated clip HAS kind at the top level (root fix)', locoWalk.kind === 'walk' && locoWalk.locomotion === true && locoWalk.params.kind === 'walk');
+  check('loco: effectiveClipKind reads kind (params.kind fallback kept)', effectiveClipKind(locoWalk) === 'walk' && effectiveClipKind(locoRun) === 'run' && effectiveClipKind({ locomotion: true, params: { kind: 'run' } }) === 'run');
   check('loco: effectiveClipKind prefers authored kind, null otherwise', effectiveClipKind(clip('basic_walk')) === 'walk' && effectiveClipKind({}) === null && effectiveClipKind(null) === null);
-  check('loco: addKneeBendTracks adds calf tracks to a kind-less locomotion clip', (() => {
+  check('loco: addKneeBendTracks adds calf tracks to a locomotion clip', (() => {
     const out = addKneeBendTracks(locoWalk);
     return out !== locoWalk && hasTrack(out, 'calfL') && hasTrack(out, 'calfR');
   })());
   check('loco: addKneeBendTracks does not mutate the locomotion clip', (() => {
     const before = JSON.stringify(locoWalk.tracks);
     addKneeBendTracks(locoWalk);
-    return JSON.stringify(locoWalk.tracks) === before && locoWalk.kind === undefined;
+    return JSON.stringify(locoWalk.tracks) === before && locoWalk.kind === 'walk';
   })());
-  // Wrapper-equivalent normalisation: {...clip, kind: params.kind}
-  const normWalk = { ...locoWalk, kind: locoWalk.params.kind };
-  const played = playPipeline(normWalk);
-  check('loco: normalised walk gains elbow tracks (foreArm peak 19.9 deg)', Math.abs(peakOf(played, 'foreArmL') - 19.9) < 0.3 && Math.abs(peakOf(played, 'foreArmR') - 19.9) < 0.3);
-  check('loco: normalised walk gains calf tracks', hasTrack(played, 'calfL') && hasTrack(played, 'calfR'));
-  check('loco: normalisation is on a copy — the record keeps no kind', locoWalk.kind === undefined);
-  const rawTravel = wristTravel(locoWalk); // raw: no elbow/knee (adapt skips injections without kind)
-  const normTravel = wristTravel(normWalk);
-  measured.locomotionWalk = { rawHLz: +rawTravel.HLz.toFixed(3), fixedHLz: +normTravel.HLz.toFixed(3) };
-  check('loco: fixed walk wrist travel exceeds raw (elbow adds reach)', normTravel.HLz > rawTravel.HLz + 0.03, `raw=${rawTravel.HLz.toFixed(3)} fixed=${normTravel.HLz.toFixed(3)}`);
+  // Direct play pipeline (no wrapper normalisation needed any more).
+  const played = playPipeline(locoWalk);
+  check('loco: direct walk gains elbow tracks (foreArm peak 19.9 deg)', Math.abs(peakOf(played, 'foreArmL') - 19.9) < 0.3 && Math.abs(peakOf(played, 'foreArmR') - 19.9) < 0.3);
+  check('loco: direct walk gains calf tracks', hasTrack(played, 'calfL') && hasTrack(played, 'calfR'));
+  // Regression pin for the old hole: a kind-less copy (as the generator
+  // used to emit) still loses the elbow in adaptClipToRig.
+  const kindless = { ...locoWalk, kind: undefined };
+  check('loco: kind-less copy loses the elbow in adaptClipToRig (old hole, pinned)', peakOf(adaptClipToRig(kindless, STD_AXES), 'foreArmL') === 0);
+  check('loco: kind-less copy still gains calf via effectiveClipKind fallback', hasTrack(addKneeBendTracks(kindless), 'calfL'));
+  const fixedTravel = wristTravel(locoWalk);
+  const holeTravel = wristTravel(kindless);
+  measured.locomotionWalk = { rawHLz: +holeTravel.HLz.toFixed(3), fixedHLz: +fixedTravel.HLz.toFixed(3) };
+  check('loco: fixed walk wrist travel exceeds kind-less (elbow adds reach)', fixedTravel.HLz > holeTravel.HLz + 0.03, `hole=${holeTravel.HLz.toFixed(3)} fixed=${fixedTravel.HLz.toFixed(3)}`);
   check('loco: fixed run gains elbow + calf tracks', (() => {
-    const p = playPipeline({ ...locoRun, kind: locoRun.params.kind });
+    const p = playPipeline(locoRun);
     return hasTrack(p, 'foreArmL') && hasTrack(p, 'calfL');
   })());
 }
