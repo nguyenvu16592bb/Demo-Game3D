@@ -12,6 +12,8 @@ import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { GLTFExporter } from 'three/addons/exporters/GLTFExporter.js';
 import { loadCharacterFile } from './import.js';
+import { fitDistanceForSphere, zoomLimitsFor } from './viewer-fit.js';
+import { parseFbxUnitScale, metersFromRawHeight, describeUnitBasis } from './basicrig-units.js';
 import { generateRig, skinWeights, checkNeckHeadGeometry } from './rig.js';
 import { computeNeckAutofix } from './neck-autofix.js';
 import { measureTestRig } from './testrig-measure.js';
@@ -50,6 +52,13 @@ const S = {
   file: null, object: null, stats: null,
   rigged: false, // imported file already has a real skeleton
   bbox: null, height: 1, feetY: 0, cx: 0, cz: 0,
+  // Display height in metres (converted from raw bbox units — see
+  // basicrig-units.js) + parsed FBX unit headers. S.height stays in RAW
+  // scene units: every geometry/rig computation uses raw units, so a
+  // 100-unit Mixamo file rigs exactly like a 1.8 m one; only labels change.
+  heightMeters: null, unitInfo: null, unitBasis: null,
+  // Camera fit (bounding sphere), set by frameCamera() on import.
+  fitDistance: 0, fitRadius: 0, fitCenter: null,
   worldPositions: [], // full mesh positions (world == charGroup space)
   sampledWorld: [], // <= 4000 evenly sampled world positions
   rig: null, // generateRig() output (positions in RIG space)
@@ -200,6 +209,11 @@ function log(msg) {
 }
 function setResult(id, html) { $(id).innerHTML = html; }
 function setStatus(t) { $('br-status').textContent = t; }
+// Display height: metres when the unit conversion is known, otherwise raw
+// scene units (never a guessed "m"). Geometry always uses S.height (raw).
+function fmtHeight() {
+  return S.heightMeters != null ? `${S.heightMeters.toFixed(2)} m` : `${S.height.toFixed(2)} đơn vị`;
+}
 
 // ---------------- viewport ----------------
 const viewport = $('br-viewport');
@@ -212,11 +226,14 @@ const camera = new THREE.PerspectiveCamera(45, 1, 0.01, 100);
 camera.position.set(0.9, 1.15, 1.7);
 const controls = new OrbitControls(camera, renderer.domElement);
 controls.target.set(0, 0.55, 0);
+// Keep the orbit target near the model so panning cannot lose it.
+controls.addEventListener('change', clampTarget);
 scene.add(new THREE.HemisphereLight(0xffffff, 0x334455, 1.1));
 const dirLight = new THREE.DirectionalLight(0xffffff, 1.6);
 dirLight.position.set(2, 3, 2);
 scene.add(dirLight);
-scene.add(new THREE.GridHelper(4, 20, 0x445566, 0x223344));
+const grid = new THREE.GridHelper(4, 20, 0x445566, 0x223344);
+scene.add(grid);
 const charGroup = new THREE.Group();
 scene.add(charGroup);
 const markerGroup = new THREE.Group();
@@ -232,7 +249,10 @@ function resizeViewport() {
   camera.aspect = w / h;
   camera.updateProjectionMatrix();
 }
-new ResizeObserver(resizeViewport).observe(viewport);
+// Resize re-fits: on a narrow screen the horizontal half-angle is the
+// limiting one, so the fit distance must grow (see viewer-fit.js) —
+// otherwise a model that fit at 1280 px overflows at 390 px.
+new ResizeObserver(() => { resizeViewport(); ensureFramed(); }).observe(viewport);
 resizeViewport();
 
 let lastFrame = performance.now();
@@ -280,11 +300,76 @@ function collectWorldPositions() {
   S.worldPositions = out;
   S.sampledWorld = sampledPositions(out);
 }
+// Default view direction (3/4 front, slightly above) — same as js/viewer.js.
+const FIT_DIR = new THREE.Vector3(0.55, 0.27, 0.79).normalize();
 function frameCamera() {
   if (!S.bbox) return;
-  const c = [(S.bbox.min[0] + S.bbox.max[0]) / 2, (S.bbox.min[1] + S.bbox.max[1]) / 2, (S.bbox.min[2] + S.bbox.max[2]) / 2];
-  controls.target.set(c[0], c[1], c[2]);
-  camera.position.set(c[0] + 0.9, c[1] + 0.6, c[2] + 1.7);
+  // Bounding SPHERE (not a fixed offset): the old code put the camera at
+  // centre + (0.9, 0.6, 1.7) — ~2.0 units away whatever the model size —
+  // so a 100-unit Mixamo file filled the frame with one close-up of the
+  // robe, and even a 1.8 m file was cropped top/bottom. The fit distance
+  // now comes from the real sphere radius + fov + aspect (viewer-fit.js),
+  // and zoom is bounded so the camera can never enter the mesh or shrink
+  // the model to a dot. The model's own scale is never touched.
+  const box = new THREE.Box3(
+    new THREE.Vector3(S.bbox.min[0], S.bbox.min[1], S.bbox.min[2]),
+    new THREE.Vector3(S.bbox.max[0], S.bbox.max[1], S.bbox.max[2]));
+  const sphere = box.isEmpty()
+    ? new THREE.Sphere(new THREE.Vector3(0, 0.6, 0), 0.5)
+    : box.getBoundingSphere(new THREE.Sphere());
+  const center = sphere.center;
+  const radius = Math.max(sphere.radius, 0.05);
+  applyFit(center, radius);
+  // Grid under the feet, scaled to the model (was a fixed 4-unit grid —
+  // invisible under a 100-unit model, oversized for a 1 m one).
+  grid.position.y = S.feetY;
+  grid.scale.setScalar(Math.max(1, radius / 2));
+}
+// Apply a bounding-sphere fit: distance + zoom limits + near/far follow
+// the model scale. Shared by frameCamera() (import / "Vừa khít").
+function applyFit(center, radius) {
+  const fit = fitDistanceForSphere(radius, camera.fov, camera.aspect);
+  const { min, max } = zoomLimitsFor(radius, fit);
+  S.fitRadius = radius;
+  S.fitCenter = center.clone();
+  S.fitDistance = fit;
+  controls.minDistance = min;
+  controls.maxDistance = max;
+  camera.near = Math.max(0.001, min * 0.02);
+  camera.far = Math.max(1000, max * 4);
+  camera.updateProjectionMatrix();
+  camera.position.copy(center).addScaledVector(FIT_DIR, fit);
+  controls.target.copy(center);
+  controls.update();
+}
+// Pull the camera back just enough to frame the whole model — only ever
+// zooms OUT, never yanks a deliberate close-up inward. Called on resize.
+function ensureFramed() {
+  if (!S.fitRadius || !S.fitCenter) return;
+  const fit = fitDistanceForSphere(S.fitRadius, camera.fov, camera.aspect);
+  const { min, max } = zoomLimitsFor(S.fitRadius, fit);
+  S.fitDistance = fit;
+  controls.minDistance = min;
+  controls.maxDistance = max;
+  camera.near = Math.max(0.001, min * 0.02);
+  camera.far = Math.max(1000, max * 4);
+  camera.updateProjectionMatrix();
+  const dist = camera.position.distanceTo(controls.target);
+  if (dist >= fit * 0.999) return;
+  const dir = camera.position.clone().sub(controls.target);
+  if (dir.lengthSq() < 1e-8) dir.copy(FIT_DIR);
+  dir.normalize();
+  camera.position.copy(controls.target).addScaledVector(dir, fit);
+  controls.update();
+}
+// Keep the orbit target near the model so panning cannot lose it.
+function clampTarget() {
+  if (!S.fitRadius || !S.fitCenter) return;
+  const maxOff = S.fitRadius * 2;
+  const off = controls.target.clone().sub(S.fitCenter);
+  if (off.length() > maxOff) {
+    controls.target.copy(S.fitCenter).addScaledVector(off.normalize(), maxOff);
+  }
 }
 
 // ---------------- import + Step 1 ----------------
@@ -293,7 +378,8 @@ function clearCharacter() {
     while (g.children.length) g.remove(g.children[0]);
   }
   Object.assign(S, {
-    object: null, stats: null, rigged: false, rig: null, worldJoints: {},
+    object: null, stats: null, rigged: false, heightMeters: null, unitInfo: null, unitBasis: null,
+    fitDistance: 0, fitRadius: 0, fitCenter: null, rig: null, worldJoints: {},
     bones: {}, boneOrder: [], skeleton: null, skinnedMeshes: [], skin: null,
     skinAdjacency: null, neckFixed: false, testRig: null, manualBones: [],
     ikChains: {}, poseTracks: {}, clip: null, playing: false, playTime: 0,
@@ -336,13 +422,36 @@ async function onImportFile(file) {
       S.bakeReport = bakeReport;
     } else {
       charGroup.add(object);
+      // Imported rig: record the bone list NOW (same traverse as Bind
+      // step 3) so currentJoints()/resolveChain() work right after import.
+      // The IK-report button is already enabled for rigged files
+      // (updateHumanButtons: hasRig = S.rigged), but before this fix
+      // S.boneOrder was [] until Bind, so the report always answered
+      // "Chưa có rig" on an already-rigged file. Bind re-populates these
+      // idempotently later; onGenerateRig resets them for a new rig.
+      const bones = [];
+      object.traverse((o) => { if (o.isBone) bones.push(o); });
+      S.boneOrder = bones.map((b) => b.name);
+      S.bones = {};
+      for (const b of bones) S.bones[b.name] = b;
     }
     charGroup.updateMatrixWorld(true);
     computeBBox();
+    // Display units (labels only — S.height stays raw for all geometry):
+    // parse the FBX GlobalSettings headers for real, then convert the raw
+    // bbox height to metres with the measured range rule (basicrig-units.js).
+    // Never throws: a parse failure just leaves the height as raw units.
+    try {
+      const kind = /\.glb$/i.test(file.name) ? 'glb' : /\.fbx$/i.test(file.name) ? 'fbx' : 'other';
+      if (kind === 'fbx') S.unitInfo = parseFbxUnitScale(await file.arrayBuffer());
+      const conv = metersFromRawHeight(S.height, kind, S.unitInfo);
+      S.heightMeters = conv.meters;
+      S.unitBasis = conv.basis;
+    } catch { /* keep raw units */ }
     collectWorldPositions();
     frameCamera();
-    setStatus(`${file.name} — ${stats.verts.toLocaleString()} đỉnh · ${stats.tris.toLocaleString()} tris · cao ${S.height.toFixed(2)} m${S.rigged ? ` · đã rig (${stats.bones.length} xương)` : ' · chưa rig'}`);
-    setResult('br-step1-result', `Đã nhập <b>${file.name}</b> (${stats.meshes} mesh, ${stats.verts.toLocaleString()} đỉnh, cao ${S.height.toFixed(2)} m). Bấm “Chạy kiểm tra chuẩn bị”.`);
+    setStatus(`${file.name} — ${stats.verts.toLocaleString()} đỉnh · ${stats.tris.toLocaleString()} tris · cao ${fmtHeight()}${S.rigged ? ` · đã rig (${stats.bones.length} xương)` : ' · chưa rig'}`);
+    setResult('br-step1-result', `Đã nhập <b>${file.name}</b> (${stats.meshes} mesh, ${stats.verts.toLocaleString()} đỉnh, cao ${fmtHeight()} — ${describeUnitBasis(S.unitBasis, S.height, S.unitInfo)}). Bấm “Chạy kiểm tra chuẩn bị”.`);
     updateButtons();
   } catch (err) {
     setStatus('Lỗi nhập file');
@@ -455,7 +564,7 @@ function onGenerateRig(profileId) {
   S.bones = {}; S.boneOrder = []; S.skeleton = null; S.skinnedMeshes = [];
   buildMarkers();
   fillBoneSelects();
-  setResult('br-step2-result', `<b>${rig.label}:</b> ${rig.jointCount} khớp đã đặt theo tỉ lệ chiều cao (${S.height.toFixed(2)} m). Kéo chấm cam để chỉnh khớp (Mirror đang ${$('br-mirror').checked ? 'BẬT' : 'TẮT'}). Bấm “Generate Control Rig” để có tay cầm IK, hoặc Bind ở Bước 3.`);
+  setResult('br-step2-result', `<b>${rig.label}:</b> ${rig.jointCount} khớp đã đặt theo tỉ lệ chiều cao (${fmtHeight()}). Kéo chấm cam để chỉnh khớp (Mirror đang ${$('br-mirror').checked ? 'BẬT' : 'TẮT'}). Bấm “Generate Control Rig” để có tay cầm IK, hoặc Bind ở Bước 3.`);
   log(`Bước 2: ${rig.label} — ${rig.jointCount} khớp.`);
   updateButtons();
   return rig;
@@ -2398,6 +2507,7 @@ $('btn-br-play').onclick = () => {
   if (S.playing) { S.playStart = performance.now(); $('btn-br-play').textContent = '⏸ Tạm dừng'; }
   else stopPlayback();
 };
+$('btn-br-fit').onclick = () => frameCamera();
 $('btn-br-stop').onclick = () => { S.playTime = 0; stopPlayback(); updateTimelineUI(); };
 $('br-timeline').oninput = () => {
   const dur = clipDuration();
@@ -2456,9 +2566,40 @@ for (const [id, labelId, fmt] of humanSliderLabels) {
 }
 
 // Debug hook for the CDP harness (headless verification).
+// Debug hook for the CDP harness: camera distance / fit numbers + whether
+// all 8 bbox corners project inside the frustum (whole-body check).
+function viewState() {
+  return {
+    distance: +camera.position.distanceTo(controls.target).toFixed(3),
+    fitDistance: S.fitDistance ? +S.fitDistance.toFixed(3) : null,
+    minDistance: +controls.minDistance.toFixed(3),
+    maxDistance: +controls.maxDistance.toFixed(3),
+    target: controls.target.toArray().map((v) => +v.toFixed(3)),
+  };
+}
+function measureFraming() {
+  if (!S.bbox) return null;
+  const v = new THREE.Vector3();
+  const corners = [];
+  for (const x of [S.bbox.min[0], S.bbox.max[0]])
+    for (const y of [S.bbox.min[1], S.bbox.max[1]])
+      for (const z of [S.bbox.min[2], S.bbox.max[2]]) {
+        v.set(x, y, z).project(camera);
+        corners.push([+v.x.toFixed(3), +v.y.toFixed(3), +v.z.toFixed(3)]);
+      }
+  const maxAbsX = Math.max(...corners.map((c) => Math.abs(c[0])));
+  const maxAbsY = Math.max(...corners.map((c) => Math.abs(c[1])));
+  return {
+    inside: corners.every((c) => Math.abs(c[0]) <= 1 && Math.abs(c[1]) <= 1 && c[2] >= -1 && c[2] <= 1),
+    maxAbsX: +maxAbsX.toFixed(3),
+    maxAbsY: +maxAbsY.toFixed(3),
+    distance: +camera.position.distanceTo(controls.target).toFixed(3),
+    fitDistance: S.fitDistance ? +S.fitDistance.toFixed(3) : null,
+  };
+}
 window.__basicrig = {
   S, Prog, runAutoGen, onBind, onGenerateRig, runPrepare, runTestRig, exportGLBBytes,
-  onImportFile, applyPoseAt, cpuSkinnedSample, charGroup,
+  onImportFile, applyPoseAt, cpuSkinnedSample, charGroup, viewState, measureFraming,
   // Humanoid Nâng cao: pure functions + last measured results (S.human).
   human: {
     measureProportions, suggestPreset, applyPresetToRig, proportionReport,
