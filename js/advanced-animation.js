@@ -7,8 +7,16 @@ import { loadCharacterFile } from '../js/import.js';
 import { generateRig, checkNeckHeadGeometry } from '../js/rig.js';
 import { computeNeckAutofix } from '../js/neck-autofix.js';
 import { collectCharacterMeshes, computeSkinForCharacter, bindRealBones, normalizeMeshTransforms, characterWorldBBox } from '../js/auto-rig.js';
-import { autoMap } from '../js/mapping.js';
 import { generateProceduralClip, PACKS } from '../js/packs.js';
+import { detectQuadruped } from '../js/rig-quadruped.js';
+import { advanimClipForm, advanimCanPlay } from '../js/advanced-animation-form.js';
+import { adaptClipForPage } from '../js/advanced-animation-adapt.js';
+import { chooseRigMapping } from '../js/advanced-animation-mapping.js';
+import { buildExportTracks } from '../js/advanced-animation-export.js';
+import { threeClipToProcClip } from '../js/advanced-animation-imported.js';
+import { detectArmAxes } from '../js/ba-real.js';
+import { resolveClipBoneMap } from '../js/packs.js';
+import { quatToEulerXYZ } from '../js/clip-tracks.js';
 import { generateLocomotionClip } from '../js/autogen-locomotion.js';
 import { buildAllProceduralDB, queryMotionDB, queryFeature, sampleProcClipAt, simulateMotionMatching, simulateStateMachine, buildSlideFrames, measureSequenceFootSlide, POSE_KEYS, POSE_DIM } from '../js/advanim-motionmatch.js';
 import { parseMotionCommand, synthesizeFromParams, posesToClip, SAMPLE_COMMANDS } from '../js/advanim-text2motion.js';
@@ -36,6 +44,8 @@ const S = {
   rigged: false, rig: null, worldJoints: null, skeleton: null, bones: {}, boneByName: {},
   mapping: null, playBoneMap: {}, poseBoneMap: {}, baseY: {},
   clips: [], clipById: new Map(), db: null,
+  importedClips: [], importedForm: 'human', // clip của file nhập (h2)
+  procClips: [],
   liveMode: null, // 'mm' | 'transition' | 'ragdoll' | 'loco' | null
   mmLive: null, transPlay: null, ragPlay: null, locoPlay: null,
   lastClip: null, lastWarped: null, lastWarpOrig: null, lastRetarget: null,
@@ -44,6 +54,10 @@ const S = {
 const viewer = new Viewer($('aa-viewport'));
 const Prog = new AdvProgress($('aa-progress-host'));
 viewer.onTick = (dt) => tickLive(dt);
+// ADVANIM-FIX c1: lộ state/viewer cho adapter Rigbiendang
+// (tools/advanced-animation.html buildAdapter đọc window.__advanim)
+// + lộ gate live cho probe kiểm hồi quy (xem FIX-REPORT.md).
+window.__advanim = { viewer, S, livePoseAllowed, rigFormForLive, clipById, playProcClip };
 
 function setStatus(t) { $('aa-status').textContent = t; }
 function setResult(id, html) { const el = $(id); if (el) el.innerHTML = html; }
@@ -68,26 +82,103 @@ function resetPose() {
   });
 }
 
-// ---------- clip index (81 procedural + 2 locomotion) ----------
+// ---------- form gate cho các đường phát live (ADVANIM-FIX f7) ----------
+// 4 đường phát live (MM live / transition / ragdoll / loco) áp pose
+// 22 chiều trực tiếp qua applyPose(), không qua Viewer.prototype.play
+// nên bypass guard bọc play() trong HTML. Mọi đường đó PHẢI qua gate
+// này trước khi applyPose: form clip (adv animClipForm — kind thắng
+// form, unknown không mặc định human) phải chơi được trên form rig
+// đo từ model đang tải. Dạng rig ưu tiên đo của guard HTML (đã cache
+// theo model), fallback tự đo bbox khi guard chưa có.
+let _liveRigFormCache = { model: null, form: null };
+function rigFormForLive() {
+  const model = viewer.model || S.object;
+  if (model && _liveRigFormCache.model === model && _liveRigFormCache.form) return _liveRigFormCache.form;
+  let form = null;
+  if (typeof window !== 'undefined' && window.__quadGuard && typeof window.__quadGuard.rigFormOf === 'function' && viewer.model) {
+    try { form = window.__quadGuard.rigFormOf(viewer); } catch (e) { form = null; }
+  }
+  if (!form) {
+    if (!S.object) {
+      form = { form: 'unknown', ratio: 0, reason: 'no model loaded', extraForms: [] };
+    } else {
+      try {
+        const box = new THREE.Box3().setFromObject(S.object);
+        const bbox = { min: [box.min.x, box.min.y, box.min.z], max: [box.max.x, box.max.y, box.max.z],
+          size: [box.max.x - box.min.x, box.max.y - box.min.y, box.max.z - box.min.z] };
+        const det = detectQuadruped(bbox, S.stats?.positions || null);
+        form = { form: det.isQuadruped ? 'quadruped' : 'human', ratio: det.ratio, reason: det.reason, extraForms: [] };
+      } catch (e) {
+        form = { form: 'unknown', ratio: 0, reason: 'detection failed', extraForms: [] };
+      }
+    }
+  }
+  if (model) _liveRigFormCache = { model, form };
+  return form;
+}
+function showLiveBlock(msg) {
+  const el = $('aa-quad-guard-msg');
+  if (!el) return;
+  if (msg) { el.hidden = false; el.textContent = msg; }
+  else el.hidden = true;
+}
+// Gate duy nhất cho pose live: trả true khi được phát, false + hiện
+// banner khi bị chặn. Mọi step live PHẢI gọi trước applyPose.
+function livePoseAllowed(clip) {
+  const rig = rigFormForLive();
+  const verdict = advanimCanPlay(clip, rig.form, rig.extraForms || []);
+  if (!verdict.allowed) {
+    showLiveBlock(`${verdict.reason} (rig đang tải: ${rig.form}${rig.extraForms?.length ? ' + ' + rig.extraForms.join(',') : ''}, tỉ lệ dài/cao ${rig.ratio ? rig.ratio.toFixed(2) : '—'} — ${rig.reason})`);
+  }
+  return verdict.allowed;
+}
+// Chặn live giữa chừng: dừng hẳn, reset pose, báo rõ lý do.
+function blockLive(clip) {
+  const rig = rigFormForLive();
+  const verdict = advanimCanPlay(clip, rig.form, rig.extraForms || []);
+  showLiveBlock(`${verdict.reason} (rig đang tải: ${rig.form} — ${rig.reason})`);
+  stopAllLive();
+  setStatus('Đã chặn: ' + verdict.reason);
+  return false;
+}
+
+// ---------- clip index (94 procedural + 2 locomotion + clip file nhập) ----------
+// ADVANIM-FIX b1/b2: buildClipIndex chạy lúc module evaluate — pack
+// thú/quái PHẢI được đăng ký trước đó (script đăng ký trong
+// tools/advanced-animation.html đặt TRƯỚC script này). Không tự đăng
+// ký ở đây (packs.js là file của nhóm khác, chỉ đọc).
+function refreshClipSelects() {
+  const opts = S.clips.map((c) => `<option value="${esc(c.id)}">${esc(c.name || c.id)} (${fmt(c.duration, 2)}s)</option>`).join('');
+  for (const id of ['aa-clip', 'aa-retarget-clip', 'aa-warp-clip', 'aa-comp-clip']) $(id).innerHTML = opts;
+  if (S.clipById.has('basic_idle')) $('aa-clip').value = 'basic_idle';
+  if (S.clipById.has('basic_run')) $('aa-retarget-clip').value = 'basic_run';
+  if (S.clipById.has('basic_jump')) $('aa-warp-clip').value = 'basic_jump';
+  if (S.clipById.has('basic_run')) $('aa-comp-clip').value = 'basic_run';
+}
 function buildClipIndex() {
   const clips = [];
   for (const p of PACKS) for (const c of p.clips) clips.push(generateProceduralClip(c));
   const walk = generateLocomotionClip({ kind: 'walk', speed: 1.2, height: 1 });
   const run = generateLocomotionClip({ kind: 'run', speed: 3.0, height: 1 });
   clips.push(walk, run);
-  S.clips = clips;
-  S.clipById = new Map(clips.map((c) => [c.id, c]));
+  S.procClips = clips;
+  S.clips = [...clips, ...S.importedClips];
+  S.clipById = new Map(S.clips.map((c) => [c.id, c]));
   // Index cho Text-to-Motion: byKind = clip đầu tiên của mỗi kind,
   // locomotion = 2 clip trồng (walk 1,2 / run 3,0 m/s) — KHÔNG phải Map id→clip.
   const byKind = new Map();
-  for (const c of clips) if (!byKind.has(c.kind)) byKind.set(c.kind, c);
+  for (const c of clips) if (c.kind && !byKind.has(c.kind)) byKind.set(c.kind, c);
   S.clipIndex = { byKind, locomotion: { walk, run } };
-  const opts = clips.map((c) => `<option value="${esc(c.id)}">${esc(c.name || c.id)} (${fmt(c.duration, 2)}s)</option>`).join('');
-  for (const id of ['aa-clip', 'aa-retarget-clip', 'aa-warp-clip', 'aa-comp-clip']) $(id).innerHTML = opts;
-  $('aa-clip').value = 'basic_idle';
-  $('aa-retarget-clip').value = 'basic_run';
-  $('aa-warp-clip').value = 'basic_jump';
-  $('aa-comp-clip').value = 'basic_run';
+  refreshClipSelects();
+}
+// ADVANIM-FIX h2: clip của file nhập thay thế clip của file nhập trước
+// (không cộng dồn qua nhiều lần nhập), rồi đổ lại 4 select.
+function addImportedClips(procClips) {
+  S.importedClips = procClips || [];
+  S.clips = [...S.procClips, ...S.importedClips];
+  S.clipById = new Map(S.clips.map((c) => [c.id, c]));
+  refreshClipSelects();
+  return S.importedClips.length;
 }
 function clipById(id) { return S.clipById.get(id) || S.clips[0]; }
 // TRANSITION_PAIRS dùng KIND ('idle'/'run'/'walk'/'jump'), không phải id clip.
@@ -114,13 +205,45 @@ function applyPose(pose) {
   const hips = S.poseBoneMap.hips;
   if (hips && S.baseY.hips !== undefined) hips.position.y = S.baseY.hips + (pose[21] || 0);
 }
+function importedBoneMap() {
+  const m = {};
+  for (const [n, b] of Object.entries(S.boneByName)) m[n] = b;
+  return m;
+}
 function playProcClip(clip, { loop = true } = {}) {
   if (!clip || !S.rig) return false;
   stopAllLive();
-  viewer.play(clip, S.playBoneMap, { loop, speed: 1 });
+  // ADVANIM-FIX h2: clip import key track theo TÊN XƯƠNG thật, không
+  // phải role key (armL...) — map xương theo tên, không dùng playBoneMap.
+  viewer.play(clip, clip.imported ? importedBoneMap() : S.playBoneMap, { loop, speed: 1 });
   S.lastClip = clip;
   $('aa-time-label').textContent = `0.00 / ${fmt(clip.duration)} s`;
   return true;
+}
+
+// Dạng rig của file vừa nhập, để gắn form cho clip của nó (h2/f5):
+// clip mocap thú import vào phải mang form thú, không được mặc định
+// 'human'. Ưu tiên đo của guard HTML (đã có detector exotic), fallback
+// đo bbox. 'monster-biped' là dạng người 2 chân -> tag 'human'.
+function detectImportedForm() {
+  if (typeof window !== 'undefined' && window.__quadGuard && typeof window.__quadGuard.rigFormOf === 'function' && viewer.model) {
+    try {
+      const r = window.__quadGuard.rigFormOf(viewer);
+      if (r && r.form) {
+        if (r.form === 'quadruped') return 'quadruped';
+        if (r.extraForms && r.extraForms.length) return r.extraForms[0];
+        return 'human';
+      }
+    } catch (e) { /* fallback bbox */ }
+  }
+  if (!S.object || !S.stats) return 'human';
+  try {
+    const box = new THREE.Box3().setFromObject(S.object);
+    const bbox = { min: [box.min.x, box.min.y, box.min.z], max: [box.max.x, box.max.y, box.max.z],
+      size: [box.max.x - box.min.x, box.max.y - box.min.y, box.max.z - box.min.z] };
+    const det = detectQuadruped(bbox, S.stats.positions || null);
+    return det.isQuadruped ? 'quadruped' : 'human';
+  } catch (e) { return 'human'; }
 }
 
 // ---------- import + rig (mirror của runAutoRigPipeline, rút gọn) ----------
@@ -130,10 +253,15 @@ async function importAndRig(file) {
   const cancelled = () => Prog.cancelled;
   try {
     Prog.step('Đọc file GLB/FBX…', 0.05);
-    const { object, stats } = await loadCharacterFile(file);
+    // ADVANIM-FIX h2: giữ lại animations của file — clip của file rigged
+    // phải vào select + chơi được, không chỉ clip procedural của trang.
+    const loaded = await loadCharacterFile(file);
+    const { object, stats } = loaded;
+    const animations = loaded.animations;
     S.file = file; S.object = object; S.stats = stats;
     S.height = stats.height || 1;
     viewer.setObject(object);
+    S.importedForm = detectImportedForm();
     setStatus(`${stats.name} — ${stats.tris.toLocaleString()} tris · ${stats.verts.toLocaleString()} verts · cao ${fmt(S.height)} m`);
     await sleep(0);
     if (cancelled()) { Prog.finish('Đã hủy.'); return false; }
@@ -206,6 +334,11 @@ async function importAndRig(file) {
       Prog.step('Tính trọng số da (Bone Heat)…', 0.45);
       const meshes = collectCharacterMeshes(object);
       const perMeshSkin = await computeSkinForCharacter(meshes, worldJoints, { smoothPasses: 2 }, (done, total, name) => {
+        // ADVANIM-FIX h2(cancel): poll hủy TRONG Bone Heat (bước lâu
+        // nhất) — ném lỗi hủy đặc biệt để importAndRig dừng sạch ở
+        // catch, không biến thành "Lỗi nhập". Mỗi chunk 5000 verts nên
+        // Hủy ăn trong ~1 chunk.
+        if (Prog.cancelled) throw new Error('__ADVANIM_CANCELLED__');
         // onChunk báo theo từng mesh (done/total là verts trong mesh đó).
         Prog.step(`Bone Heat — ${name}…`, 0.45 + 0.35 * (done / Math.max(total, 1)));
       });
@@ -226,8 +359,11 @@ async function importAndRig(file) {
     // 6 — mapping + bone maps cho playback.
     Prog.step('Mapping 23 vai trò + xây Motion Matching DB…', 0.92);
     const boneNames = worldJoints.map((j) => j.name);
-    const mapRes = autoMap(boneNames);
+    // ADVANIM-FIX e4: rig bone_N (UniRig) map theo topology, còn lại
+    // map theo tên như cũ (chooseRigMapping, js/advanced-animation-mapping.js).
+    const mapRes = chooseRigMapping(boneNames, worldJoints);
     S.mapping = mapRes.map;
+    S.mappingMethod = mapRes.method;
     S.playBoneMap = {}; S.poseBoneMap = {}; S.baseY = {};
     for (const [key, role] of Object.entries(CLIP_KEY_TO_ROLE)) {
       const name = mapRes.map[role];
@@ -240,18 +376,54 @@ async function importAndRig(file) {
     viewer.setRigOverlay(worldJoints, S.height);
     viewer.setRigOverlayVisible(true);
 
+    // ADVANIM-FIX h2: chuyển clip của file nhập thành clip của trang
+    // (tên xương -> track Euler delta) để vào select + chơi được.
+    // Rest pose lấy từ viewer.restPose (snapshot lúc setObject).
+    let importedCount = 0, importedFailed = 0;
+    if (animations && animations.length) {
+      const restEulerByBone = {}, restPosByBone = {};
+      for (const [name, bone] of Object.entries(S.boneByName)) {
+        const rest = viewer.restPose ? viewer.restPose.get(bone) : null;
+        const q = rest ? rest.quaternion : bone.quaternion;
+        restEulerByBone[name] = quatToEulerXYZ([q.x, q.y, q.z, q.w]);
+        const p = rest ? rest.position : bone.position;
+        restPosByBone[name] = [p.x, p.y, p.z];
+      }
+      const imported = [];
+      for (const ac of animations) {
+        const pc = threeClipToProcClip(ac, restEulerByBone, restPosByBone,
+          { sourceFile: file.name, form: S.importedForm, hipsBoneName: S.mapping?.hips || null });
+        if (pc) imported.push(pc); else importedFailed++;
+      }
+      importedCount = addImportedClips(imported);
+    } else {
+      addImportedClips([]);
+    }
+
     // 7 — Motion Matching DB (81 procedural + 2 locomotion).
     const walk = generateLocomotionClip({ kind: 'walk', speed: 1.2, height: 1 });
     const run = generateLocomotionClip({ kind: 'run', speed: 3.0, height: 1 });
     const tDb = performance.now();
     S.db = buildAllProceduralDB([walk, run]);
     const dbMs = performance.now() - tDb;
-    Prog.finish(`Xong trong ${((performance.now() - t0) / 1000).toFixed(1)} s — rig ${S.rig.jointCount} xương · mapping ${mapRes.mapped}/23 · MM DB ${S.db.frames.length} frames (${Math.round(dbMs)} ms).`);
-    setStatus(`Đã rig: ${S.rig.jointCount} xương · mapping ${mapRes.mapped}/23 · MM DB ${S.db.frames.length} frames`);
+    // ADVANIM-FIX b4: hiển thị số clip CÓ FRAME thật (stats.clips
+    // đếm cả 4 clip 0-frame bị nguồn planted thay thế) + ghi rõ clip rỗng.
+    const dbStats = S.db.stats || {};
+    const dbNote = `${S.db.frames.length} frames (${dbStats.clipsWithFrames ?? dbStats.clips} clip có frame`
+      + `${(dbStats.emptyClips?.length) ? `, ${dbStats.emptyClips.length} clip rỗng đã bỏ: ${dbStats.emptyClips.join(', ')}` : ''})`;
+    Prog.finish(`Xong trong ${((performance.now() - t0) / 1000).toFixed(1)} s — rig ${S.rig.jointCount} xương · mapping ${mapRes.mapped}/23 (${mapRes.method}) · MM DB ${dbNote}${importedCount ? ` · +${importedCount} clip từ file` : ''}${importedFailed ? ` · ${importedFailed} clip trong file không chuyển được` : ''}.`);
+    setStatus(`Đã rig: ${S.rig.jointCount} xương · mapping ${mapRes.mapped}/23 (${mapRes.method}) · MM DB ${dbNote}${importedCount ? ` · +${importedCount} clip từ file` : ''}`);
     enableRigged(true);
     $('btn-aa-rig').disabled = true;
     return true;
   } catch (e) {
+    // ADVANIM-FIX h2(cancel): Hủy trong Bone Heat ném lỗi đặc biệt —
+    // dừng sạch, không báo thành lỗi nhập.
+    if (e?.message === '__ADVANIM_CANCELLED__') {
+      Prog.finish('Đã hủy.');
+      setStatus('Đã hủy.');
+      return false;
+    }
     Prog.finish('Lỗi: ' + (e?.message || e));
     setStatus('Lỗi nhập: ' + (e?.message || e));
     return false;
@@ -273,47 +445,83 @@ function addNeckFixMesh(fix, toWorld) {
 }
 
 // ---------- GLB export (clip đang phát / clip đã chọn) ----------
+// Đo trục tay thật của rig (giống guard trong HTML) để adapt clip
+// trước khi xuất — xuất clip gốc chưa adapt sẽ mất khuỷu cong.
+function measureArmAxesForExport() {
+  if (!viewer.model || !S.playBoneMap) return null;
+  const byName = new Map();
+  viewer.model.traverse((o) => { if (o.isBone && !byName.has(o.name)) byName.set(o.name, o); });
+  if (!byName.size) return null;
+  const map = { ...S.playBoneMap };
+  const resolved = resolveClipBoneMap([...byName.keys()]);
+  for (const [key, name] of Object.entries(resolved)) {
+    if (name && byName.get(name) && !map[key]) map[key] = byName.get(name);
+  }
+  try { viewer.stop(); } catch (e) { /* no playing clip to stop */ }
+  viewer.model.updateMatrixWorld(true);
+  const restEulerDeg = (bone) => {
+    const s = viewer.restPose ? viewer.restPose.get(bone) : null;
+    const q = s ? s.quaternion : bone.quaternion;
+    const e = new THREE.Euler().setFromQuaternion(q, 'XYZ');
+    return [THREE.MathUtils.radToDeg(e.x), THREE.MathUtils.radToDeg(e.y), THREE.MathUtils.radToDeg(e.z)];
+  };
+  const hips = map.hips;
+  const hipsX = hips ? hips.getWorldPosition(new THREE.Vector3()).x : 0;
+  const out = {};
+  for (const side of ['L', 'R']) {
+    const hand = map[`hand${side}`];
+    if (!hand) continue;
+    const handPos = hand.getWorldPosition(new THREE.Vector3());
+    for (const [key, mode, bone] of [
+      [`arm${side}`, 'swing', map[`arm${side}`]],
+      [`foreArm${side}`, 'bend', map[`foreArm${side}`]],
+    ]) {
+      if (!bone) continue;
+      const bonePos = bone.getWorldPosition(new THREE.Vector3());
+      const wq = bone.getWorldQuaternion(new THREE.Quaternion());
+      const sideSign = Math.sign(bonePos.x - hipsX) || (side === 'L' ? 1 : -1);
+      out[key] = detectArmAxes(restEulerDeg(bone), [wq.x, wq.y, wq.z, wq.w],
+        [handPos.x - bonePos.x, handPos.y - bonePos.y, handPos.z - bonePos.z], sideSign, mode);
+    }
+  }
+  return Object.keys(out).length ? out : null;
+}
 async function exportGLB(clip) {
   if (!clip || !S.object) { setStatus('Chưa có clip để xuất.'); return; }
   Prog.start('Xuất GLB', { cancellable: false });
   try {
-    const roleJoint = (role) => (S.mapping && S.mapping[role]) || null;
-    const sampleTrack = (tr, t) => {
-      const { times, values } = tr;
-      if (t <= times[0]) return values[0];
-      if (t >= times[times.length - 1]) return values[values.length - 1];
-      let i = 0;
-      while (i < times.length - 2 && times[i + 1] < t) i++;
-      const s = times[i + 1] - times[i] || 1;
-      return values[i] + (values[i + 1] - values[i]) * ((t - times[i]) / s);
+    // ADVANIM-FIX f4/f5/f7(export): adapt clip trước khi xuất + giữ
+    // track hips-bob unit 'm'. Dùng đúng bản đã adapt lúc phát nếu có
+    // (guard stash ở window.__quadGuard.lastAdaptedClip), không thì
+    // adapt tại chỗ. Clip import (mocap thật) không adapt procedural.
+    let adapted = clip;
+    const lastAdapted = (typeof window !== 'undefined' && window.__quadGuard) ? window.__quadGuard.lastAdaptedClip : null;
+    if (lastAdapted && lastAdapted.id === clip.id) adapted = lastAdapted;
+    else if (!clip.imported) {
+      try {
+        const axes = measureArmAxesForExport();
+        if (axes) adapted = adaptClipForPage(clip, axes);
+      } catch (e) { /* xuất clip gốc khi đo trục lỗi */ }
+    }
+    // Resolver: role key -> tên xương thật qua mapping; tên xương thật
+    // (clip import) dùng thẳng. Rest Euler/pos từ viewer.restPose.
+    const resolveBone = (key) => {
+      let node = null;
+      if (CLIP_KEY_TO_ROLE[key]) node = (S.mapping && S.mapping[CLIP_KEY_TO_ROLE[key]]) || null;
+      else if (S.boneByName[key]) node = key;
+      if (!node || !S.boneByName[node]) return null;
+      const bone = S.boneByName[node];
+      const rest = viewer.restPose ? viewer.restPose.get(bone) : null;
+      const q = rest ? rest.quaternion : bone.quaternion;
+      const p = rest ? rest.position : bone.position;
+      return { node, restEulerDeg: quatToEulerXYZ([q.x, q.y, q.z, q.w]), restPos: [p.x, p.y, p.z] };
     };
-    const dur = clip.duration || 0;
-    const tracks = [];
-    const byBone = {};
-    for (const tr of clip.tracks || []) {
-      if (tr.quats) { tracks.push(new THREE.QuaternionKeyframeTrack(`${tr.bone}.quaternion`, tr.times, tr.quats)); continue; }
-      if (tr.unit === 'm') continue;
-      const joint = roleJoint(CLIP_KEY_TO_ROLE[tr.bone]);
-      if (!joint) continue;
-      (byBone[joint] = byBone[joint] || []).push(tr);
-    }
-    for (const [joint, trs] of Object.entries(byBone)) {
-      const times = [], values = [];
-      const n = Math.max(2, Math.round(dur * 24));
-      for (let f = 0; f <= n; f++) {
-        const t = (f / n) * dur;
-        const e = new THREE.Euler();
-        for (const tr of trs) {
-          const deg = THREE.MathUtils.degToRad(sampleTrack(tr, t) || 0);
-          if (tr.axis === 'x') e.x = deg; else if (tr.axis === 'y') e.y = deg; else e.z = deg;
-        }
-        times.push(t);
-        const q = new THREE.Quaternion().setFromEuler(e);
-        values.push(q.x, q.y, q.z, q.w);
-      }
-      tracks.push(new THREE.QuaternionKeyframeTrack(`${joint}.quaternion`, times, values));
-    }
-    const threeClip = tracks.length ? new THREE.AnimationClip(clip.name || 'clip', dur, tracks) : null;
+    const { tracks, dropped } = buildExportTracks(adapted, resolveBone);
+    const threeTracks = tracks.map((t) => (t.type === 'quaternion'
+      ? new THREE.QuaternionKeyframeTrack(`${t.node}.quaternion`, t.times, t.values)
+      : new THREE.VectorKeyframeTrack(`${t.node}.position`, t.times, t.values)));
+    const dur = adapted.duration || clip.duration || 0;
+    const threeClip = threeTracks.length ? new THREE.AnimationClip(clip.name || 'clip', dur, threeTracks) : null;
     Prog.step('Ghi file GLB…', 0.5);
     const exp = new GLTFExporter();
     const buf = await exp.parseAsync(S.object, { animations: threeClip ? [threeClip] : [], binary: true });
@@ -323,7 +531,7 @@ async function exportGLB(clip) {
     a.download = `${(clip.name || 'clip').replace(/[^\w\-]+/g, '_')}.glb`;
     a.click();
     setTimeout(() => URL.revokeObjectURL(a.href), 5000);
-    Prog.finish(`Đã xuất GLB ${(blob.size / 1024).toFixed(0)} KB (${threeClip ? 'kèm 1 clip' : 'không clip'}).`);
+    Prog.finish(`Đã xuất GLB ${(blob.size / 1024).toFixed(0)} KB (${threeClip ? 'kèm 1 clip' : 'không clip'}${dropped.length ? ` · bỏ ${dropped.length} track không có xương` : ''}).`);
   } catch (e) {
     Prog.finish('Xuất GLB lỗi: ' + (e?.message || e));
   }
@@ -405,6 +613,9 @@ function stepMMLive(dt) {
   L.queryMs.push(qMs); if (L.queryMs.length > 120) L.queryMs.shift();
   const frame = r.frame;
   const clip = S.db.clipById.get(frame.clipId);
+  // ADVANIM-FIX f7: MM live áp pose trực tiếp — gate form TRƯỚC khi
+  // applyPose (clip thú trong DB không được áp lên rig người).
+  if (!livePoseAllowed(clip)) { blockLive(clip); return; }
   // Redirect khi đổi clip hoặc xa phase (> 0,3 s) — đó là 1 seam, blend 0,1 s.
   let inSeam = false;
   if (!L.curClip || L.curClip.id !== clip.id || Math.abs(frame.t - L.curT) > 0.3) {
@@ -601,6 +812,9 @@ function playTransition() {
   const pair = TRANSITION_PAIRS[Number($('aa-inertial-pair').value)];
   const method = $('aa-inertial-method').value;
   const from = clipByKind(pair.from), to = clipByKind(pair.to);
+  // ADVANIM-FIX f7: gate form trước khi bắt đầu chuyển clip.
+  const badClip = !livePoseAllowed(to) ? to : (!livePoseAllowed(from) ? from : null);
+  if (badClip) { blockLive(badClip); return; }
   const tr = buildTransition(from, to, 0.3, method);
   stopAllLive();
   S.transPlay = { frames: tr.frames, idx: 0, toClip: to };
@@ -609,6 +823,8 @@ function playTransition() {
 }
 function stepTransition(dt) {
   const T = S.transPlay;
+  // ADVANIM-FIX f7: gate form mỗi frame trước khi applyPose.
+  if (!livePoseAllowed(T.toClip)) { blockLive(T.toClip); return; }
   // frames ở 60 fps -> tiến theo thời gian thực.
   T.idx += dt * 60;
   const i = Math.min(T.frames.length - 1, Math.floor(T.idx));
@@ -648,6 +864,8 @@ function applyRagdollSample(s) {
 }
 async function runRagdollPush() {
   if (!S.rig) return;
+  // ADVANIM-FIX f7: ragdoll là sim thân người — gate form trước khi chạy.
+  if (!livePoseAllowed({ form: 'human' })) { blockLive({ form: 'human' }); return; }
   const tension = Number($('aa-rag-tension').value);
   const impulse = Number($('aa-rag-impulse').value);
   Prog.start('Active Ragdoll — đẩy', { cancellable: false });
@@ -661,6 +879,8 @@ async function runRagdollPush() {
 }
 function stepRagdoll(dt) {
   const R = S.ragPlay;
+  // ADVANIM-FIX f7: gate form mỗi frame trước khi applyPose.
+  if (!livePoseAllowed({ form: 'human' })) { blockLive({ form: 'human' }); return; }
   R.t += dt;
   const idx = Math.min(R.samples.length - 1, Math.floor(R.t * 240));
   applyRagdollSample(R.samples[idx]);
@@ -706,6 +926,8 @@ async function runLoco() {
   Prog.start('Locomotion thích ứng bậc thang', { cancellable: false });
   await sleep(0);
   const base = clipById('loco-walk-1p2-s45') || S.clips.find((c) => c.locomotion && c.params?.kind === 'walk') || S.clips[0];
+  // ADVANIM-FIX f7: loco là clip đi bộ người — gate form trước khi chạy.
+  if (!livePoseAllowed(base)) { blockLive(base); return; }
   const terrain = makeStairs({ stepHeight: stepH, stepDepth: 0.3, count: 3, startZ: 1.0 });
   const res = adaptClipToTerrain(base, { speed, height: S.height, terrain });
   showStairs(terrain);
@@ -717,6 +939,8 @@ async function runLoco() {
 }
 function stepLoco(dt) {
   const L = S.locoPlay;
+  // ADVANIM-FIX f7: gate form mỗi frame trước khi applyPose.
+  if (!livePoseAllowed(L.clip)) { blockLive(L.clip); return; }
   L.t += dt;
   const t = L.t % (L.clip.duration || 1);
   const pose = sampleProcClipAt(L.clip, t);
@@ -859,7 +1083,16 @@ function init() {
   $('btn-aa-stop').addEventListener('click', () => { stopAllLive(); setStatus('Đã dừng.'); });
   $('btn-aa-export').addEventListener('click', () => exportGLB(S.lastClip || clipById($('aa-clip').value)));
   $('aa-timeline').addEventListener('input', (e) => {
-    if (viewer.playing) viewer.playing.time = (Number(e.target.value) / 100) * (viewer.playing.clip.duration || 0);
+    // ADVANIM-FIX h2(scrub): tua phải pose ngay, cả khi ĐÃ DỪNG.
+    // viewer.seekTo() (js/viewer.js, nhóm boss1-walk thêm) làm đúng
+    // việc đó; fallback gán trực tiếp khi trang live chưa có seekTo.
+    const pct = Number(e.target.value) / 100;
+    const clip = (viewer.playing && viewer.playing.clip) || viewer.lastPlayed?.clip || S.lastClip;
+    const dur = clip ? (clip.duration || 0) : 0;
+    const t = pct * dur;
+    if (typeof viewer.seekTo === 'function') viewer.seekTo(t);
+    else if (viewer.playing) viewer.playing.time = t;
+    $('aa-time-label').textContent = `${fmt(t)} / ${fmt(dur)} s`;
   });
   // P1
   $('btn-aa-mm-compare').addEventListener('click', runMMCompare);

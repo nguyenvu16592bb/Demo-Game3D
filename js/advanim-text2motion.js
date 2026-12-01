@@ -147,6 +147,13 @@ export function synthesizeFromParams(parsed, clipIndex, { blendDur = 0.15, fps =
   const blended = blendStepBoundaries(frames, parsed.steps, blendDur, fps);
   const clip = posesToClip(blended, fps, 'text2motion', `Text→Motion: ${parsed.raw.slice(0, 40)}`);
   clip.text2motion = true;
+  // ADVANIM-FIX a4: clip Text-to-Motion mang kind 'text2motion' nên
+  // adaptClipToRig không biết đoạn đi/chạy trong đó để chèn khuỷu.
+  // Ghi rõ gait của các bước: 1 gait duy nhất -> gaitKind đó; nhiều
+  // gait khác nhau -> null (không suy diễn sai). Wrapper adapt của
+  // trang (js/advanced-animation-adapt.js) đọc gaitKind này.
+  clip.stepKinds = used.map((u) => u.kind);
+  clip.gaitKind = used.length && used.every((u) => u.kind === used[0].kind) ? used[0].kind : null;
   clip.synthesisNote = TEXT2MOTION_HONEST_NOTE;
   const receipt = { steps: used, totalDuration: t, frames: blended.length,
     blends: Math.max(0, used.length - 1), note: TEXT2MOTION_HONEST_NOTE };

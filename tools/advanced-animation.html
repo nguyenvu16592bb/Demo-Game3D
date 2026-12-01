@@ -211,15 +211,29 @@
     </section>
   </div>
 </main>
+<script type="module">
+// ADVANIM-FIX b1/b2: đăng ký pack thú 4 chân + dạng quái TRƯỚC khi
+// js/advanced-animation.js evaluate — buildClipIndex() chạy ngay lúc
+// module evaluate, lúc đó PACKS phải đủ 94 clip (81 người + 4 thú +
+// 9 quái) thì 4 select mới có đủ 96 clip (94 + 2 locomotion). Trước
+// đây lệnh đăng ký nằm trong guard script chạy SAU, nên select chỉ
+// có 83 clip. Lệnh đăng ký trong guard script dưới đây chỉ còn là
+// dự phòng (idempotent).
+import { registerQuadrupedPack, registerOtherFormsPack } from '../js/packs.js';
+registerQuadrupedPack();
+registerOtherFormsPack();
+</script>
 <script type="module" src="../js/advanced-animation.js"></script>
 <script type="module">
-// Rigbiendang — nut CHO adapter (khong sua js/*.js).
-// Trang nay chua lo state/viewer ra window de module inline doc duoc
-// (xem bao cao Rigbiendang: muc "can builder chu quan"). Script nay chi
-// thu noi window.__HOOK__; chua du thi nut bao ro thieu gi, khong gia vo
-// da sua. Khi builder chu quan them dong lo state, nut tu mount that
-// (bam lai la chay) ma khong can sua lai HTML nay.
+// Rigbiendang — adapter THẬT (ADVANIM-FIX c1/c2).
+// Trang này lộ state/viewer qua window.__advanim
+// (js/advanced-animation.js) nên adapter mount thật ngay lần đầu:
+// runTestRig đo thật bằng js/testrig-measure.js, runNeckCheck bằng
+// js/neck-autofix.js (xem js/advanced-animation-rigbiendang.js).
+// Script này chỉ thu nối window.__advanim; chưa đủ thì nút báo rõ
+// thiếu gì, không giả vờ đã sửa.
 import { mountRigbiendangButton } from '../js/rigbiendang.js';
+import { buildAdvanimRigbiendangAdapter } from '../js/advanced-animation-rigbiendang.js';
 
 const PAGE = 'advanced-animation';
 const SLOT = document.getElementById('rigbiendang-box');
@@ -261,58 +275,14 @@ function renderPending(missing) {
   SLOT.appendChild(root);
 }
 
-// advanced-animation: dung Viewer (js/viewer.js: restPose + resetPose) + S,
-// ca hai deu module-scope. Chi can 1 dong o js/advanced-animation.js:
-//   window.__advanim = { viewer, S };
-// (dat ngay sau `const viewer = new Viewer($('aa-viewport'))`).
-// Neu dong do co, adapter duoi mount that ngay, khong can sua HTML.
-import * as THREE from 'three';
-import { autoMap } from '../js/mapping.js';
-
+// Adapter Rigbiendang thật: đo Test Rig + Neck Check từ S/viewer của
+// trang (js/advanced-animation-rigbiendang.js). Không còn () => null.
 function buildAdapter() {
   const h = window.__advanim;
   if (!h || !h.viewer || !h.S) {
     return { complete: false, missing: ['window.__advanim chua co — can builder chu quan them 1 dong vao js/advanced-animation.js: window.__advanim = { viewer, S }'] };
   }
-  const S = h.S;
-  const viewer = h.viewer;
-  const quatArr = (q) => [q.x, q.y, q.z, q.w];
-  const bones = () => (S.bones && Object.keys(S.bones).length ? S.bones : (S.boneByName || {}));
-  const adapters = {
-    getPose: () => {
-      const out = {};
-      for (const [n, b] of Object.entries(bones())) if (b && b.quaternion) out[n] = quatArr(b.quaternion);
-      return out;
-    },
-    getRestPose: () => {
-      const out = {};
-      if (viewer.restPose) {
-        for (const [bone, v] of viewer.restPose.entries()) {
-          if (bone && bone.name && v && v.quaternion) out[bone.name] = quatArr(v.quaternion);
-        }
-      }
-      return out;
-    },
-    resetPose: () => viewer.resetPose(),
-    setJointPose: (name, restValue) => {
-      const b = bones()[name];
-      if (!b) return false;
-      if (Array.isArray(restValue) && restValue.length === 4) b.quaternion.set(restValue[0], restValue[1], restValue[2], restValue[3]);
-      else if (Array.isArray(restValue) && restValue.length === 3) b.quaternion.setFromEuler(new THREE.Euler(restValue[0] * Math.PI / 180, restValue[1] * Math.PI / 180, restValue[2] * Math.PI / 180));
-      else return false;
-      return true;
-    },
-    runMapping: () => {
-      if (S.mapping && typeof S.mapping.mapped === 'number') return S.mapping;
-      const names = Object.keys(bones());
-      return names.length ? autoMap(names) : null;
-    },
-    runNeckCheck: () => null, // chua lo — trang tu check neck luc import/rig, can owner lo ham goi
-    runTestRig: () => null, // chua lo — file khong import measureTestRig, can owner noi
-    getForm: () => (S.rig && (S.rig.profile || S.rig.label)) || null,
-    onAutoGenChange: (enabled) => { window.__rigbiendangAutoGen = enabled; },
-  };
-  return { complete: true, adapter: adapters };
+  return { complete: true, adapter: buildAdvanimRigbiendangAdapter(h.S, h.viewer) };
 }
 
 const first = buildAdapter();
@@ -326,26 +296,32 @@ if (first && first.complete) {
 <script type="module">
 // Quadruped guard + per-rig clip adaptation (2026-11-30) — same gate as
 // tools/animation.html, adapted to this page's banner id. It wraps
-// Viewer.prototype.play, so EVERY play path here (▶ Phát, Phát clip,
-// retarget/warp/compress play, Motion Matching live) goes through the
-// same gate — no per-button wiring, no new button. js/viewer.js and
-// js/advanced-animation.js are NOT touched.
-//   1) FORM GATE (block, never auto-switch): clip form (human /
-//      quadruped, js/packs.js clipForm) must match the rig form, measured
-//      from the LOADED MODEL's mesh bounding box with js/rig-quadruped.js
-//      detectQuadruped — never from the file name: a human clip is BLOCKED
-//      on the soidown wolf (ratio 1.23) but ALLOWED on the 46-bone
-//      boss/monster rigs (ratio 0.87, vertical spine) and on nv2/nv3.
-//      A blocked play shows the reason in #aa-quad-guard-msg, resets the
-//      pose and plays nothing. Unknown rig form (no model yet) allows.
-//   2) PER-RIG ADAPTATION (human clips only): js/ba-real.js adaptClipToRig
-//      was previously called only from blender-addons.html — on THIS page
-//      human clips played unadapted, so Mixamo/UniRig arms swung sideways
-//      (the "tay đơ" bug). The wrapper measures the rig's real arm axes
-//      (detectArmAxes, at rest pose) and adapts the clip before playing,
-//      then adds knee-bend tracks (js/clip-tracks.js addKneeBendTracks).
-//      The clip record itself is never mutated, so the page's clip index
-//      and Motion Matching DB stay clean.
+// Viewer.prototype.play, so the clip-play paths here (▶ Phát, Phát clip,
+// retarget/warp/compress play) go through the same gate — no per-button
+// wiring, no new button. The 4 live pose paths (MM live / transition /
+// ragdoll / loco) apply poses directly, so they call the same gate via
+// js/advanced-animation.js livePoseAllowed before applyPose (ADVANIM-FIX
+// f7). js/viewer.js is NOT touched.
+//   1) FORM GATE (block, never auto-switch): clip form (js/advanced-
+//      animation-form.js advanimClipForm — kind thắng form, clip không
+//      rõ form là 'unknown' chứ không mặc định human) must match the
+//      rig form, measured from the LOADED MODEL's mesh bounding box
+//      with js/rig-quadruped.js detectQuadruped — never from the file
+//      name: a human clip is BLOCKED on the soidown wolf (ratio 1.23)
+//      but ALLOWED on the 46-bone boss/monster rigs (ratio 0.87,
+//      vertical spine) and on nv2/nv3. A blocked play shows the reason
+//      in #aa-quad-guard-msg, resets the pose and plays nothing.
+//      Unknown rig form (no model yet) allows. The same gate is used
+//      by the live pose paths (js/advanced-animation.js livePoseAllowed)
+//      — they cannot call Viewer.play per frame, so they call the gate
+//      directly before applyPose (ADVANIM-FIX f7).
+//   2) PER-RIG ADAPTATION (human clips only): js/advanced-animation-
+//      adapt.js adaptClipForPage normalises the clip kind first
+//      (effectiveClipKind / gaitKind — locomotion cũ và Text-to-Motion
+//      không mất khuỷu) rồi mới adapt + chèn gối. The clip record
+//      itself is never mutated, so the page's clip index and Motion
+//      Matching DB stay clean. The adapted clip is stashed at
+//      window.__quadGuard.lastAdaptedClip for GLB export reuse.
 //   3) BONE-MAP EXTENSION: the page's bone map knows only 7 human keys.
 //      The wrapper fills the missing keys (foreArm/calf, frontLeg/hindLeg/
 //      tail) from the skeleton's real bone names (js/packs.js
@@ -358,16 +334,20 @@ if (first && first.complete) {
 // lastPlay, rigForm() }.
 import * as THREE from 'three';
 import { Viewer } from '../js/viewer.js';
-import { registerQuadrupedPack, registerOtherFormsPack, clipForm, canPlayClip, resolveClipBoneMap, pickBodyFormDetector, detectExoticFormFromBones, detectExoticFormFromJoints } from '../js/packs.js';
+import { registerQuadrupedPack, registerOtherFormsPack, resolveClipBoneMap, pickBodyFormDetector, detectExoticFormFromBones, detectExoticFormFromJoints } from '../js/packs.js';
+import { advanimClipForm, advanimCanPlay } from '../js/advanced-animation-form.js';
+import { adaptClipForPage } from '../js/advanced-animation-adapt.js';
 import { detectQuadruped } from '../js/rig-quadruped.js';
-import { detectArmAxes, adaptClipToRig } from '../js/ba-real.js';
-import { addKneeBendTracks } from '../js/clip-tracks.js';
+import { detectArmAxes } from '../js/ba-real.js';
 
 registerQuadrupedPack();
 registerOtherFormsPack();
 
 const BANNER_ID = 'aa-quad-guard-msg';
-window.__quadGuard = { version: 2, lastBlock: null, lastPlay: null, rigForm: null };
+window.__quadGuard = { version: 3, lastBlock: null, lastPlay: null, lastAdaptedClip: null, rigForm: null };
+// ADVANIM-FIX f7: lộ rigFormOf cho đường phát live của trang
+// (js/advanced-animation.js livePoseAllowed dùng chung đo này).
+window.__quadGuard.rigFormOf = rigFormOf;
 
 // Hook for the builder-người's body-form detector (js/rig.js, LANDED
 // 2026-11-30): detectBodyForm(positions, opts) -> { form:
@@ -384,7 +364,16 @@ function measureModelBox(viewer) {
   const model = viewer.model;
   model.updateMatrixWorld(true);
   const box = new THREE.Box3().setFromObject(model);
-  const bbox = { min: [box.min.x, box.min.y, box.min.z], max: [box.max.x, box.max.y, box.max.z] };
+  // LỖI 13 (2026-12-01): the bbox MUST carry `size` — js/rig.js
+  // detectBodyForm reads bb.size[1] (the bboxOfPositions shape). A
+  // {min,max}-only bbox made it throw TypeError on EVERY play, so the
+  // guard silently fell back to the bbox-ratio detector and the builder
+  // detector never ran (boss1 measured 'human' by fallback; the detector
+  // itself says 'monster-biped' / rock-armored). Verdicts for boss1 /
+  // soidown are unchanged (both detectors agree there) — this restores
+  // the full detector for rigs where they would disagree.
+  const bbox = { min: [box.min.x, box.min.y, box.min.z], max: [box.max.x, box.max.y, box.max.z],
+    size: [box.max.x - box.min.x, box.max.y - box.min.y, box.max.z - box.min.z] };
   const positions = [];
   const v = new THREE.Vector3();
   model.traverse((o) => {
@@ -405,19 +394,23 @@ function rigFormOf(viewer) {
   if (!model) return { form: 'unknown', ratio: 0, reason: 'no model loaded', extraForms: [] };
   if (formCache.has(model)) return formCache.get(model);
   const { bbox, positions } = measureModelBox(viewer);
+  // LỖI 13 (2026-12-01): tỉ lệ dài/cao của bbox — cùng công thức với
+  // detectQuadruped (max(sx,sz)/sy) — để banner chặn vẫn hiện tỉ lệ
+  // (trước đây các nhánh detector ghi ratio: 0 nên banner hiện "—").
+  const bboxRatio = Math.max(bbox.size[0], bbox.size[2]) / Math.max(bbox.size[1], 1e-6);
   let res = null;
   if (builderDetect) {
     try {
       // detectBodyForm(positions, opts) — positions FIRST, opts { bbox }.
       const r = builderDetect.fn(positions, { bbox });
       if (r && typeof r === 'object' && typeof r.form === 'string') {
-        res = { form: r.form, ratio: 0, variantId: r.variantId || null,
+        res = { form: r.form, ratio: bboxRatio, variantId: r.variantId || null,
           reason: `builder detector ${builderDetect.name}${r.variantId ? ' (' + r.variantId + ')' : ''}` };
       } else if (r && typeof r === 'object' && typeof r.isQuadruped === 'boolean') {
-        res = { form: r.isQuadruped ? 'quadruped' : 'human', ratio: r.ratio ?? 0,
+        res = { form: r.isQuadruped ? 'quadruped' : 'human', ratio: r.ratio ?? bboxRatio,
           reason: `builder detector ${builderDetect.name}: ${r.reason || ''}` };
       } else if (typeof r === 'string' && (r === 'quadruped' || r === 'human' || r === 'biped' || r === 'monster-biped')) {
-        res = { form: r === 'biped' ? 'human' : r, ratio: 0, reason: `builder detector ${builderDetect.name}` };
+        res = { form: r === 'biped' ? 'human' : r, ratio: bboxRatio, reason: `builder detector ${builderDetect.name}` };
       }
     } catch (e) { /* fall through to the bbox detector */ }
   }
@@ -430,7 +423,7 @@ function rigFormOf(viewer) {
   // detectBodyForm only returns human / monster-biped / quadruped /
   // unknown — so detect the exotic form from the rig's own bones (names
   // first, then leg-chain counting for centaur/spider whose names collide
-  // in the ARP generator). A form found here is passed to canPlayClip as
+  // in the ARP generator). A form found here is passed to advanimCanPlay as
   // an extra allowed form for that clip's own pack.
   const joints = [];
   model.traverse((o) => { if (o.isBone) joints.push({ name: o.name, parent: o.parent ? o.parent.name : null }); });
@@ -503,9 +496,11 @@ function showBanner(msg) {
 const origPlay = Viewer.prototype.play;
 Viewer.prototype.play = function (procClip, boneMap, opts) {
   const clip = procClip || {};
-  const form = clipForm(clip);
+  // ADVANIM-FIX f4/f5: form của trang (kind thắng form, unknown không
+  // mặc định human) — xem js/advanced-animation-form.js.
+  const form = advanimClipForm(clip);
   const rig = rigFormOf(this);
-  const verdict = canPlayClip(form, rig.form, rig.extraForms || []);
+  const verdict = advanimCanPlay(clip, rig.form, rig.extraForms || []);
   if (!verdict.allowed) {
     try { this.stop(); } catch (e) { /* already stopped */ }
     showBanner(`${verdict.reason} (rig đang tải: ${rig.form}${rig.variantId ? ' / ' + rig.variantId : ''}${rig.extraForms && rig.extraForms.length ? ' + ' + rig.extraForms.join(',') : ''}, tỉ lệ dài/cao ${rig.ratio ? rig.ratio.toFixed(2) : '—'} — ${rig.reason})`);
@@ -515,29 +510,19 @@ Viewer.prototype.play = function (procClip, boneMap, opts) {
   }
   showBanner(null);
   let playable = clip;
-  // Locomotion clips (Auto Gen — Locomotion, js/autogen-locomotion.js)
-  // carry no `kind` — only `params.kind` ('walk'/'run'). adaptClipToRig
-  // (js/ba-real.js) injects the elbow bend ONLY for kind walk/run/
-  // locomotion, so without a kind a locomotion Walk/Run plays with
-  // straight elbows (measured 2026-11-30 on Standard64: foreArm 0°,
-  // wrist travel 0.38 m, vs 19.9° elbow + 0.44 m after normalising).
-  // Normalise onto a shallow copy — the mocap record itself is never
-  // mutated, and addKneeBendTracks (js/clip-tracks.js effectiveClipKind)
-  // reads the same normalised kind for the knee bend.
-  if (!playable.kind && playable.params && typeof playable.params.kind === 'string') {
-    playable = { ...playable, kind: playable.params.kind };
-  }
   const map = extendBoneMap(this, boneMap);
   let adapted = false;
   if (form === 'human') {
     try {
       const axes = measureArmAxes(this, map);
       if (axes) {
-        playable = adaptClipToRig(playable, axes);
-        playable = addKneeBendTracks(playable);
-        // _armAdapted (not object identity): the kind normalisation
-        // above already makes a copy, so !== clip would lie when
-        // no axes were measured (adaptation skipped).
+        // ADVANIM-FIX a1/a4: adaptClipForPage chuẩn hóa kind trước
+        // (locomotion cũ params.kind, Text-to-Motion gaitKind) rồi mới
+        // adapt + chèn gối — không mất khuỷu.
+        playable = adaptClipForPage(playable, axes);
+        // _armAdapted (not object identity): adaptClipForPage trả clip
+        // mới đã adapt; cờ _armAdapted của nó là thật (đã chuẩn hóa
+        // kind trước nên khuỷu không còn bị bỏ sót như trước).
         adapted = playable._armAdapted === true;
       }
     } catch (e) {
@@ -545,6 +530,9 @@ Viewer.prototype.play = function (procClip, boneMap, opts) {
       playable = clip;
     }
   }
+  // ADVANIM-FIX (export): giữ bản đã adapt để exportGLB dùng lại,
+  // khỏi adapt lần nữa bằng trục đo khác.
+  window.__quadGuard.lastAdaptedClip = playable;
   window.__quadGuard.lastPlay = { clip: clip.id || null, form, rigForm: rig.form,
     adapted, at: Date.now() };
   return origPlay.call(this, playable, map, opts);

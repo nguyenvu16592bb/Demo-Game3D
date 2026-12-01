@@ -198,8 +198,17 @@ export function buildMotionDB(procClips, { sampleFps = 12 } = {}) {
     }
   }
   const tree = buildKDTree(frames);
+  // ADVANIM-FIX b4: stats.clips đếm theo đầu vào, nhưng 4 clip bị bỏ
+  // frame (basic_walk/basic_run/climb_stairs_down/up — kind walk/run/
+  // locomotion đã có nguồn planted thay thế, xem buildMotionDB ở trên)
+  // có 0 frame trong DB. GIỮ stats.clips = số đầu vào (test cũ
+  // test-advanced-animation.js assert 83) và ghi RÕ thêm số clip thật
+  // sự có frame + danh sách clip rỗng — không để số liệu sai hiển thị.
+  const framedClipIds = new Set(frames.map((f) => f.clipId));
+  const emptyClips = procClips.filter((c) => !framedClipIds.has(c.id)).map((c) => c.id);
   return { frames, tree, clips: procClips.length, clipById, buildMs: nowMs() - t0,
-    stats: { frames: frames.length, clips: procClips.length } };
+    stats: { frames: frames.length, clips: procClips.length,
+      clipsWithFrames: framedClipIds.size, emptyClips } };
 }
 
 export function buildAllProceduralDB(extraClips = []) {

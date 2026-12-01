@@ -34,6 +34,10 @@ export class AdvProgress {
       this.cancelled = true;
       this.cancelBtn.disabled = true;
       this.setLabel('Đã hủy — đang dừng sạch…');
+      // ADVANIM-FIX g4: Hủy phải dừng thật timer đo thời gian, không chỉ
+      // đặt cờ — timer cũ chạy tiếp tới khi finish() được gọi.
+      clearInterval(this.timer);
+      this.timer = null;
       if (this.onCancel) this.onCancel();
     });
   }
@@ -43,6 +47,9 @@ export class AdvProgress {
     this.startedAt = performance.now();
     this.set(0);
     this.setLabel(label || 'Đang chạy…');
+    // ADVANIM-FIX g2: start() phải reset nhãn elapsed — lần chạy trước
+    // finish('Xong trong 10.0 s') để lại nhãn cũ tới tick 100 ms đầu.
+    this.elapsedEl.textContent = '0.0 s';
     this.etaEl.textContent = '';
     this.cancelBtn.disabled = !cancellable;
     clearInterval(this.timer);
@@ -72,14 +79,22 @@ export class AdvProgress {
     }
   }
   step(name, frac, etaSec = null) { this.setLabel(name); this.set(frac, etaSec); }
+  // ADVANIM-FIX g3: finish('Lỗi…') / finish('Đã hủy…') KHÔNG được vẽ
+  // 100% — thanh đầy gây hiểu lầm "xong" trong khi bước đó lỗi/hủy.
+  // Chỉ finish thành công mới set(1); lỗi/hủy giữ đúng % lúc dừng.
+  // Nhận diện lỗi/hủy bằng thông điệp (mọi lời gọi lỗi của trang này
+  // đều bắt đầu bằng 'Lỗi' hoặc 'Đã hủy').
   finish(msg) {
-    this.set(1);
-    this.setLabel(msg || 'Xong.');
+    const m = msg || 'Xong.';
+    const isError = /lỗi|đã hủy|hủy|không .* được|failed|error/i.test(m);
+    if (!isError) this.set(1);
+    this.setLabel(m);
     this.cancelBtn.disabled = true;
     clearInterval(this.timer);
+    this.timer = null;
     const s = (performance.now() - this.startedAt) / 1000;
-    this.elapsedEl.textContent = `Xong trong ${s.toFixed(1)} s`;
+    this.elapsedEl.textContent = isError ? `${s.toFixed(1)} s` : `Xong trong ${s.toFixed(1)} s`;
     this.etaEl.textContent = '';
   }
-  hide() { clearInterval(this.timer); this.root.hidden = true; }
+  hide() { clearInterval(this.timer); this.timer = null; this.root.hidden = true; }
 }
