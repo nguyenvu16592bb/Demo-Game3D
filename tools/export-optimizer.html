@@ -1,0 +1,192 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Export Tối Ưu GLB/FBX — Demo-Game3D</title>
+<link rel="stylesheet" href="../css/main.css">
+<script type="importmap">
+{ "imports": {
+  "three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js",
+  "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/"
+} }
+</script>
+<style>
+/* FIX deadpages (theo mẫu fbx-optimizer): .viewer-layout trong main.css
+   được khai báo SAU media query max-width:900px nên đè lại layout 1 cột
+   -> tràn ngang ở màn hình hẹp. Override theo trang để xếp 1 cột <=900px. */
+@media (max-width: 900px) {
+  .layout.viewer-layout { grid-template-columns: 1fr; }
+}
+.level-cards { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
+.level-cards label { background: var(--panel2); border: 1px solid var(--border); border-radius: 8px; padding: 8px 10px; font-size: 14px; cursor: pointer; }
+.level-cards label:has(input:checked) { border-color: var(--accent); background: #14202e; }
+.level-cards small { display: block; color: var(--muted); font-size: 12px; margin-top: 2px; }
+.compare { width: 100%; font-size: 13px; border-collapse: collapse; }
+.compare th, .compare td { padding: 4px 6px; border-bottom: 1px solid var(--border); }
+#rig-warning { display: none; }
+#clip-list label { font-size: 13px; }
+#custom-inputs label { display: block; margin: 6px 0; font-size: 13px; }
+#custom-inputs input { width: 90px; margin-left: 6px; }
+.compare-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.compare-view { height: 320px; position: relative; background: #1a1d24; border: 1px solid var(--border); border-radius: 8px; overflow: hidden; }
+.compare-view canvas { width: 100% !important; height: 100% !important; display: block; }
+.compare-view h4 { position: absolute; top: 6px; left: 8px; margin: 0; background: rgba(38,42,51,.92); padding: 4px 8px; border-radius: 6px; font-size: 13px; z-index: 2; }
+.compare-shots { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-top: 8px; }
+.compare-shots figure { margin: 0; }
+.compare-shots img { width: 100%; border: 1px solid var(--border); border-radius: 8px; display: block; }
+.compare-shots figcaption { font-size: 13px; color: var(--muted); margin-top: 4px; }
+.compare-controls { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin: 8px 0; }
+.compare-controls select, .compare-controls input[type="range"] { flex: 1 1 160px; min-width: 0; }
+a.disabled { opacity: .5; pointer-events: none; }
+@media (max-width: 900px) {
+  .compare-grid, .compare-shots { grid-template-columns: 1fr; }
+  .compare-view { height: 280px; }
+}
+</style>
+</head>
+<body>
+<header class="top">
+  <div class="logo">Demo<span>-Game3D</span></div>
+  <h1 data-i18n="exportOptTitle">Export Tối Ưu GLB/FBX</h1>
+  <button id="btn-flow" title="Quy trình các bước">?</button>
+  <button id="btn-what">Công cụ này làm gì</button>
+  <span id="char-status" class="status bad">Chưa tải file</span>
+  <button id="btn-import" class="primary">Import GLB/FBX</button>
+  <input type="file" id="file-input" accept=".glb,.gltf,.fbx" hidden>
+  <div id="what-box">
+    <h3>Export Tối Ưu làm gì — 6 bước</h3>
+    <ol>
+      <li>Nhập một file <b>.glb / .gltf / .fbx</b> (tối đa 100 MB). File chỉ ở trong trình duyệt của bạn, không tải lên máy chủ.</li>
+      <li>Phân tích dung lượng theo từng phần: mesh / animation từng clip / texture / JSON / dữ liệu mồ côi.</li>
+      <li>Chọn <b>mức tối ưu</b>: Nhẹ / Vừa / Tối đa / Tùy chỉnh (ngưỡng sai số góc ° / vị trí mm / fps đích).</li>
+      <li>Chạy vòng <b>AutoClaw</b>: bỏ track hằng → giảm keyframe → resample → quantize → đo lại → cổng chất lượng (không qua cổng thì giữ nguyên clip gốc, không xuất clip lỗi). Thanh loading có % + tên bước + ETA + nút Hủy thật.</li>
+      <li>Xem bảng trước/sau <b>từng hạng mục</b> (tổng, mesh, anim, texture, lệch khớp tối đa/trung bình, quãng cổ tay trước/sau) + <b>ảnh so sánh cạnh nhau</b> (viewport gốc vs đã tối ưu, cùng pose/cùng góc camera, cùng 1 frame của clip).</li>
+      <li>Xuất <b>GLB đã tối ưu</b> (tên file có hậu tố -optimized) + tải <b>script Blender</b> để lấy FBX — trình duyệt không xuất trực tiếp FBX.</li>
+    </ol>
+    <p class="muted">Chạy trong trình duyệt theo luật đo được — không API key, không model cloud, không gọi API ngoài. Không có Draco/meshopt encoder trong trình duyệt — trang này chỉ siết animation (keyframe) + bỏ clip trùng chuyển động + bỏ dữ liệu mồ côi khi xuất lại; mesh/texture giữ nguyên 100%.</p>
+  </div>
+</header>
+<div class="layout viewer-layout">
+  <div class="left-col">
+    <nav class="side">
+      <a href="3d-viewer.html">Trình xem 3D</a>
+      <a href="analyzer.html">Phân tích</a>
+      <a href="mesh-cleaner.html">Làm sạch</a>
+      <a href="retopology.html">Retopology</a>
+      <a href="lod.html">LOD</a>
+      <a href="texture.html">Texture</a>
+      <a href="animation.html">Hoạt ảnh</a>
+      <a href="landscape.html">Cảnh quan</a>
+      <a href="model-optimizer.html">Model Optimizer</a>
+      <a href="fbx-optimizer.html">FBX Optimizer</a>
+      <a href="export-optimizer.html" class="active">Export Tối Ưu</a>
+      <a href="../index.html">← Tất cả công cụ</a>
+    </nav>
+    <aside id="scene-panel">
+      <h2>XUẤT TỐI ƯU</h2>
+      <p class="muted">Nhận .glb / .gltf / .fbx, tối đa 100 MB. Mọi xử lý chạy local trong trình duyệt, không tải lên máy chủ. Không API key, không model cloud.</p>
+      <p id="rig-warning" class="warn">Mô hình đã rig (skinned): trang này GIỮ toàn bộ xương và skin — chỉ siết keyframe animation, không bỏ xương, không đụng mesh/texture.</p>
+      <section><h3>MỨC TỐI ƯU (CHỈ SIẾT ANIMATION)</h3>
+        <div class="level-cards">
+          <label><input type="radio" name="level" value="light"> Nhẹ<small>≤ 0,5° / 1 mm · 30 fps</small></label>
+          <label><input type="radio" name="level" value="medium" checked> Vừa<small>≤ 1° / 2 mm · 24 fps</small></label>
+          <label><input type="radio" name="level" value="max"> Tối đa<small>≤ 2° / 5 mm · 15 fps</small></label>
+          <label><input type="radio" name="level" value="custom"> Tùy chỉnh<small>Nhập tay ngưỡng bên dưới</small></label>
+        </div>
+        <div id="custom-inputs" style="display:none">
+          <label>Sai số góc tối đa <input type="number" id="inp-angle" value="1" min="0.1" max="10" step="0.1"> °</label>
+          <label>Sai số vị trí tối đa <input type="number" id="inp-pos" value="2" min="0.1" max="50" step="0.1"> mm</label>
+          <label>FPS đích (resample) <input type="number" id="inp-fps" value="24" min="1" max="120" step="1"> fps</label>
+        </div>
+        <p class="muted">Mức càng mạnh càng giảm nhiều keyframe — nhưng cổng chất lượng luôn kiểm lại: clip nào lệch quá ngưỡng sẽ được thử lại với mức nhẹ hơn, vẫn không qua thì giữ nguyên clip gốc.</p>
+      </section>
+      <section><h3>TÙY CHỌN</h3>
+        <label><input type="checkbox" id="chk-drop-dup" checked> Bỏ clip trùng chuyển động (chỉ khi đã đo giống nhau)</label>
+        <div id="clip-list" style="margin-top:8px"><p class="muted">Clip hoạt ảnh sẽ liệt kê ở đây sau khi nạp file — bỏ chọn clip nào thì clip đó không xuất kèm GLB.</p></div>
+      </section>
+      <p class="muted">Khác FBX Optimizer (giảm tris + resize texture theo mốc kích thước): trang này KHÔNG đụng mesh/texture — chỉ siết animation để giữ chất lượng rig/animation như ảnh gốc, và xuất GLB đã tối ưu để lấy FBX qua script Blender.</p>
+    </aside>
+  </div>
+  <main class="workspace">
+    <div id="viewport">
+      <div class="toolbar">
+        <button id="btn-orig" class="on">Bản gốc</button>
+        <button id="btn-opt" disabled>Đã tối ưu</button>
+        <span style="flex:1"></span>
+        <label style="align-self:center;background:rgba(38,42,51,.92);padding:6px 9px;border-radius:8px;font-size:13px"><input type="checkbox" id="opt-wire"> Khung dây</label>
+        <button id="btn-reset-view">Đặt lại camera</button>
+      </div>
+      <div id="empty-state">
+        <h2>Chưa tải file</h2>
+        <p>Nhập một file .glb / .gltf / .fbx để phân tích theo từng phần rồi tối ưu animation theo vòng AutoClaw.</p>
+        <button id="btn-import2" class="primary">Import GLB/FBX</button>
+        <p class="muted">GLB · glTF · FBX · Tối đa 100 MB · Kéo-thả file vào khung xem cũng được · File chỉ ở trong trình duyệt của bạn.</p>
+      </div>
+      <div class="toolbar bottom">
+        <span class="muted" style="align-self:center">Kéo để xoay · Cuộn để thu phóng · Kéo chuột phải để di chuyển</span>
+      </div>
+    </div>
+    <div>
+      <h3 style="margin:4px 0">Các bước quy trình</h3>
+      <div id="steps">
+        <span class="step">1. Import file GLB/FBX</span>
+        <span class="step">2. Chọn mức + tối ưu (AutoClaw)</span>
+        <span class="step">3. So sánh + xuất GLB</span>
+      </div>
+      <p class="muted" id="next-label"></p>
+      <div id="opt-progress-host"></div>
+    </div>
+    <div id="compare-section" style="display:none">
+      <h3 style="margin:12px 0 4px">So sánh gốc / đã tối ưu — cùng pose, cùng góc camera</h3>
+      <div class="compare-controls">
+        <select id="sel-compare-clip" aria-label="Clip so sánh"></select>
+        <button id="btn-compare-play">▶ Phát</button>
+        <button id="btn-sync-cam">Đồng bộ camera</button>
+        <button id="btn-capture">Chụp ảnh so sánh</button>
+      </div>
+      <div class="compare-controls">
+        <input type="range" id="compare-time" min="0" max="1" step="0.01" value="0" aria-label="Thời điểm trong clip">
+        <span id="compare-time-label" class="muted">0.00s / 0.00s</span>
+      </div>
+      <div class="compare-grid">
+        <div class="compare-view" id="viewport-orig"><h4>Bản gốc</h4></div>
+        <div class="compare-view" id="viewport-opt"><h4>Đã tối ưu</h4></div>
+      </div>
+      <div id="compare-shots" style="display:none">
+        <p class="muted" id="shot-caption"></p>
+        <div class="compare-shots">
+          <figure><img id="shot-orig" alt="Bản gốc"><figcaption>Bản gốc</figcaption></figure>
+          <figure><img id="shot-opt" alt="Đã tối ưu"><figcaption>Đã tối ưu</figcaption></figure>
+        </div>
+      </div>
+    </div>
+  </main>
+  <aside class="state">
+    <h2>KẾT QUẢ</h2>
+    <div id="opt-results"><p class="muted">Kết quả sẽ xuất hiện ở đây khi file được tải.</p></div>
+    <h2 style="margin-top:14px">ĐẦU RA</h2>
+    <div class="actions">
+      <button id="btn-optimize" class="primary" disabled>Tối ưu (AutoClaw)</button>
+      <button id="btn-export" class="primary" disabled>Xuất GLB đã tối ưu</button>
+      <button id="btn-verify" disabled>Kiểm lại GLB đã xuất</button>
+      <a id="btn-blender-script" class="primary" href="../scripts/export_optimized_fbx_blender51.py" download style="display:inline-block;text-align:center;padding:8px 10px;border-radius:8px;text-decoration:none">Tải script Blender (lấy FBX)</a>
+      <p class="muted" id="blender-script-note">Script Blender (scripts/export_optimized_fbx_blender51.py) — mở GLB đã tối ưu trong Blender 5.1 rồi xuất FBX. Trình duyệt không xuất trực tiếp FBX.</p>
+    </div>
+    <p class="muted">Trình duyệt không xuất FBX trực tiếp — file xuất là GLB (tên có hậu tố -optimized). Không có Draco/meshopt encoder trong trình duyệt.</p>
+  </aside>
+</div>
+<dialog id="flow-dialog">
+  <h3>Export Tối Ưu — quy trình 3 bước</h3>
+  <ol>
+    <li>Nhập một file .glb / .gltf / .fbx (tối đa 100 MB) — trang phân tích dung lượng theo từng phần (mesh / animation từng clip / texture / JSON / dữ liệu mồ côi).</li>
+    <li>Chọn mức tối ưu (Nhẹ / Vừa / Tối đa / Tùy chỉnh) rồi bấm “Tối ưu (AutoClaw)” — vòng đo → tối ưu → đo lại → cổng chất lượng; nút “Hủy” dừng thật giữa các bước, clip không qua cổng được giữ nguyên.</li>
+    <li>So sánh Bản gốc / Đã tối ưu trong 2 viewport cùng pose/cùng camera (chụp ảnh cạnh nhau), rồi xuất GLB đã tối ưu (hậu tố -optimized) và dùng script Blender để lấy FBX.</li>
+  </ol>
+  <p class="muted">Chạy trong trình duyệt theo luật đo được — không API key, không model cloud. Mesh/texture giữ nguyên 100%; chỉ animation được siết keyframe.</p>
+  <div class="actions"><button id="btn-close-flow" class="primary">Đóng</button></div>
+</dialog>
+<div id="toast"></div>
+<script type="module" src="../js/export-optimizer-app.js"></script>
+</body>
+</html>
