@@ -1,0 +1,406 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Thư viện Blender — Rig/Animation như Blender thật — Demo-Game3D</title>
+<link rel="stylesheet" href="../css/main.css">
+<script type="importmap">
+{ "imports": {
+  "three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js",
+  "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/"
+} }
+</script>
+<!-- importmap: y hệt tools/animation.html — đường dự phòng (js/blender-library-fallback.js)
+     import động js/import.js + GLTFExporter dùng bare specifier 'three' / 'three/addons/...';
+     không có importmap này thì nhập/xuất file trong trình duyệt chết ngay. -->
+<style>
+/* Thư viện Blender (tools/blender-library.html) — style riêng của trang. */
+.bl-page main.bl-main { max-width: 1080px; margin: 0 auto; padding: 12px 16px 40px; display: flex; flex-direction: column; gap: 14px; min-width: 0; }
+.bl-page .navlinks { display: flex; flex-wrap: wrap; gap: 14px; font-size: 14px; }
+.bl-page .note { background: var(--panel); border: 1px solid var(--border); border-radius: 10px; padding: 12px; line-height: 1.55; overflow-wrap: anywhere; }
+.bl-page .panel { background: var(--panel); border: 1px solid var(--border); border-radius: 10px; padding: 14px; min-width: 0; overflow-wrap: anywhere; }
+.bl-page .panel h2 { margin: 0 0 8px; font-size: 17px; }
+.bl-page .panel h3 { margin: 12px 0 6px; font-size: 15px; }
+.bl-page .panel p { line-height: 1.55; margin: 6px 0; }
+.bl-page .row { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.bl-page .checks { list-style: none; padding: 0; margin: 8px 0; display: flex; flex-direction: column; gap: 6px; }
+.bl-page .checks li { padding: 8px 10px; border: 1px solid var(--border); border-radius: 8px; background: var(--panel2); font-size: 14px; line-height: 1.45; }
+.bl-page .checks li.ok { border-color: var(--ok, #37b24d); }
+.bl-page .checks li.bad { border-color: var(--bad, #e03131); }
+.bl-page .checks li .tag { font-weight: 700; }
+.bl-page #bl-progress { margin-top: 10px; }
+.bl-page #bl-progress .bar { height: 14px; background: var(--panel2); border: 1px solid var(--border); border-radius: 8px; overflow: hidden; }
+.bl-page #bl-progress .fill { height: 100%; width: 0%; background: var(--accent); }
+.bl-page #bl-progress-text { font-size: 13px; color: var(--muted); margin-top: 6px; line-height: 1.5; overflow-wrap: anywhere; }
+.bl-page .limits { margin: 6px 0 0; padding-left: 20px; line-height: 1.55; }
+.bl-page .limits li { margin-bottom: 4px; }
+.bl-page .sources { font-size: 13px; color: var(--muted); line-height: 1.6; }
+.bl-page .sources a { overflow-wrap: anywhere; }
+.bl-page .placeholder { border: 1px dashed var(--border); border-radius: 8px; padding: 12px; color: var(--muted); }
+.bl-page .ref-note { border-left: 3px solid var(--warn, #f08c00); padding: 8px 10px; background: var(--panel2); border-radius: 0 8px 8px 0; }
+.bl-page a.btnlink { display: inline-block; background: var(--panel2); color: var(--text); border: 1px solid var(--border); border-radius: 8px; padding: 10px 14px; font-size: 15px; cursor: pointer; min-height: 44px; text-decoration: none; line-height: 1.2; }
+.bl-page a.btnlink.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
+.bl-page input[type=search] { width: 100%; max-width: 420px; }
+@media (max-width: 480px) {
+  .bl-page main.bl-main { padding: 10px 10px 32px; }
+  .bl-page header.top h1 { font-size: 16px; }
+}
+</style>
+</head>
+<body class="bl-page">
+<header class="top">
+  <div class="logo">Demo<span>-Game3D</span></div>
+  <h1 data-i18n="blTitle">Thư viện Blender — Rig/Animation như Blender thật</h1>
+  <span id="bl-status" class="status">Đang kiểm tra…</span>
+  <button id="btn-bl-lang" type="button" title="English / Tiếng Việt">EN</button>
+</header>
+<main class="bl-main">
+  <div class="navlinks">
+    <a href="../index.html" data-i18n="allTools">← Tất cả công cụ</a>
+    <a href="blender-addons.html">Blender Addons</a>
+    <a href="fbx-mocap-blender.html">FBX Mocap Blender</a>
+  </div>
+
+  <div class="note" id="bl-intro">
+    <p><b data-i18n="blNoInstall">Không cần cài Blender — mọi thứ làm xong dùng được ngay trong trình duyệt (file GLB xuất ra), không yêu cầu mở Blender trên máy.</b></p>
+    <p data-i18n="blIntro">Đây là Blender thật (bản web 5.3 — KHÔNG phải 5.1), do dự án HeyPuter/blender-wasm biên dịch mã nguồn Blender sang WebAssembly với viewport WebGPU. Blender Foundation không phát hành bản web này. Chỉ chạy trên Chrome/Edge máy tính có WebGPU — điện thoại KHÔNG chạy được (thiếu RAM/GPU). Tải lần đầu ~62 MB, chạy cần ~1 GB RAM.</p>
+    <p data-i18n="blIntro2">Giới hạn lớn nhất: bản wasm đa luồng cần SharedArrayBuffer, mà trình duyệt chỉ cấp khi trang được phục vụ với header COOP + COEP. GitHub Pages KHÔNG gửi được 2 header này (đã đo bằng curl ngày 2026-12-01), nên nút Blender web dưới đây bị vô hiệu hóa trên trang này — dùng bản demo do Puter host (bản demo có gửi đủ 2 header). Không có URL CDN hay loader chính thức nào được công bố để nhúng trực tiếp, nên trang này không đoán URL.</p>
+  </div>
+
+  <!-- (a) Panel wasm — builder 1 (js/blender-library-wasm.js). Tự kiểm tra
+       WebGPU TRƯỚC khi tải; cổng COOP/COEP chặn trên GitHub Pages. -->
+  <section class="panel" id="bl-wasm-panel" aria-label="Blender web (wasm)">
+    <h2 data-i18n="blWasmTitle">1. Blender trong trình duyệt (WebAssembly)</h2>
+    <ul class="checks">
+      <li id="bl-check-webgpu"><span class="tag">WebGPU:</span> <span class="detail">đang kiểm tra…</span></li>
+      <li id="bl-check-isolation"><span class="tag">COOP / COEP (cross-origin isolation):</span> <span class="detail">đang kiểm tra…</span></li>
+      <li id="bl-check-asset"><span class="tag">Bản wasm tự host:</span> <span class="detail">đang kiểm tra…</span></li>
+    </ul>
+    <p id="bl-wasm-status" role="status">Đang kiểm tra máy này có chạy được Blender web không…</p>
+    <div class="row">
+      <button id="btn-bl-open" class="primary" type="button" disabled data-i18n="blOpenBlender">Mở Blender trong trình duyệt</button>
+      <button id="btn-bl-cancel" type="button" hidden data-i18n="blCancel">Hủy</button>
+      <button id="btn-bl-goto-fallback" type="button" data-i18n="blGotoFallback">Chuyển sang đường dự phòng ↓</button>
+      <a id="bl-puter-link" class="btnlink primary" href="https://developer.puter.com/labs/blender-web/" target="_blank" rel="noopener" data-i18n="blPuterDemo">Mở bản demo Blender web do Puter host ↗</a>
+    </div>
+    <div id="bl-progress" hidden>
+      <div class="bar" role="progressbar" aria-label="Tiến độ tải Blender wasm"><div class="fill" id="bl-progress-fill"></div></div>
+      <p id="bl-progress-text">0%</p>
+    </div>
+    <h3 data-i18n="blLimitsTitle">Giới hạn cần biết trước khi mở</h3>
+    <ul class="limits" id="bl-limits"></ul>
+  </section>
+
+  <!-- (b) Đường dự phòng trong trình duyệt — ĐÃ TÍCH HỢP (builder 4):
+       nội dung thật của builder 2 (~/workspace/blender-library-test/fallback/panel-snippet.html)
+       thay cho placeholder; giữ nguyên khung section + h2 + ghi chú của builder 1.
+       Mount: mountBlenderLibraryFallback(document.getElementById('bl-fallback-panel'))
+       ở script module cuối trang. Nút chính là xuất GLB dùng ngay trong
+       trình duyệt (không qua Blender, không yêu cầu mở Blender trên PC). -->
+  <section class="panel" id="bl-fallback-panel" aria-label="Đường dự phòng trong trình duyệt">
+    <h2 data-i18n="blFallbackTitle">2. Đường dự phòng trong trình duyệt (không cần Blender web)</h2>
+    <p data-i18n="blFallbackNote">Nếu máy này không chạy được Blender web, dùng đường dự phòng: làm rig/animation ngay trong trình duyệt và <b>xuất GLB dùng được ngay</b> — không qua Blender, không cần cài hay mở Blender trên máy.</p>
+    <style>
+      /* Scoped cho panel này (không leak ra trang) — y snippet builder 2. */
+      #bl-fallback-panel { box-sizing: border-box; width: 100%; min-width: 0; }
+      #bl-fallback-panel * { box-sizing: border-box; min-width: 0; }
+      #bl-fallback-panel .bl-fb-stack { display: flex; flex-direction: column; gap: 10px; width: 100%; }
+      #bl-fallback-panel .bl-fb-row { display: flex; flex-wrap: wrap; gap: 8px; width: 100%; }
+      #bl-fallback-panel .bl-fb-row > * { flex: 1 1 auto; min-width: 0; }
+      #bl-fallback-panel label.bl-fb-field { display: flex; flex-direction: column; gap: 4px; flex: 1 1 140px; }
+      #bl-fallback-panel input[type="file"],
+      #bl-fallback-panel select,
+      #bl-fallback-panel button { width: 100%; max-width: 100%; padding: 8px 10px; font-size: inherit; }
+      #bl-fallback-panel button { cursor: pointer; white-space: normal; overflow-wrap: anywhere; }
+      #bl-fallback-panel .bl-fb-actions { display: flex; flex-wrap: wrap; gap: 6px 12px; width: 100%; }
+      #bl-fallback-panel .bl-fb-actions label { display: inline-flex; align-items: center; gap: 4px; overflow-wrap: anywhere; }
+      #bl-fallback-panel .bl-fb-progress { width: 100%; height: 10px; border: 1px solid currentColor; border-radius: 5px; overflow: hidden; }
+      #bl-fallback-panel .bl-fb-progress-fill { height: 100%; width: 0%; }
+      #bl-fallback-panel .bl-fb-status { overflow-wrap: anywhere; }
+    </style>
+
+    <div class="bl-fb-stack">
+      <div class="bl-fb-row">
+        <label class="bl-fb-field">
+          <span data-i18n="blFallback.importFile">Nhập GLB / FBX</span>
+          <input type="file" id="bl-fb-file" accept=".glb,.gltf,.fbx">
+        </label>
+        <label class="bl-fb-field">
+          <span data-i18n="blFallback.profile">Mẫu Armature</span>
+          <select id="bl-fb-profile">
+            <option value="auto" data-i18n="blFallback.profileAuto">Tự chọn theo file</option>
+            <option value="keep-existing" data-i18n="blFallback.profileKeep">Giữ rig sẵn có</option>
+            <option value="basic35">Basic 35 (35 xương)</option>
+            <option value="standard64">Standard 64 (64 xương)</option>
+            <option value="advanced133">Advanced 133 (133 xương)</option>
+          </select>
+        </label>
+        <label class="bl-fb-field">
+          <span data-i18n="blFallback.poseMode">Chế độ</span>
+          <select id="bl-fb-posemode">
+            <option value="object">Object Mode</option>
+            <option value="pose">Pose Mode</option>
+          </select>
+        </label>
+      </div>
+
+      <div>
+        <strong data-i18n="blFallback.actions">Action / clip</strong>
+        <div class="bl-fb-actions" id="bl-fb-actions">Chưa có action — nhập file trước.</div>
+      </div>
+
+      <div class="bl-fb-row">
+        <button type="button" id="bl-fb-export" data-i18n="blFallback.exportGlb" disabled>Xuất GLB</button>
+        <button type="button" id="bl-fb-cancel" data-i18n="blFallback.cancel" disabled>Hủy</button>
+      </div>
+
+      <div class="bl-fb-progress" id="bl-fb-progress" role="progressbar" aria-label="Tiến độ">
+        <div class="bl-fb-progress-fill" id="bl-fb-progress-fill"></div>
+      </div>
+      <span class="bl-fb-progress-text" id="bl-fb-progress-text">0%</span>
+
+      <div class="bl-fb-status" id="bl-fb-status">Chưa nhập file — chọn GLB/FBX.</div>
+    </div>
+  </section>
+
+  <!-- (c) Thư viện script — ĐÃ TÍCH HỢP (builder 4): danh mục thật do
+       js/blender-library-catalog.js vẽ vào #bl-lib-catalog (snippet builder 3:
+       ~/workspace/blender-library-test/catalog/panel-snippet.html); giữ nguyên
+       khung section + h2 + ghi chú tham khảo + ô tìm kiếm [data-bl-lib-search]
+       của builder 1. Render: renderBlenderLibraryCatalog(el, { lang }) ở
+       script module cuối trang. MỤC THAM KHẢO. -->
+  <section class="panel" id="bl-script-library" aria-label="Thư viện script Blender (tham khảo)">
+    <h2 data-i18n="blScriptTitle">3. Thư viện script Blender (chỉ tham khảo)</h2>
+    <p class="ref-note" data-i18n="blScriptNote">Chỉ tham khảo — user không dùng Blender trên máy nên không cần chạy script nào dưới đây. Các script chỉ được đội dùng trên VM (Blender 5.1.2) để kiểm chứng nội bộ.</p>
+    <p><input type="search" id="bl-lib-search" data-bl-lib-search placeholder="Tìm script…" aria-label="Tìm script" data-i18n-ph="blScriptSearch"></p>
+    <div id="bl-lib-catalog"></div>
+  </section>
+
+  <div class="panel sources">
+    <h2 data-i18n="blSourcesTitle">Nguồn đã xác minh (2026-12-01)</h2>
+    <ul>
+      <li>Repo blender-wasm: <a href="https://github.com/HeyPuter/blender-wasm" target="_blank" rel="noopener">github.com/HeyPuter/blender-wasm</a> — README chỉ có hướng dẫn tự build (make all / make blender-web / cd demo / pnpm dev), không công bố URL CDN/loader.</li>
+      <li>Bản demo Puter (đã mở được): <a href="https://developer.puter.com/labs/blender-web/" target="_blank" rel="noopener">developer.puter.com/labs/blender-web/</a> — đã đo header: có COOP: same-origin + COEP: require-corp.</li>
+      <li>Blender 5.3 + ~62 MB + ~1 GB RAM: <a href="https://practicalwebtools.com/studio/3d-editor" target="_blank" rel="noopener">practicalwebtools.com/studio/3d-editor</a> (“The real Blender 5.3 interface, not a lookalike”).</li>
+      <li>GitHub Pages không gửi COOP/COEP: đã đo bằng curl trên nguyenvu16592bb.github.io/Demo-Game3D (response chỉ có Access-Control-Allow-Origin, Strict-Transport-Security, Cache-Control — không có COOP/COEP).</li>
+    </ul>
+    <p>Chi tiết nghiên cứu + bằng chứng kiểm thử: <code>~/workspace/blender-library-test/wasm/</code>.</p>
+  </div>
+</main>
+<div id="bl-boot-error" hidden>Không tải được mô-đun trang Thư viện Blender (js/blender-library-wasm.js) — kiểm tra mạng rồi tải lại trang.</div>
+<script>
+(function () {
+  // Boot-check: module chính mà chết im thì phải hiện rõ ở #bl-status.
+  function show() {
+    var st = document.getElementById('bl-status');
+    var msg = document.getElementById('bl-boot-error');
+    if (st && msg) { st.textContent = msg.textContent; st.classList.add('bad'); }
+  }
+  window.addEventListener('error', function (ev) {
+    var t = ev.target;
+    if (t && t.tagName === 'SCRIPT' && /blender-library-wasm\.js$/.test(t.src || '')) show();
+  }, true);
+  var n = 0;
+  var timer = setInterval(function () {
+    if (window.__blenderLibraryWasm) { clearInterval(timer); return; }
+    if (++n >= 30) { clearInterval(timer); show(); }
+  }, 1000);
+})();
+</script>
+<script type="module">
+import {
+  BLENDER_WASM_INFO, BLENDER_WASM_LIMITS,
+  detectWebGPU, checkIsolation, gateBlenderWasm, loadBlenderWasm,
+  formatBytes, formatSpeed, formatETA, formatElapsed,
+} from '../js/blender-library-wasm.js';
+import { applyI18n, getLang, setLang } from '../js/i18n.js';
+
+window.__blenderLibraryWasm = true;
+const $ = (id) => document.getElementById(id);
+const statusEl = $('bl-status');
+const wasmStatus = $('bl-wasm-status');
+const openBtn = $('btn-bl-open');
+const cancelBtn = $('btn-bl-cancel');
+const progressBox = $('bl-progress');
+const progressFill = $('bl-progress-fill');
+const progressText = $('bl-progress-text');
+let aborter = null;
+let lang = getLang();
+applyI18n(lang);
+$('btn-bl-lang').textContent = lang === 'vi' ? 'EN' : 'VI';
+$('btn-bl-lang').addEventListener('click', () => {
+  lang = lang === 'vi' ? 'en' : 'vi';
+  setLang(lang);
+  applyI18n(lang);
+  $('btn-bl-lang').textContent = lang === 'vi' ? 'EN' : 'VI';
+});
+
+// Giới hạn: vẽ từ module (1 nguồn sự thật).
+$('bl-limits').innerHTML = BLENDER_WASM_LIMITS.map((s) => '<li></li>').join('');
+[...$('bl-limits').children].forEach((li, i) => { li.textContent = BLENDER_WASM_LIMITS[i]; });
+
+function setCheck(id, ok, detail) {
+  const li = $(id);
+  li.classList.toggle('ok', !!ok);
+  li.classList.toggle('bad', !ok);
+  li.querySelector('.detail').textContent = detail;
+}
+
+// Chạy kiểm tra TRƯỚC khi cho tải: WebGPU -> COOP/COEP -> asset tự host.
+// KHÔNG dùng top-level await: module script chặn DOMContentLoaded, 1
+// requestAdapter treo sẽ khóa cả trang. init() chạy nền; nút mở vẫn bị
+// vô hiệu hóa cho tới khi gate có kết quả.
+let gate = null;
+async function initBlenderChecks() {
+  const webgpu = await detectWebGPU(navigator, { timeoutMs: 15000 });
+  const isolation = checkIsolation();
+  gate = gateBlenderWasm({ webgpu, isolation });
+
+  setCheck('bl-check-webgpu', webgpu.supported,
+    webgpu.supported
+      ? 'có — adapter WebGPU đã sẵn sàng' + (webgpu.adapter && webgpu.adapter.vendor && webgpu.adapter.vendor !== 'unknown' ? ' (' + webgpu.adapter.vendor + ')' : '')
+      : 'KHÔNG có — ' + (webgpu.reason === 'no-webgpu-api'
+        ? 'trình duyệt này không có WebGPU (navigator.gpu không tồn tại). Cần Chrome/Edge máy tính + bật tăng tốc phần cứng.'
+        : webgpu.reason === 'no-adapter'
+          ? 'không tìm được adapter WebGPU (GPU bị tắt hoặc driver không hỗ trợ).'
+          : webgpu.reason === 'adapter-timeout'
+            ? 'xin adapter WebGPU quá 15 s không trả lời (GPU/VM treo) — coi như không chạy được.'
+            : 'lỗi khi xin adapter WebGPU: ' + (webgpu.message || '')));
+  setCheck('bl-check-isolation', isolation.crossOriginIsolated && isolation.sharedArrayBuffer,
+    isolation.crossOriginIsolated && isolation.sharedArrayBuffer
+      ? 'có — trang đang cross-origin-isolated, SharedArrayBuffer khả dụng.'
+      : 'KHÔNG có — crossOriginIsolated=' + isolation.crossOriginIsolated
+        + ', SharedArrayBuffer ' + (isolation.sharedArrayBuffer ? 'khả dụng' : 'KHÔNG khả dụng')
+        + '. Cần header COOP: same-origin + COEP: require-corp; GitHub Pages không gửi được 2 header này.');
+  setCheck('bl-check-asset', !!gate.assetUrl,
+    gate.assetUrl ? 'đã cấu hình: ' + gate.assetUrl
+      : 'chưa có — repo HeyPuter/blender-wasm không công bố URL CDN/loader; không đoán URL.');
+
+  if (!webgpu.supported) {
+    statusEl.textContent = 'Máy này không chạy được Blender web';
+    statusEl.classList.add('bad');
+    wasmStatus.textContent = 'Máy này không chạy được Blender web (cần Chrome/Edge máy tính + WebGPU). Dùng đường dự phòng ở mục 2 bên dưới — xuất GLB dùng ngay, không cần Blender.';
+    openBtn.disabled = true;
+  } else if (gate.code === 'NO_ISOLATION') {
+    statusEl.textContent = 'Blender web bị chặn bởi COOP/COEP';
+    statusEl.classList.add('bad');
+    wasmStatus.textContent = gate.reason;
+    openBtn.disabled = true;
+  } else if (gate.code === 'NO_ASSET') {
+    statusEl.textContent = 'Chưa có bản wasm tự host';
+    wasmStatus.textContent = gate.reason + ' Nút “Mở Blender trong trình duyệt” mở bản demo do Puter host (đã xác minh mở được, có đủ header COOP/COEP).';
+    openBtn.disabled = true;
+  } else {
+    statusEl.textContent = 'Sẵn sàng mở Blender web';
+    statusEl.classList.add('ok');
+    wasmStatus.textContent = 'Máy này đủ điều kiện (WebGPU + COOP/COEP + đã có asset wasm). Bấm “Mở Blender trong trình duyệt” để tải ~62 MB.';
+    openBtn.disabled = false;
+  }
+}
+initBlenderChecks().catch((err) => {
+  wasmStatus.textContent = 'Kiểm tra thất bại: ' + (err && err.message ? err.message : err);
+  statusEl.textContent = 'Kiểm tra thất bại';
+  statusEl.classList.add('bad');
+});
+
+// Nút chính: khi gate chặn thì mở bản demo Puter (đường duy nhất đã xác
+// minh chạy được); khi READY thì tải asset wasm tự host với tiến độ + Hủy.
+openBtn.addEventListener('click', async () => {
+  if (!gate || !gate.allowed) {
+    // Nút vốn bị vô hiệu hóa khi gate chặn; nhánh này chỉ phòng khi nút
+    // được bật bằng cách khác — luôn đưa về bản demo Puter đã xác minh.
+    window.open(BLENDER_WASM_INFO.demoUrl, '_blank', 'noopener');
+    return;
+  }
+  openBtn.disabled = true;
+  cancelBtn.hidden = false;
+  progressBox.hidden = false;
+  const startedAt = Date.now();
+  aborter = new AbortController();
+  wasmStatus.textContent = 'Đang tải Blender wasm…';
+  try {
+    const res = await loadBlenderWasm(gate.assetUrl, {
+      signal: aborter.signal,
+      onProgress: (s) => {
+        const pct = s.percent == null ? null : Math.round(s.percent);
+        progressFill.style.width = pct == null ? '0%' : pct + '%';
+        progressText.textContent = (pct == null ? 'Đang tải…' : pct + '%')
+          + ' · ' + formatBytes(s.loaded) + (s.total ? ' / ' + formatBytes(s.total) : '')
+          + ' · ' + formatSpeed(s.speedBps)
+          + (s.etaSec == null ? '' : ' · còn ~' + formatETA(s.etaSec))
+          + ' · đã chạy ' + formatElapsed(s.elapsedMs);
+      },
+    });
+    progressFill.style.width = '100%';
+    wasmStatus.textContent = 'Đã tải xong ' + formatBytes(res.bytes) + ' trong ' + formatElapsed(res.ms)
+      + ' — cần thêm runtime của bản demo để khởi động giao diện Blender (chưa tích hợp trong trang này); dùng bản demo Puter để mở ngay.';
+    statusEl.textContent = 'Đã tải xong wasm';
+    statusEl.classList.add('ok');
+  } catch (err) {
+    if (err && err.name === 'AbortError') {
+      progressText.textContent = 'Đã hủy tải — đã dừng hẳn, không tải ngầm tiếp.';
+      wasmStatus.textContent = 'Đã hủy tải Blender wasm. Không có dữ liệu nào đang tải ngầm.';
+    } else {
+      wasmStatus.textContent = 'Tải thất bại: ' + (err && err.message ? err.message : err);
+      statusEl.textContent = 'Tải wasm thất bại';
+      statusEl.classList.add('bad');
+    }
+  } finally {
+    cancelBtn.hidden = true;
+    aborter = null;
+    if (!gate.allowed) openBtn.disabled = true; else openBtn.disabled = false;
+  }
+});
+
+// Hủy thật: abort fetch đang chạy; loadBlenderWasm dừng đọc chunk ngay.
+cancelBtn.addEventListener('click', () => {
+  if (aborter) aborter.abort();
+});
+
+$('btn-bl-goto-fallback').addEventListener('click', () => {
+  $('bl-fallback-panel').scrollIntoView({ behavior: 'smooth', block: 'start' });
+});
+</script>
+<script type="module">
+// Tích hợp builder 4 — đường dự phòng (builder 2). Script riêng để lỗi ở
+// đây không giết module wasm ở trên. mount() tái dùng control sẵn có trong
+// #bl-fallback-panel (theo id) nên không tạo trùng id. mount() ghi đè chữ
+// 2 nút bằng tiếng Việt cứng, nên gọi lại applyI18n(lang) ngay sau mount
+// để EN (nếu user đang để EN) không bị lật về VI.
+import { mountBlenderLibraryFallback } from '../js/blender-library-fallback.js';
+import { applyI18n, getLang } from '../js/i18n.js';
+try {
+  mountBlenderLibraryFallback(document.getElementById('bl-fallback-panel'));
+  applyI18n(getLang());
+} catch (err) {
+  const st = document.getElementById('bl-fb-status');
+  if (st) st.textContent = 'Không tải được module dự phòng: ' + (err && err.message ? err.message : err);
+  console.error('[bl-fallback-mount]', err);
+}
+</script>
+<script type="module">
+// Tích hợp builder 4 — thư viện script (builder 3). Script riêng để lỗi ở
+// đây không giết module wasm ở trên. render() vẽ banner tham khảo + nút lọc
+// nhóm + danh sách vào #bl-lib-catalog; ô tìm kiếm [data-bl-lib-search] nằm
+// cùng section nên render tự bắt sự kiện input qua el.parentElement.
+// Đổi VI/EN: vẽ lại với lang mới (nút #btn-bl-lang đã được script chính gắn
+// handler đổi lang trước — listener này chạy sau nên getLang() đã là lang mới).
+import { renderBlenderLibraryCatalog } from '../js/blender-library-catalog.js';
+import { getLang } from '../js/i18n.js';
+const catalogEl = document.getElementById('bl-lib-catalog');
+function renderCatalog() {
+  if (!catalogEl) return;
+  try {
+    renderBlenderLibraryCatalog(catalogEl, { lang: getLang() });
+  } catch (err) {
+    catalogEl.textContent = 'Không tải được thư viện script: ' + (err && err.message ? err.message : err);
+    console.error('[bl-catalog-render]', err);
+  }
+}
+renderCatalog();
+const langBtn = document.getElementById('btn-bl-lang');
+if (langBtn) langBtn.addEventListener('click', () => { renderCatalog(); });
+</script>
+</body>
+</html>
