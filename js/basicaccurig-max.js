@@ -34,6 +34,33 @@ const lerp = (a, b, t) => [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, a
 const mean = (xs) => (xs.length ? xs.reduce((a, b) => a + b, 0) / xs.length : 0);
 const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
 
+// ---------- Skin segments: joint→child (FIX-D, BasicAccuRIG-deform) ----------
+// Đoạn xương cho weight nearest-bone phải là joint→child (đoạn mà joint
+// đó điều khiển), KHÔNG phải parent→joint: parent→joint gán weight của
+// cẳng tay cho Hand, của đùi cho Calf (đo trên nv2/boss1: dominant-bone
+// agreement với skin gốc chỉ ~20%, top-2 overlap ~81–93%; đổi sang
+// joint→child giảm lệch biến dạng tư thế cực đoan knee90 17.2 → 7.8 mm,
+// elbow120 20.9 → 6.6 mm). Khớp LÁ (không có con: Head, đầu ngón
+// tay/chân) giữ đoạn parent→joint để vẫn có vùng phủ. `worldPos` là map
+// name→vị trí thế giới (như S.worldJoints); thiếu thì dùng position gốc.
+export function rigSegmentsFor(joints, worldPos = {}) {
+  const byName = new Map((joints || []).map((j) => [j.name, j]));
+  const posOf = (name) => (worldPos && worldPos[name]) || byName.get(name)?.position;
+  const children = new Map();
+  for (const j of joints || []) {
+    if (j.parent && byName.has(j.parent)) {
+      if (!children.has(j.parent)) children.set(j.parent, []);
+      children.get(j.parent).push(j);
+    }
+  }
+  return (joints || []).map((j) => {
+    const kids = children.get(j.name) || [];
+    if (kids.length) return { a: [...posOf(j.name)], b: [...posOf(kids[0].name)], joint: j.name };
+    const p = j.parent ? posOf(j.parent) : null;
+    return { a: p ? [...p] : [...posOf(j.name)], b: [...posOf(j.name)], joint: j.name };
+  });
+}
+
 // ---------- 1. Batch Rig ----------
 // Rig lần lượt nhiều nhân vật với cùng 1 cấu hình. items: [{name, input}]
 // với input = {positions, indices, height}. Hủy giữa các file qua
@@ -65,7 +92,7 @@ export async function runBatchRig(items, config = {}, hooks = {}) {
       const tRig = Date.now();
       const posByName = {};
       rig.joints.forEach((j) => { posByName[j.name] = j.position; });
-      const segments = rig.joints.map((j) => ({ a: j.parent ? posByName[j.parent] : j.position, b: j.position, joint: j.name }));
+      const segments = rigSegmentsFor(rig.joints, posByName);
       const tr = measureTestRig({ positions: item.input.positions, indices: item.input.indices || null, segments, jointPositions: posByName, mapping, height: item.input.height || 1.0 });
       const scored = scoreTestRig(tr);
       stepMs.testRig = Date.now() - tRig;
@@ -613,30 +640,55 @@ export const BODY_PRESETS = {
 };
 export function suggestBodyPreset(headRatio) {
   if (headRatio == null) return { preset: null, reason: 'không đo được tỷ lệ đầu' };
-  if (headRatio >= 0.175) return { preset: 'chibi', distance: Math.abs(headRatio - 0.19) };
-  if (headRatio >= 0.145) return { preset: 'child', distance: Math.abs(headRatio - 0.16) };
-  if (headRatio >= 0.12) return { preset: 'standard', distance: Math.abs(headRatio - 0.13) };
-  return { preset: 'tall', distance: Math.abs(headRatio - 0.11) };
+  // Ngưỡng phân loại: chibi ≥0.175, child ≥0.145, standard ≥0.12, tall
+  // còn lại. FIX-D: trả thêm boundaryGap (khoảng cách tới ngưỡng gần
+  // nhất) + nearBoundary — phép đo đầu (0.87H) dao động mạnh theo ngưỡng
+  // (nv2: 0.1796 @0.87 → 0.1524 @0.89), nên 1 phân loại cách ngưỡng
+  // <0.01 (vd user 0.1744 cách chibi 0.0006) là KHÔNG chắc chắn và UI
+  // phải ghi rõ, không tự áp profile/ngón một cách mù.
+  const thresholds = [0.175, 0.145, 0.12];
+  const boundaryGap = Math.min(...thresholds.map((t) => Math.abs(headRatio - t)));
+  const nearBoundary = boundaryGap < 0.01;
+  // Preset kề phía bên kia của ngưỡng gần nhất (để UI ghi "gần như X").
+  const nearestOther = headRatio >= 0.175 ? 'child'
+    : headRatio >= 0.145 ? ((0.175 - headRatio) <= (headRatio - 0.145) ? 'chibi' : 'standard')
+    : headRatio >= 0.12 ? ((0.145 - headRatio) <= (headRatio - 0.12) ? 'child' : 'tall')
+    : 'standard';
+  if (headRatio >= 0.175) return { preset: 'chibi', distance: Math.abs(headRatio - 0.19), boundaryGap: +boundaryGap.toFixed(4), nearBoundary, nearestOther };
+  if (headRatio >= 0.145) return { preset: 'child', distance: Math.abs(headRatio - 0.16), boundaryGap: +boundaryGap.toFixed(4), nearBoundary, nearestOther };
+  if (headRatio >= 0.12) return { preset: 'standard', distance: Math.abs(headRatio - 0.13), boundaryGap: +boundaryGap.toFixed(4), nearBoundary, nearestOther };
+  return { preset: 'tall', distance: Math.abs(headRatio - 0.11), boundaryGap: +boundaryGap.toFixed(4), nearBoundary, nearestOther };
 }
 // Áp preset lên rig: giãn/thu các khớp đầu quanh cổ theo headScale.
 // Đo lại tỷ lệ đầu trên rig: (Head.y − Neck.y) × 2 / height.
-export function applyBodyPreset(joints, presetId, height = 1) {
+// FIX-D: mặc định (không opts) giữ hành vi cũ — scale theo headScale
+// CANNED của preset (vd chibi ×1.3 → đầu 0.20 → 0.26). Nhưng đó là BUG
+// khi preset chỉ là gợi ý từ phép đo: áp đúng tỉ lệ ĐÃ ĐO mới đúng
+// (vd đo 0.174–0.190 mà đẩy lên 0.26 là sai). opts.targetHeadRatio
+// (tỉ lệ đầu đã đo) → headScale = target/before, kẹp [0.5, 2.0];
+// trang basicaccurig truyền br.headRatio vào đây.
+export function applyBodyPreset(joints, presetId, height = 1, opts = {}) {
   const preset = BODY_PRESETS[presetId];
   if (!preset) return { joints: cloneJoints(joints), ok: false, reason: 'unknown body preset: ' + presetId };
   const neck = joints.find((j) => /Neck/.test(j.name));
   const head = joints.find((j) => j.name === 'Head');
   const before = head && neck ? ((head.position[1] - neck.position[1]) * 2) / height : null;
+  const target = (opts.targetHeadRatio != null && Number.isFinite(opts.targetHeadRatio) && opts.targetHeadRatio > 0)
+    ? opts.targetHeadRatio : null;
+  const headScale = target != null && before
+    ? clamp(target / before, 0.5, 2.0)
+    : preset.headScale;
   const out = cloneJoints(joints);
   if (neck) {
     for (const j of out) {
       if (/Head|Jaw|Eye|Brow|Cheek|Mouth|Tongue|Eyelid/.test(j.name)) {
-        j.position = add(neck.position, scale(sub(j.position, neck.position), preset.headScale));
+        j.position = add(neck.position, scale(sub(j.position, neck.position), headScale));
       }
     }
   }
   const headAfter = out.find((j) => j.name === 'Head');
   const after = headAfter && neck ? ((headAfter.position[1] - neck.position[1]) * 2) / height : null;
-  return { joints: out, ok: true, preset: presetId, label: preset.label, headRatioBefore: before, headRatioAfter: after, headScale: preset.headScale, profileId: preset.profileId, fingerCount: preset.fingerCount };
+  return { joints: out, ok: true, preset: presetId, label: preset.label, headRatioBefore: before, headRatioAfter: after, headScale, targetHeadRatio: target != null ? target : preset.headRatio, targetFromMeasured: target != null, profileId: preset.profileId, fingerCount: preset.fingerCount };
 }
 
 // ---------- 11. Facial ước lượng ----------
@@ -650,19 +702,49 @@ export function estimateFacialBones(joints, positions, height) {
   const byName = new Map(joints.map((j) => [j.name, j]));
   const head = byName.get('Head');
   if (!head) return { joints: cloneJoints(joints), ok: false, reason: 'no Head joint', bones: [] };
-  // Mắt: đỉnh ở vùng đầu (y 0.88–0.95H), tách trái/phải theo x.
-  let eyeL = null, eyeR = null, jawY = null;
+  // Mắt (eyeV3 — FIX-D): band y [0.88, 0.95]H + z>0 (mặt trước); lấy
+  // "sliver" = đỉnh trong 0.015H của maxZ trong band (bề mặt mặt trước),
+  // noseX = mean x của sliver; mắt L/R = mean của sliver có
+  // |x − noseX| > 0.01H ở mỗi bên (loại cầu mũi). Đo CŨ (mean toàn bộ
+  // band theo dấu x) lệch z tới 64–116 mm vì band chứa cả má/tóc sau
+  // mặt; eyeV3 đưa zGap về 4–20 mm (nv2 95.8 → 9.1, nv3 63.6 → 4.1,
+  // boss1 110.2 → 6.4, coco 64.6 → 5.5, user1df 116.4 → 20.2 mm).
+  let eyeL = null, eyeR = null;
   const eyeBand = [];
+  let maxZ = -Infinity;
   for (let i = 0; i + 2 < positions.length; i += 3) {
     const x = positions[i], y = positions[i + 1], z = positions[i + 2];
     const yF = y / H;
-    if (yF >= 0.88 && yF <= 0.95 && z > 0) eyeBand.push([x, y, z]);
-    if (yF >= 0.82 && yF <= 0.88) jawY = jawY == null ? y : Math.min(jawY, y);
+    if (yF >= 0.88 && yF <= 0.95 && z > 0) {
+      eyeBand.push([x, y, z]);
+      if (z > maxZ) maxZ = z;
+    }
   }
-  const leftEyes = eyeBand.filter((v) => v[0] > 0);
-  const rightEyes = eyeBand.filter((v) => v[0] < 0);
+  const sliver = eyeBand.filter((v) => v[2] >= maxZ - 0.015 * H);
+  const noseX = sliver.length ? mean(sliver.map((v) => v[0])) : 0;
+  const leftEyes = sliver.filter((v) => v[0] - noseX > 0.01 * H);
+  const rightEyes = sliver.filter((v) => noseX - v[0] > 0.01 * H);
   const avg = (vs) => (vs.length ? [mean(vs.map((v) => v[0])), mean(vs.map((v) => v[1])), mean(vs.map((v) => v[2]))] : null);
   eyeL = avg(leftEyes); eyeR = avg(rightEyes);
+  // Mirror fallback: 1 bên trống thì đối xứng bên còn lại qua noseX
+  // (mũ giáp/sừng có thể che 1 bên mặt trong sliver).
+  if (eyeL && !eyeR) eyeR = [2 * noseX - eyeL[0], eyeL[1], eyeL[2]];
+  if (eyeR && !eyeL) eyeL = [2 * noseX - eyeR[0], eyeR[1], eyeR[2]];
+  // Hàm: KHÔNG lấy min y của band [0.82, 0.88]H như trước — đó là cạnh
+  // band cố định (0.820H trên mọi file), không phải hàm thật. Hàm nằm
+  // ~0.10H dưới mắt đã đo (khớp hàm người thật ~0.09–0.10H dưới mắt),
+  // kẹp trong [0.74H, 0.86H]; nếu không đo được mắt thì về fallback cũ.
+  const eyeYMeasured = (eyeL && eyeR) ? (eyeL[1] + eyeR[1]) / 2 : null;
+  const jawY = eyeYMeasured != null
+    ? clamp(eyeYMeasured - 0.10 * H, 0.74 * H, 0.86 * H)
+    : head.position[1] - 0.06 * H;
+  const jawMethod = eyeYMeasured != null ? 'eye-relative 0.10H' : 'fallback head-0.06H';
+  const eyeSymMm = (eyeL && eyeR)
+    ? +(Math.hypot(eyeR[0] - (2 * noseX - eyeL[0]), eyeR[1] - eyeL[1], eyeR[2] - eyeL[2]) * 1000).toFixed(1)
+    : null;
+  const eyeZGapMm = (eyeL && eyeR && maxZ > -Infinity)
+    ? +((maxZ - (eyeL[2] + eyeR[2]) / 2) * 1000).toFixed(1)
+    : null;
   const out = cloneJoints(joints);
   const bones = [];
   const addBone = (name, pos) => {
@@ -675,9 +757,10 @@ export function estimateFacialBones(joints, positions, height) {
   const eyeZ = head.position[2] + 0.03 * H;
   addBone('Eye_L', eyeL || [0.03 * H, eyeY, eyeZ]);
   addBone('Eye_R', eyeR || [-0.03 * H, eyeY, eyeZ]);
-  addBone('Jaw', [head.position[0], jawY != null ? jawY : head.position[1] - 0.06 * H, head.position[2] + 0.01 * H]);
+  addBone('Jaw', [head.position[0], jawY, head.position[2] + 0.01 * H]);
   return {
     joints: out, ok: true, bones,
+    eyeSymMm, eyeZGapMm, sliverN: sliver.length, noseX: +noseX.toFixed(4), jawY: +jawY.toFixed(4), jawMethod,
     note: 'Xương facial ƯỚC LƯỢNG từ hình học — AccuRIG thật không có facial rig/blendshape. Biểu cảm thật phải làm trong DCC.',
   };
 }
@@ -686,7 +769,19 @@ export function estimateFacialBones(joints, positions, height) {
 // Áp cùng 1 clip (role rotations) lên rig AccuRIG (64 xương) và rig
 // Mixamo (21 xương), đo độ lệch góc khớp từng vai trò chung: góc quay
 // của đoạn xương (cha → con) sau khi pose, so 2 rig.
-export function compareRetarget(roleRots, rigA, rigB) {
+// FIX-D: devDeg CŨ đo HIỆU GÓC NÂNG (elevation) của đoạn xương — với
+// clip xoay 90° quanh trục Z, hiệu này ĐỒNG NHẤT = 90° với MỌI đoạn
+// xương hướng xuống (atan2: ψ = 90° − |φ| → ψ − φ = 90°), nên metric
+// MÙ hoàn toàn: dịch khớp nghỉ 50 mm ở H=1.8 đo ra 0.00° (ở H=1 chỉ
+// đo được 11.42° vì đoạn xương bị đẩy qua ngưỡng ngang). devDeg MỚI
+// là GÓC 3D THẬT giữa 2 hướng đoạn xương sau khi pose (acos |dot|):
+// cùng ca dịch đó đo 22.8° (H=1) / 11.2° (H=1.8) — không còn mù.
+// Thêm devMm (lệch vị trí đầu đoạn xương sau pose, mm — không đổi theo
+// H với cùng 1 độ dịch tuyệt đối) và devMmPerH (devMm / chiều cao,
+// opts.height — so sánh công bằng giữa các file khác cao). angleA/B
+// (elevation cũ) vẫn giữ để tham chiếu, không dùng làm lệch chính.
+export function compareRetarget(roleRots, rigA, rigB, opts = {}) {
+  const height = opts.height || null;
   const posA = {}, posB = {};
   rigA.joints.forEach((j) => { posA[j.name] = j.position; });
   rigB.joints.forEach((j) => { posB[j.name] = j.position; });
@@ -697,9 +792,23 @@ export function compareRetarget(roleRots, rigA, rigB) {
   for (const rr of roleRots) {
     const boneA = resolveBone(rr.role, posA, mapA);
     const boneB = resolveBone(rr.role, posB, mapB);
-    if (!boneA || !boneB) { perRole.push({ role: rr.role, devDeg: null, reason: 'role missing on one rig' }); continue; }
+    if (!boneA || !boneB) { perRole.push({ role: rr.role, devDeg: null, devMm: null, devMmPerH: null, reason: 'role missing on one rig' }); continue; }
     const childA = childOf(rigA.joints, boneA), childB = childOf(rigB.joints, boneB);
-    if (!childA || !childB) { perRole.push({ role: rr.role, devDeg: null, reason: 'no child bone' }); continue; }
+    if (!childA || !childB) { perRole.push({ role: rr.role, devDeg: null, devMm: null, devMmPerH: null, reason: 'no child bone' }); continue; }
+    const posed = (pos, bone, child) => {
+      const rest = sub(pos[child.name], pos[bone]);
+      const ang = (rr.angleDeg * Math.PI) / 180;
+      return rotVec(rest, rr.axis, ang);
+    };
+    const pA = posed(posA, boneA, childA);
+    const pB = posed(posB, boneB, childB);
+    // Góc 3D thật giữa 2 hướng đoạn xương sau pose.
+    const nA = norm(pA), nB = norm(pB);
+    const cosD = clamp(nA[0] * nB[0] + nA[1] * nB[1] + nA[2] * nB[2], -1, 1);
+    const devDeg = +((Math.acos(Math.abs(cosD)) * 180 / Math.PI).toFixed(2));
+    // Lệch vị trí đầu đoạn xương sau pose (mm) + chuẩn hoá theo chiều cao.
+    const devMm = +(Math.hypot(pA[0] - pB[0], pA[1] - pB[1], pA[2] - pB[2]) * 1000).toFixed(1);
+    const devMmPerH = height ? +(devMm / height).toFixed(1) : null;
     const angleOf = (pos, bone, child) => {
       const rest = sub(pos[child.name], pos[bone]);
       // Xoay đoạn xương quanh pivot (vị trí bone) theo góc của clip.
@@ -711,14 +820,20 @@ export function compareRetarget(roleRots, rigA, rigB) {
     };
     const aA = angleOf(posA, boneA, childA);
     const aB = angleOf(posB, boneB, childB);
-    perRole.push({ role: rr.role, boneA, boneB, devDeg: +Math.abs(aA - aB).toFixed(2), angleA: +aA.toFixed(2), angleB: +aB.toFixed(2) });
+    perRole.push({ role: rr.role, boneA, boneB, devDeg, devMm, devMmPerH, angleA: +aA.toFixed(2), angleB: +aB.toFixed(2) });
   }
   const devs = perRole.map((r) => r.devDeg).filter((v) => v != null);
+  const mms = perRole.map((r) => r.devMm).filter((v) => v != null);
+  const mmPerH = perRole.map((r) => r.devMmPerH).filter((v) => v != null);
   return {
     perRole,
     compared: devs.length,
     maxDevDeg: devs.length ? Math.max(...devs) : null,
     meanDevDeg: devs.length ? +(mean(devs)).toFixed(2) : null,
+    maxDevMm: mms.length ? Math.max(...mms) : null,
+    meanDevMm: mms.length ? +(mean(mms)).toFixed(1) : null,
+    maxDevMmPerH: mmPerH.length ? Math.max(...mmPerH) : null,
+    meanDevMmPerH: mmPerH.length ? +(mean(mmPerH)).toFixed(1) : null,
   };
 }
 
@@ -726,6 +841,10 @@ export function compareRetarget(roleRots, rigA, rigB) {
 // 1 trang báo cáo tổng hợp (object + JSON để tải). Không tự bịa số:
 // field nào không đo được thì null + ghi rõ.
 export function buildReportCard(data = {}) {
+  // FIX-D: field nào không đo được thì null + ghi rõ LÝ DO + hướng xử
+  // lý trong `unmeasured` (trước đây card chỉ có null, người dùng không
+  // biết phải chạy bước nào để có số — thấy live ở mục 13: mọi field
+  // null trên file user).
   const card = {
     version: 1, app: 'Demo-Game3D Basic AccuRIG — Rig Report Card',
     generatedAt: new Date().toISOString(),
@@ -742,6 +861,20 @@ export function buildReportCard(data = {}) {
     exportSize: data.exportSizeBytes ?? null,
     stepTimesMs: data.stepTimesMs || {},
     notes: data.notes || [],
+    fieldStatus: {
+      testRig: data.testRig ? 'measured' : 'not-measured',
+      extreme: data.extreme ? 'measured' : 'not-measured',
+      mapping: data.mapping ? 'measured' : 'not-measured',
+      health: data.health ? 'measured' : 'not-measured',
+      exportSize: data.exportSizeBytes != null ? 'measured' : 'not-measured',
+    },
+    unmeasured: [
+      ...(!data.testRig ? [{ field: 'testRig', reason: 'chưa chạy Test Rig — bấm “Kiểm tra toàn diện” (mục 14) hoặc “Calibrate” ở Bước 3' }] : []),
+      ...(!data.extreme ? [{ field: 'extreme', reason: 'chưa chạy kiểm tra tư thế cực đoan — bấm “Kiểm tra toàn diện” (mục 14)' }] : []),
+      ...(!data.mapping ? [{ field: 'mapping', reason: 'chưa chạy auto-mapping — chạy Auto-Rig ở Bước 3 trước' }] : []),
+      ...(!data.health ? [{ field: 'health', reason: 'chưa chạy kiểm tra sức khỏe rig — bấm “Kiểm tra toàn diện” (mục 14)' }] : []),
+      ...(data.exportSizeBytes == null ? [{ field: 'exportSize', reason: 'chưa xuất GLB — bấm “Xuất GLB” ở Bước 6' }] : []),
+    ],
   };
   return { card, json: JSON.stringify(card, null, 2) };
 }

@@ -23,6 +23,7 @@
 //     only paid Character Creator does).
 import * as THREE from 'three';
 import { characterWorldBBox } from './auto-rig.js';
+import { BODY_FORM_OPTIONS, detectBodyForm, setBodyFormOverride, getBodyFormDefinition } from './rig.js';
 import { PACKS } from './packs.js';
 import { CALIBRATE_REGIONS } from './auto-rig-bind.js';
 import {
@@ -52,6 +53,12 @@ export function createAccuRigWizard(api, panelEl) {
   };
   const $ = (sel) => panelEl.querySelector(sel);
   const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+  // BOSS1-ACCURIG-FIX (lỗi 11): Hủy thật — các bước chạy Bone Heat (tạo
+  // rig body, vai, ngón, offset, bind lại) throw BoneHeatCancelled khi
+  // user bấm Hủy giữa chừng; báo "Đã hủy" thay vì để promise rejection
+  // trôi (trước đây wizard im lặng / báo sai sau khi hủy).
+  const CANCEL_MSG = 'Đã hủy — rig chưa đổi, bấm lại để chạy tiếp.';
+  const isCancel = (e) => e && e.name === 'BoneHeatCancelled';
 
   function status(msg) { const el = $('#accurig-status'); if (el) el.textContent = msg; }
   function stepCtx() {
@@ -148,6 +155,8 @@ export function createAccuRigWizard(api, panelEl) {
     return `
       <p><strong>Bước 2 — Rig Body.</strong> Tự đặt khớp theo profile đang chọn, rồi kéo chấm gizmo chỉnh khớp; dùng 6 góc camera để đặt khớp cho chuẩn.</p>
       <div class="accurig-row"><button type="button" class="btn btn-sm" id="accurig-gen-body">Tạo rig body (Auto Rig)</button></div>
+      <div class="accurig-row"><label>Dạng cơ thể <select id="accurig-bodyform"><option value="auto" selected>Tự phát hiện</option>${BODY_FORM_OPTIONS.filter((o) => o.value !== 'auto').map((o) => `<option value="${o.value}">${o.label}</option>`).join('')}</select></label></div>
+      <div class="accurig-row muted" id="accurig-bodyform-result">Chưa phát hiện dạng — mở Bước 2 sau khi nhập nhân vật để tự phát hiện.</div>
       <p>${rig ? `Đã có rig: ${rig.jointCount} khớp (${esc(rig.label)}).` : 'Chưa có rig.'}</p>
       <label>Vai rộng/hẹp <input type="range" id="accurig-sh-width" min="0.8" max="1.2" step="0.01" value="${wiz.shoulders.width}" style="width:100%"></label>
       <label>Vai cao/thấp (m) <input type="range" id="accurig-sh-height" min="-0.05" max="0.05" step="0.005" value="${wiz.shoulders.height}" style="width:100%"></label>
@@ -254,10 +263,52 @@ export function createAccuRigWizard(api, panelEl) {
       if (gen) gen.onclick = async () => {
         status('Đang chạy Auto Rig…');
         const report = await api.runPipeline();
-        if (!report) { status('Chưa chạy được Auto Rig (chưa có nhân vật hoặc đang chạy).'); return; }
+        if (!report) { status(api.wasCancelled && api.wasCancelled() ? CANCEL_MSG : 'Chưa chạy được Auto Rig (chưa có nhân vật hoặc đang chạy).'); return; }
         status(report.ok ? `Auto Rig xong: Test Rig ${report.testRig?.score ?? '?'}/100, mapping ${report.mapping?.mapped ?? '?'}/23.` : `Auto Rig chưa xong: ${report.reason || ''}`);
         render();
       };
+      // Dạng cơ thể (multiform): chọn tay ghi cả session override (cho
+      // generateRig trực tiếp) và api.bodyFormOverride (cho pipeline).
+      // Mở Bước 2 thì hiển thị dạng tự phát hiện được từ mesh đã nhập.
+      const bf = $('#accurig-bodyform');
+      if (bf) {
+        bf.onchange = () => {
+          try {
+            setBodyFormOverride(bf.value);
+            api.bodyFormOverride = bf.value === 'auto' ? null : bf.value;
+            const res = $('#accurig-bodyform-result');
+            if (res) res.textContent = bf.value === 'auto'
+              ? 'Tự phát hiện — pipeline sẽ đo dạng khi chạy Auto Rig.'
+              : `Đã chọn: ${bf.options[bf.selectedIndex].textContent} — Auto Rig sẽ đặt khớp theo dạng này.`;
+          } catch (e) { status('Lỗi dạng cơ thể: ' + e.message); }
+        };
+        try {
+          const ch = api.state.character;
+          const pos = ch && (ch.positionsFull || ch.positions);
+          const res = $('#accurig-bodyform-result');
+          if (pos && pos.length >= 60 && res) {
+            const d = detectBodyForm(pos);
+            // Ghi dạng phát hiện được vào cả 2 override khi user chưa
+            // chọn tay (dropdown đang ở 'auto') — pipeline Auto Rig sẽ
+            // đặt khớp theo dạng đó luôn (adapted là mặc định); user vẫn
+            // sửa được bằng dropdown. variantId người có thể là id ghép
+            // thì dùng heightClass; quái 2 chân thì variantId đã là id
+            // định nghĩa; thú 4 chân thì pipeline tự xử lý (không ghi).
+            if (bf.value === 'auto' && d.form !== 'quadruped') {
+              const overrideId = d.form === 'monster-biped'
+                ? (getBodyFormDefinition(d.variantId) ? d.variantId : 'human')
+                : (getBodyFormDefinition(d.variantId) ? d.variantId : (d.heightClass || 'human'));
+              try {
+                setBodyFormOverride(overrideId);
+                api.bodyFormOverride = overrideId;
+                const hasOpt = [...bf.options].some((o) => o.value === overrideId);
+                if (hasOpt) bf.value = overrideId;
+              } catch (e) { /* giữ 'auto' */ }
+            }
+            res.textContent = `Phát hiện: ${d.variantLabel || d.form} — cao ${d.height ? d.height.toFixed(2) + ' m' : '?'} (${d.form}, ${d.confidence}). Đã ghi vào lựa chọn — Auto Rig sẽ đặt khớp theo dạng này; chọn dạng khác nếu sai.`;
+          }
+        } catch (e) { /* giữ dòng mặc định */ }
+      }
       const applySh = $('#accurig-apply-shoulders');
       if (applySh) applySh.onclick = async () => {
         const rig = api.state.generatedRig;
@@ -267,7 +318,14 @@ export function createAccuRigWizard(api, panelEl) {
           height: parseFloat($('#accurig-sh-height').value),
           slope: parseFloat($('#accurig-sh-slope').value),
         };
-        const res = await api.applyShoulders(wiz.shoulders);
+        let res = null, cancelled = false;
+        try {
+          res = await api.applyShoulders(wiz.shoulders);
+        } catch (e) {
+          if (isCancel(e)) cancelled = true;
+          else throw e;
+        }
+        if (cancelled) { status(CANCEL_MSG); render(); return; }
         status(res ? `Đã chỉnh vai (rộng ${wiz.shoulders.width}×, cao ${wiz.shoulders.height} m, xiên ${wiz.shoulders.slope} m) + bind lại.` : 'Không áp dụng được vai.');
         render();
       };
@@ -292,8 +350,13 @@ export function createAccuRigWizard(api, panelEl) {
       const rebind = $('#accurig-rebind');
       if (rebind) rebind.onclick = async () => {
         status('Đang bind lại da theo khớp mới…');
-        const res = await api.recomputeSkinAndRebind();
-        status(`Đã bind lại: ${res.joints} khớp, ${res.unweighted} đỉnh chưa có trọng số.`);
+        try {
+          const res = await api.recomputeSkinAndRebind();
+          status(`Đã bind lại: ${res.joints} khớp, ${res.unweighted} đỉnh chưa có trọng số.`);
+        } catch (e) {
+          if (isCancel(e)) status(CANCEL_MSG);
+          else throw e;
+        }
       };
       const mirror = $('#accurig-mirror');
       if (mirror) mirror.onchange = () => { api.dragSession.mirror = mirror.checked; };
@@ -304,7 +367,14 @@ export function createAccuRigWizard(api, panelEl) {
         const n = parseInt($('#accurig-fingers').value, 10);
         if (wiz.handSide === 'right') wiz.fingersR = n; else wiz.fingersL = n;
         status(`Đang đặt ${n} ngón cho tay ${wiz.handSide === 'right' ? 'phải' : 'trái'}…`);
-        const res = await api.applyFingerCount(wiz.handSide, n);
+        let res = null, cancelled = false;
+        try {
+          res = await api.applyFingerCount(wiz.handSide, n);
+        } catch (e) {
+          if (isCancel(e)) cancelled = true;
+          else throw e;
+        }
+        if (cancelled) { status(CANCEL_MSG); render(); return; }
         status(res ? `Đã đặt ${n} ngón (${res.added.length} khớp ngón mới, bỏ ${res.removed.length}) + bind lại.` : 'Không áp dụng được số ngón.');
         render();
       };
@@ -342,7 +412,14 @@ export function createAccuRigWizard(api, panelEl) {
           wiz.poseOffsets[el.dataset.region][el.dataset.axis] = parseFloat(el.value);
         });
         status('Đang áp dụng offset + bind lại…');
-        const res = await api.applyOffsets(wiz.poseOffsets);
+        let res = null, cancelled = false;
+        try {
+          res = await api.applyOffsets(wiz.poseOffsets);
+        } catch (e) {
+          if (isCancel(e)) cancelled = true;
+          else throw e;
+        }
+        if (cancelled) { status(CANCEL_MSG); render(); return; }
         status(res ? 'Đã áp dụng Pose Offset + bind lại — chạy lại tư thế mẫu để kiểm tra.' : 'Không áp dụng được offset.');
         render();
       };

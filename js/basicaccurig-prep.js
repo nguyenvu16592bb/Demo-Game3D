@@ -292,26 +292,39 @@ function checkExtraLimbs(positions, height, cx, cz) {
 // ---------- main entry ----------
 // input: {positions (flat), height, bbox, indices|null, meshes, transform|null}
 // Returns {checks: [{id,label,status,detail,fix}], passed, warned, failed, allPass}
+// Y-NORMALIZATION (sửa 2026-12-01 — gốc biến dạng #1): mọi dải đo theo y
+// đều tính từ CHÂN (y=0 tại bbox.min[1]), không bao giờ giả định chân ở
+// y tuyệt đối = 0. File có origin ở tâm thân (chân ở y=-0.9H) từng rớt
+// oan 3 lỗi limbs-separated / head-ratio / origin rồi chặn cả luồng.
+// checkOrigin vẫn nhận bbox GỐC nên lỗi origin thật vẫn bị báo.
 export function prepChecklist(input) {
   const { positions, height, bbox } = input;
   const cx = (bbox.min[0] + bbox.max[0]) / 2;
   const cz = (bbox.min[2] + bbox.max[2]) / 2;
+  const y0 = bbox.min[1];
+  const norm = new Float64Array(positions.length);
+  for (let i = 0; i + 2 < positions.length; i += 3) {
+    norm[i] = positions[i];
+    norm[i + 1] = positions[i + 1] - y0;
+    norm[i + 2] = positions[i + 2];
+  }
+  const nbbox = { min: [bbox.min[0], 0, bbox.min[2]], max: [bbox.max[0], bbox.max[1] - y0, bbox.max[2]] };
   const raw = [
-    checkPose(positions, height, cx),
-    checkAPoseAngle(positions, height, cx),
-    checkLimbsSeparated(positions, height, cx, cz),
-    checkHeadRatio(positions, height, bbox),
+    checkPose(norm, height, cx),
+    checkAPoseAngle(norm, height, cx),
+    checkLimbsSeparated(norm, height, cx, cz),
+    checkHeadRatio(norm, height, nbbox),
     checkTransform(input.transform || null),
     checkFreezeScale(input.transform || null),
     checkScale(height),
     checkOrigin(bbox, height),
-    checkNormals(positions, input.indices || null),
-    checkHairCloak(positions, height, cx, cz),
-    checkOverlap(positions),
+    checkNormals(norm, input.indices || null),
+    checkHairCloak(norm, height, cx, cz),
+    checkOverlap(norm),
     checkMeshSplit(input.meshes || 0),
     checkHorizontal(bbox),
-    checkFacingZ(positions, height),
-    checkExtraLimbs(positions, height, cx, cz),
+    checkFacingZ(norm, height),
+    checkExtraLimbs(norm, height, cx, cz),
   ];
   const checks = raw.map((c) => {
     const label = PREP_CHECKS.find((p) => p.id === c.id)?.label || c.id;
@@ -320,7 +333,7 @@ export function prepChecklist(input) {
   const passed = checks.filter((c) => c.status === 'pass').length;
   const warned = checks.filter((c) => c.status === 'warn').length;
   const failed = checks.filter((c) => c.status === 'fail').length;
-  return { checks, passed, warned, failed, allPass: failed === 0 };
+  return { checks, passed, warned, failed, allPass: failed === 0, feetOffset: y0 };
 }
 
 // ---------- auto-fix ----------

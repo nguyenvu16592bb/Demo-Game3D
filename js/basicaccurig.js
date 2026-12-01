@@ -14,7 +14,7 @@
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { loadCharacterFile } from './import.js';
-import { generateRig, checkNeckHeadGeometry } from './rig.js';
+import { generateRig, checkNeckHeadGeometry, measureBodyProportions } from './rig.js';
 import { computeNeckAutofix } from './neck-autofix.js';
 import { measureTestRig, buildSamples, poseSamples, poseJointsFromRoles } from './testrig-measure.js';
 import { scoreTestRig, TEST_RIG_PASS } from './testrig.js';
@@ -56,8 +56,10 @@ import {
   measureProceduralLayer, extractRootMotion,
   measureBodyRatio, BODY_PRESETS, suggestBodyPreset, applyBodyPreset,
   estimateFacialBones, compareRetarget, buildReportCard, runComprehensiveCheck,
+  rigSegmentsFor,
   clipPart, searchSemanticClipsFiltered, SEMANTIC_SAMPLES_10,
 } from './basicaccurig-max.js';
+import { fixHingeRoll } from './autorig-armaxis.js';
 
 const $ = (id) => document.getElementById(id);
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -68,14 +70,14 @@ const S = {
   height: 1, feetY: 0, cx: 0, cz: 0, bbox: null,
   sampledWorld: [], sampledTriples: [], worldIndices: null, meshCount: 0,
   transformInfo: null, bakeReport: [],
-  rigged: false, rig: null, worldJoints: {}, boneOrder: [], bones: {},
+  rigged: false, rig: null, rigNative: false, rigSource: null, worldJoints: {}, boneOrder: [], bones: {},
   skeleton: null, skinnedMeshes: [], skinMeshes: [],
   mapping: null, mapReport: null, testRig: null, neckFixed: false,
   prep: null, detect: null, fingerCount: 5, profile: 'standard64',
   bindMode: 'boneheat', bindReport: null,
   appliedClipIds: [], currentClip: null, playing: false,
   mixer: null, currentAction: null,
-  correctiveKeys: [], extreme: null, extremeDetails: null,
+  correctiveKeys: [], extreme: null, extremeDetails: null, health: null, hingeRoll: null,
   paintMode: false, paintBone: '', exportPreset: 'unity',
   running: false, undoStack: [], markerDrag: null,
   restJoints: null, lastRigMs: null, stepTimes: {}, lastExportBytes: null,
@@ -280,12 +282,8 @@ function collectMeasureGeometry() {
   }
   return { positions, indices: indices.length ? indices : null };
 }
-function rigSegments(joints, worldPos) {
-  return joints.map((j) => ({
-    a: j.parent && worldPos[j.parent] ? worldPos[j.parent] : worldPos[j.name],
-    b: worldPos[j.name], joint: j.name,
-  }));
-}
+// rigSegments: đã chuyển sang js/basicaccurig-max.js rigSegmentsFor
+// (joint→child — FIX-D). Trang này dùng bản import, không định nghĩa lại.
 function worldJointsOf(joints) {
   const out = {};
   joints.forEach((j) => { out[j.name] = toWorld(j.position); });
@@ -344,11 +342,11 @@ function clearCharacter() {
   while (charGroup.children.length) charGroup.remove(charGroup.children[0]);
   while (markerGroup.children.length) markerGroup.remove(markerGroup.children[0]);
   Object.assign(S, {
-    rig: null, worldJoints: {}, boneOrder: [], bones: {}, skeleton: null,
+    rig: null, rigNative: false, rigSource: null, worldJoints: {}, boneOrder: [], bones: {}, skeleton: null,
     skinnedMeshes: [], skinMeshes: [], mapping: null, mapReport: null,
     testRig: null, neckFixed: false, prep: null, detect: null,
     bindReport: null, appliedClipIds: [], currentClip: null, playing: false,
-    correctiveKeys: [], extreme: null, extremeDetails: null, undoStack: [],
+    correctiveKeys: [], extreme: null, extremeDetails: null, health: null, hingeRoll: null, undoStack: [],
     bakeReport: [], transformInfo: null,
   });
   if (S.mixer) { S.mixer.stopAllAction(); S.mixer = null; }
@@ -586,6 +584,71 @@ function computeMapping() {
   S.mapReport = map;
   return map;
 }
+// Fix #2 — nhận rig gốc của file làm S.rig (không tạo rig mới, không phá
+// rig gốc). Trả về cùng dạng kết quả như runAutoRig để batch/test dùng chung.
+// ---------- Hinge roll: ĐO + BÁO CÁO, KHÔNG áp dụng (FIX-D) ----------
+// fixHingeRoll (js/autorig-armaxis.js) tính rest quats để mọi trục bản
+// lề đạt |dot| ≥ 0.9995 mà KHÔNG dời vị trí khớp. Trang này CHỈ đo +
+// báo cáo (trước/sau) — CHƯA áp dụng restQuats vào rig và CHƯA compose
+// vào clip: đường phát clip của trang dùng THREE.AnimationMixer +
+// track tuyệt đối (procClipToThreeClip), áp restQuats sẽ bị track ghi đè
+// mỗi frame và lệch boneInverses → mesh xoắn khi phát. Áp dụng thật cần
+// kiểm trình duyệt (áp ở Bind + compose track, đo wrist travel + elbow
+// drift trên clip Walk trước/sau) — xem docs/BASICACCURIG-DEFORM.md §4.
+function facingVector() {
+  const f = S.detect?.facing?.facing;
+  if (f === '-Z') return [0, 0, -1];
+  return [0, 0, 1]; // '+Z' hoặc unknown → mặc định +Z
+}
+function hingeRollNote(joints) {
+  try {
+    const r = fixHingeRoll(joints, facingVector());
+    S.hingeRoll = { before: r.before, after: r.after, corrections: r.corrections, issues: r.issues, applied: false };
+    if (!r.before.joints.length) return '';
+    const lowBefore = r.before.joints.filter((x) => !x.pass);
+    const lowAfter = r.after.joints.filter((x) => !x.pass);
+    const wb = r.before.joints.reduce((a, x) => (x.dot < a.dot ? x : a), r.before.joints[0]);
+    log(`Bước 3: hinge roll — ${lowBefore.length} khớp |dot| < 0.9995 trước sửa (xấu nhất ${wb.joint} ${wb.dot}) → ${lowAfter.length} sau sửa (sửa roll ${r.corrections.length} khớp, vị trí khớp không đổi, chưa áp dụng).`);
+    return `<br><span class="bac-note">Trục bản lề (ngưỡng |dot| ≥ 0.9995): ${lowBefore.length} khớp dưới ngưỡng trước khi sửa roll (xấu nhất ${esc(wb.joint)} ${wb.dot}) → ${lowAfter.length} khớp sau khi sửa roll. Chỉ ĐO + BÁO CÁO — chưa áp dụng rest roll vào rig (đường phát clip mixer dùng track tuyệt đối; cần kiểm trình duyệt trước — xem docs §4).</span>`;
+  } catch (e) {
+    return '';
+  }
+}
+
+function adoptNativeRig() {
+  const v = new THREE.Vector3();
+  const joints = [];
+  const worldJoints = {};
+  for (const name of S.boneOrder) {
+    const b = S.bones[name];
+    if (!b) continue;
+    b.getWorldPosition(v);
+    worldJoints[name] = [v.x, v.y, v.z];
+    joints.push({ name, parent: (b.parent && b.parent.isBone) ? b.parent.name : null, position: toRig([v.x, v.y, v.z]) });
+  }
+  const rig = { joints, jointCount: joints.length, profile: 'native', variantLabel: 'Rig gốc của file', adapted: null };
+  S.rig = rig;
+  S.rigNative = true;
+  S.rigSource = 'native';
+  S.restJoints = joints.map((j) => ({ ...j, position: [...j.position] }));
+  S.worldJoints = worldJoints;
+  S.undoStack = [];
+  const map = computeMapping();
+  const cov = skeletonCoverage(rig.joints);
+  updateOverlay();
+  fillPaintBoneSelect();
+  const hingeNote = hingeRollNote(joints);
+  setResult('bac-step3-result',
+    `<b>Giữ nguyên rig gốc của file</b> — ${rig.jointCount} xương (không tạo rig mới, không phá rig gốc).<br>` +
+    `Phủ skeleton chuẩn AccuRIG ${cov.covered}/${cov.total}${cov.missing.length ? ` (thiếu: ${cov.missing.join(', ')})` : ''}.<br>` +
+    `Mapping: ${map.summary || `${map.mapped}/${map.total}`} (vai trò chưa map: ${(map.unresolved || []).map((u) => u.role || u).join(', ') || 'không có'}).<br>` +
+    `Marker cam trên viewport chỉ để XEM — kéo chỉnh khớp chỉ có tác dụng trên rig tự tạo. Muốn rig lại từ đầu, bấm “Rig lại từ đầu” (sẽ thay rig gốc bằng rig ${S.profile}).<br>` +
+    `Bấm “Calibrate” để chạy 14 tư thế kiểm tra, rồi sang Bước 4 Bind (file đã bind sẵn — Bind sẽ chỉ kiểm tra weight gốc).` +
+    hingeNote);
+  log(`Bước 3: giữ rig gốc — ${rig.jointCount} xương, coverage ${cov.covered}/${cov.total}, mapping ${map.mapped}/${map.total}.`);
+  updateButtons();
+  return { profileId: 'native', joints: rig.jointCount, coverage: cov, mapping: map, native: true };
+}
 async function runAutoRig(opts = {}) {
   if (!S.object) { setResult('bac-step3-result', 'Chưa nhập nhân vật.'); return null; }
   if (S.detect?.refuse) {
@@ -597,6 +660,13 @@ async function runAutoRig(opts = {}) {
   const quiet = !!opts.quiet; // batch rig drives its own progress bar
   const profileId = opts.profileId || S.profile;
   const fingerCount = opts.fingerCount != null ? opts.fingerCount : S.fingerCount;
+  if (S.rigged && !opts.force) {
+    // Fix #2 — GIỮ RIG GỐC: file đã rig sẵn thì Auto-Rig mặc định KHÔNG
+    // tạo rig mới (trước đây âm thầm thay rig gốc bằng rig tỉ lệ cố định
+    // lệch 44–291 mm). Batch (quiet) cũng giữ gốc, không dừng hỏi.
+    try { return adoptNativeRig(); }
+    finally { S.running = false; }
+  }
   if (!quiet) Prog.start('Auto-Rig', 4, { cancellable: false });
   try {
     if (!quiet) Prog.setStep(0, 'Kiểm tra + sửa cổ nếu cần…', 0);
@@ -608,6 +678,24 @@ async function runAutoRig(opts = {}) {
     }
     if (!quiet) Prog.setStep(1, `Tạo skeleton ${profileId}…`, 0);
     const tRigStart = performance.now();
+    // Fix #2 — đo tỉ lệ thật để BÁO CÁO (không dùng để đặt khớp): phép đo
+    // tay sai tới 0.15H trên file áo dài/chibi (nv2: đo 0.501H, thật
+    // 0.354H — ống tay đo trúng vạt áo choàng) nên dùng sẽ LÀM LỆCH tay
+    // (nv2: lệch trung bình 68.7 → 84.4 mm; boss1 thì tốt hơn
+    // 152.2 → 99.8 mm). Chưa có cách chọn tự động đáng tin (2 proxy
+    // khoảng-cách-tới-đỉnh đều chọn sai trên boss1) nên rig vẫn đặt bằng
+    // tỉ lệ cố định đã kiểm; số đo hiện ở đây + docs/BASICACCURIG-DEFORM.md §4.
+    let measuredNote = '';
+    try {
+      const yLong = S.height >= 1.2 * Math.max(S.bbox.max[0] - S.bbox.min[0], S.bbox.max[2] - S.bbox.min[2]);
+      const mp = measureBodyProportions(S.sampledTriples, null, yLong ? { upAxis: 'y' } : {});
+      if (mp?.measured) {
+        const probe = generateRig(profileId, S.height, { proportions: mp });
+        const pct = (v) => (v != null ? (v * 100).toFixed(0) + '%H' : '?');
+        measuredNote = `<br><span class="bac-note">Đo tỉ lệ thật: vai ${pct(mp.shoulderYFrac)} · hông ${pct(mp.hipYFrac)} · tay ${pct(mp.armLenFrac)} · chân ${pct(mp.legLenFrac)} → dạng “${esc(probe.variantLabel)}”. Chưa dùng để đặt khớp (đo tay chưa tin được trên file áo dài/chibi).</span>`;
+        log(`Bước 3: đo tỉ lệ thật — vai ${pct(mp.shoulderYFrac)}, hông ${pct(mp.hipYFrac)}, tay ${pct(mp.armLenFrac)}, chân ${pct(mp.legLenFrac)}, dạng ${probe.variantLabel} (chỉ báo cáo, chưa dùng đặt khớp).`);
+      }
+    } catch (e) { measuredNote = ''; }
     let rig = generateRig(profileId, S.height);
     if (fingerCount !== 5) {
       // 0/3/5: filter có sẵn; 4/6: bản mở rộng (4 = bỏ Pinky, 6 = thêm ngón Extra).
@@ -621,11 +709,14 @@ async function runAutoRig(opts = {}) {
     S.stepTimes = { rig: S.lastRigMs };
     S.restJoints = rig.joints.map((j) => ({ ...j, position: [...j.position] }));
     S.rig = rig;
+    S.rigNative = false;
+    S.rigSource = 'generated';
     S.profile = profileId;
     S.fingerCount = fingerCount;
     S.worldJoints = worldJointsOf(rig.joints);
     S.boneOrder = rig.joints.map((j) => j.name);
     S.undoStack = [];
+    const hingeNote = hingeRollNote(rig.joints);
     if (!quiet) Prog.setStep(2, 'Mapping 23 vai trò giải phẫu…', 0.5);
     const map = computeMapping();
     const cov = skeletonCoverage(rig.joints);
@@ -635,7 +726,8 @@ async function runAutoRig(opts = {}) {
     setResult('bac-step3-result',
       `<b>Đã tạo rig ${profileId}</b> — ${rig.jointCount} xương, phủ skeleton chuẩn AccuRIG ${cov.covered}/${cov.total}${cov.missing.length ? ` (thiếu: ${cov.missing.join(', ')})` : ''}.<br>` +
       `Mapping: ${map.summary || `${map.mapped}/${map.total}`} (vai trò chưa map: ${(map.unresolved || []).map((u) => u.role || u).join(', ') || 'không có'}).<br>` +
-      `Kéo các chấm cam trên viewport để chỉnh vai/khuỷu/hông/gối (Undo + Reset + mirror ở trên). Bấm “Calibrate” để chạy 14 tư thế kiểm tra, rồi sang Bước 4 Bind.`);
+      `Kéo các chấm cam trên viewport để chỉnh vai/khuỷu/hông/gối (Undo + Reset + mirror ở trên). Bấm “Calibrate” để chạy 14 tư thế kiểm tra, rồi sang Bước 4 Bind.` +
+      measuredNote + hingeNote);
     log(`Bước 3: Auto-Rig ${profileId} — ${rig.jointCount} xương, coverage ${cov.covered}/${cov.total}, mapping ${map.mapped}/${map.total}.`);
     if (!quiet) Prog.finish(`Đã tạo rig ${profileId} — ${rig.jointCount} xương.`, 100);
     updateButtons();
@@ -647,6 +739,7 @@ async function runAutoRig(opts = {}) {
   } finally { S.running = false; }
 }
 $('bac-autorig-btn')?.addEventListener('click', () => runAutoRig());
+$('bac-autorig-force-btn')?.addEventListener('click', () => runAutoRig({ force: true }));
 $('bac-profile-select')?.addEventListener('change', (e) => { S.profile = e.target.value; });
 $('bac-finger-select')?.addEventListener('change', (e) => { S.fingerCount = parseInt(e.target.value, 10); });
 
@@ -664,6 +757,7 @@ function markerAt(clientX, clientY) {
 renderer.domElement.addEventListener('pointerdown', (e) => {
   if (S.paintMode) return; // paint mode owns pointerdown
   if (!S.rig) return;
+  if (S.rigNative) return; // Fix #2: rig gốc — marker chỉ để xem, kéo sẽ lệch khỏi xương thật.
   const hit = markerAt(e.clientX, e.clientY);
   if (!hit) return;
   const name = hit.object.userData.jointName;
@@ -713,6 +807,7 @@ $('bac-reset-btn')?.addEventListener('click', () => {
 });
 $('bac-mirror-btn')?.addEventListener('click', () => {
   if (!S.rig) { setResult('bac-step3-result', 'Chưa có rig.'); return; }
+  if (S.rigNative) { setResult('bac-step3-result', 'Rig gốc của file — mirror chỉ có tác dụng trên rig tự tạo. Bấm “Rig lại từ đầu” rồi mirror.'); return; }
   S.undoStack.push(S.rig.joints.map((j) => ({ name: j.name, position: [...j.position] })));
   const out = mirrorJoints(S.rig.joints, 0);
   S.rig = { ...S.rig, joints: out.joints || out };
@@ -756,7 +851,7 @@ function testRigInput() {
     };
   }
   if (!S.rig) return null;
-  const segs = rigSegments(S.rig.joints, S.worldJoints);
+  const segs = rigSegmentsFor(S.rig.joints, S.worldJoints);
   return measureInputForRig(S.rig.joints, segs);
 }
 function poseTableHTML(m) {
@@ -809,12 +904,43 @@ async function runBind(opts = {}) {
   if (!S.rig) { setResult('bac-step4-result', 'Chưa có rig — chạy Auto-Rig ở Bước 3 trước.'); return null; }
   if (S.running) return null;
   S.running = true;
+  if (S.rigNative) {
+    // Fix #2 — file đã bind sẵn: CHỈ KIỂM TRA weight gốc, không tính lại
+    // (tính lại sẽ thay skin gốc bằng Bone Heat xấp xỉ).
+    Prog.start('Bind — kiểm tra weight gốc', 1, { cancellable: false });
+    try {
+      let totalVerts = 0, totalUnweighted = 0, maxDev = 0;
+      for (const m of S.skinnedMeshes) {
+        const sw = m.geometry.attributes.skinWeight;
+        if (!sw) continue;
+        const n = sw.count;
+        totalVerts += n;
+        for (let i = 0; i < n; i++) {
+          const s = sw.getX(i) + sw.getY(i) + sw.getZ(i) + sw.getW(i);
+          if (s < 0.01) totalUnweighted++;
+          else maxDev = Math.max(maxDev, Math.abs(s - 1));
+        }
+      }
+      const tr = runTestRigOnBound();
+      S.testRig = tr;
+      const report = { bones: S.rig.jointCount, verts: totalVerts, unweighted: totalUnweighted, maxDev, ms: 0, testRig: tr, mode: 'native', source: 'file' };
+      S.bindReport = report;
+      setResult('bac-step4-result',
+        `<b>Đã bind sẵn trong file — giữ nguyên weight gốc:</b> ${report.bones} xương · ${report.verts.toLocaleString()} đỉnh · <b>${report.unweighted} đỉnh chưa gán</b> · sai lệch tổng weight tối đa ${report.maxDev.toExponential(1)}.` +
+        (tr ? `<br>Test Rig: <b>${tr.score}/100 ${tr.passed ? 'ĐẠT' : 'CHƯA ĐẠT'}</b> (${tr.poses ?? '?'} / 14 tư thế).` : '') +
+        (report.unweighted ? '<br><span class="bac-warn">Còn đỉnh chưa gán trong file gốc — muốn sửa thì bấm “Rig lại từ đầu” ở Bước 3 rồi Bind lại.</span>' : '<br><span class="bac-pass">0 đỉnh chưa gán — da bám đủ xương.</span>'));
+      log(`Bước 4: Bind native — giữ weight gốc, ${report.bones} xương, ${report.verts} đỉnh, ${report.unweighted} chưa gán, Test Rig ${tr ? tr.score : '?'}/100.`);
+      Prog.finish('Đã kiểm tra weight gốc.', 100);
+      updateButtons();
+      return { native: true, ...report };
+    } finally { S.running = false; }
+  }
   const mode = opts.mode || S.bindMode;
   Prog.start('Bind Bone Heat', 2, { cancellable: true });
   const t0 = performance.now();
   try {
     Prog.setStep(0, 'Tính weight (Bone Heat)…', 0);
-    const segs = rigSegments(S.rig.joints, S.worldJoints);
+    const segs = rigSegmentsFor(S.rig.joints, S.worldJoints);
     const meshes = meshList().filter((m) => !m.isSkinnedMesh && m.name !== 'NeckAutofix');
     const fixMesh = meshList().find((m) => m.name === 'NeckAutofix');
     const targets = fixMesh ? [...meshes, fixMesh] : meshes;
@@ -1029,7 +1155,7 @@ $('bac-corrective-btn')?.addEventListener('click', async () => {
 function buildMeasureInput() {
   if (!S.rig) return null;
   const geo = collectMeasureGeometry();
-  const segs = rigSegments(S.rig.joints, S.worldJoints);
+  const segs = rigSegmentsFor(S.rig.joints, S.worldJoints);
   const mesh = largestMesh();
   let weightFor;
   if (mesh?.isSkinnedMesh) {
@@ -1382,6 +1508,7 @@ function updateButtons() {
   $('bac-neckfix-btn').disabled = !hasFile || S.running; // M2: khóa cả lúc đang nhập
   $('bac-detect-btn').disabled = !hasFile;
   $('bac-autorig-btn').disabled = !hasFile;
+  $('bac-autorig-force-btn').disabled = !hasFile || !S.rigged; // Fix #2: chỉ có nghĩa khi file đã rig sẵn
   $('bac-undo-btn').disabled = !S.rig || !S.undoStack.length;
   $('bac-reset-btn').disabled = !S.rig;
   $('bac-mirror-btn').disabled = !S.rig;
@@ -1419,7 +1546,7 @@ const rigFlat = () => S.sampledTriples.map(toRig).flat();
 function advInput() {
   const base = buildMeasureInput();
   if (!base) return null;
-  return { ...base, segments: rigSegments(S.rig.joints, S.worldJoints), joints: S.rig.joints };
+  return { ...base, segments: rigSegmentsFor(S.rig.joints, S.worldJoints), joints: S.rig.joints };
 }
 function applyJoints(joints) {
   S.rig = { ...S.rig, joints, jointCount: joints.length };
@@ -1944,7 +2071,7 @@ function advancedWeightData() {
   if (!S.rig) return null;
   const geo = collectMeasureGeometry();
   if (!geo.positions.length || !geo.indices) return null;
-  const segs = rigSegments(S.rig.joints, S.worldJoints);
+  const segs = rigSegmentsFor(S.rig.joints, S.worldJoints);
   const wf = weightForFromSegments(geo.positions, segs);
   const n = geo.positions.length / 3;
   // The max module's weight functions use {bone, w} entries, but
@@ -2152,13 +2279,20 @@ async function runMaxBodyRatio() {
   const br = measureBodyRatio(rigFlat(), S.height);
   if (br.headRatio == null) { setResult('bac-max-bodyratio-result', 'Không đo được tỉ lệ đầu: ' + esc(br.reason || '')); return null; }
   const sug = suggestBodyPreset(br.headRatio);
-  const applied = applyBodyPreset(S.rig.joints, sug.preset, S.height);
+  // FIX-D: áp theo tỉ lệ ĐÃ ĐO (targetHeadRatio = br.headRatio), không
+  // đẩy lên tỉ lệ canned của preset (chibi 0.26 trong khi đo 0.17–0.19).
+  const applied = applyBodyPreset(S.rig.joints, sug.preset, S.height, { targetHeadRatio: br.headRatio });
   if (applied.ok) applyJoints(applied.joints);
+  // Đồng bộ gợi ý preset vào select Bước 3 để lần Auto-Rig sau dùng
+  // đúng profile/ngón (trước đây handler không hề chạm tới 2 select này).
+  const profileSel = $('bac-profile-select'), fingerSel = $('bac-finger-select');
+  if (profileSel && applied.profileId) { profileSel.value = applied.profileId; S.profile = applied.profileId; }
+  if (fingerSel && applied.fingerCount != null) { fingerSel.value = String(applied.fingerCount); S.fingerCount = applied.fingerCount; }
   setResult('bac-max-bodyratio-result',
-    `<b>Tỉ lệ đầu/thân: ${(br.headRatio * 100).toFixed(1)}%</b> (đầu cao ${br.headHeight.toFixed(2)} m / tổng ${S.height.toFixed(2)} m, ${br.headCount.toLocaleString()} đỉnh vùng đầu) → gợi ý preset <b>${esc(sug.preset)}</b> (${esc(BODY_PRESETS[sug.preset]?.label || '')}).<br>` +
-    (applied.ok ? `Đã áp preset: tỉ lệ đầu ${fmtM(applied.headRatioBefore)} → ${fmtM(applied.headRatioAfter)} (scale đầu ×${applied.headScale}). Bấm Reset khớp ở Bước 3 để về gốc.` : 'Không áp được preset: ' + esc(applied.reason || '')));
-  S.maxResults.bodyRatio = { headRatio: br.headRatio, suggested: sug.preset, after: applied.headRatioAfter };
-  log(`MAX-10 body ratio ${br.headRatio} → preset ${sug.preset}.`);
+    `<b>Tỉ lệ đầu/thân: ${(br.headRatio * 100).toFixed(1)}%</b> (đầu cao ${br.headHeight.toFixed(2)} m / tổng ${S.height.toFixed(2)} m, ${br.headCount.toLocaleString()} đỉnh vùng đầu) → gợi ý preset <b>${esc(sug.preset)}</b> (${esc(BODY_PRESETS[sug.preset]?.label || '')})${sug.nearBoundary ? ` — <span class="bac-warn">gần ngưỡng phân loại (cách ${sug.boundaryGap} — gần như preset “${esc(sug.nearestOther || '')}”, tự chọn lại nếu cần)</span>` : ''}.<br>` +
+    (applied.ok ? `Đã áp preset theo tỉ lệ đã đo: tỉ lệ đầu ${fmtM(applied.headRatioBefore)} → ${fmtM(applied.headRatioAfter)} (scale đầu ×${applied.headScale}). Profile Bước 3 đã đổi sang “${esc(applied.profileId)}”, ngón → ${applied.fingerCount}. Bấm Reset khớp ở Bước 3 để về gốc.` : 'Không áp được preset: ' + esc(applied.reason || '')));
+  S.maxResults.bodyRatio = { headRatio: br.headRatio, suggested: sug.preset, after: applied.headRatioAfter, nearBoundary: sug.nearBoundary };
+  log(`MAX-10 body ratio ${br.headRatio} → preset ${sug.preset}${sug.nearBoundary ? ' (gần ngưỡng)' : ''}.`);
   return { br, sug, applied };
 }
 $('bac-max-bodyratio-btn')?.addEventListener('click', runMaxBodyRatio);
@@ -2171,8 +2305,9 @@ async function runMaxFacial() {
   applyJoints(r.joints);
   setResult('bac-max-facial-result',
     `<b>Đã thêm ${r.bones.length} xương mặt ước lượng:</b> ${r.bones.map((b) => `${esc(b.name)} (${esc(b.confidence)})`).join(', ')}.<br>` +
+    `<span class="bac-note">Đo mắt (sliver mặt trước): đối xứng trái/phải ${r.eyeSymMm != null ? r.eyeSymMm + ' mm' : '—'} · mắt lùi sau mặt trước ${r.eyeZGapMm != null ? r.eyeZGapMm + ' mm' : '—'} · ${r.sliverN ?? '—'} đỉnh sliver · hàm y=${r.jawY != null ? r.jawY.toFixed(3) + ' m' : '—'} (${esc(r.jawMethod || '')}).</span><br>` +
     `<span class="bac-warn">${esc(r.note || 'AccuRIG thật không có facial rig — đây chỉ là xương ước lượng từ hình học; biểu cảm thật phải làm trong DCC.')}</span>`);
-  S.maxResults.facial = { bones: r.bones.map((b) => b.name) };
+  S.maxResults.facial = { bones: r.bones.map((b) => b.name), eyeSymMm: r.eyeSymMm, eyeZGapMm: r.eyeZGapMm };
   log(`MAX-11 facial: +${r.bones.length} xương ước lượng.`);
   return r;
 }
@@ -2197,13 +2332,13 @@ async function runMaxRetarget() {
   // sửa, không phải lỗi retarget (đã thấy live: 140,29° trên rig đã sửa
   // vs 0,00° trên rig mới).
   const fresh64 = generateRig('standard64', S.height);
-  const cmp = compareRetarget(rots, { joints: fresh64.joints }, { joints: mixamoJoints });
-  const rows = (cmp.perRole || []).map((r) => `<tr><td>${esc(r.role)}</td><td>${r.devDeg != null ? r.devDeg.toFixed(2) + '°' : '—'}</td><td>${esc(r.reason || '')}</td></tr>`).join('');
+  const cmp = compareRetarget(rots, { joints: fresh64.joints }, { joints: mixamoJoints }, { height: S.height });
+  const rows = (cmp.perRole || []).map((r) => `<tr><td>${esc(r.role)}</td><td>${r.devDeg != null ? r.devDeg.toFixed(2) + '°' : '—'}</td><td>${r.devMm != null ? r.devMm.toFixed(1) + ' mm' : '—'}</td><td>${r.devMmPerH != null ? r.devMmPerH.toFixed(1) + ' mm/H' : '—'}</td><td>${esc(r.reason || '')}</td></tr>`).join('');
   setResult('bac-max-retarget-result',
-    `<b>Retarget song song (rig mới, chưa chỉnh sửa):</b> ${cmp.compared} vai trò so sánh · lệch góc tối đa <b>${cmp.maxDevDeg != null ? cmp.maxDevDeg.toFixed(2) + '°' : '?'}</b> · trung bình ${cmp.meanDevDeg != null ? cmp.meanDevDeg.toFixed(2) + '°' : '?'}°.<br>` +
-    `<table class="bac-table"><tr><th>Vai trò</th><th>Lệch góc</th><th>Ghi chú</th></tr>${rows}</table>` +
-    `<span class="bac-note">Cùng 1 clip áp lên cả 2 rig. Số đo nhạy với hướng xương lúc nghỉ — nếu đã chỉnh khớp bằng Midpoint/Symmetry, lệch sẽ lớn hơn và đó là drift do chỉnh sửa, không phải lỗi retarget.</span>`);
-  S.maxResults.retarget = { compared: cmp.compared, maxDevDeg: cmp.maxDevDeg, meanDevDeg: cmp.meanDevDeg };
+    `<b>Retarget song song (rig mới, chưa chỉnh sửa):</b> ${cmp.compared} vai trò so sánh · lệch góc tối đa <b>${cmp.maxDevDeg != null ? cmp.maxDevDeg.toFixed(2) + '°' : '?'}</b> · trung bình ${cmp.meanDevDeg != null ? cmp.meanDevDeg.toFixed(2) + '°' : '?'} · lệch vị trí tối đa <b>${cmp.maxDevMm != null ? cmp.maxDevMm.toFixed(1) + ' mm' : '?'}</b> (${cmp.maxDevMmPerH != null ? cmp.maxDevMmPerH.toFixed(1) + ' mm/H' : '?'}).<br>` +
+    `<table class="bac-table"><tr><th>Vai trò</th><th>Lệch góc (3D)</th><th>Lệch vị trí</th><th>Lệch / chiều cao</th><th>Ghi chú</th></tr>${rows}</table>` +
+    `<span class="bac-note">Cùng 1 clip áp lên cả 2 rig. Lệch góc là góc 3D thật giữa 2 hướng đoạn xương sau pose (metric cũ đo hiệu góc nâng, mù hoàn toàn với clip xoay 90° quanh Z — đã sửa). Số đo nhạy với hướng xương lúc nghỉ — nếu đã chỉnh khớp bằng Midpoint/Symmetry, lệch sẽ lớn hơn và đó là drift do chỉnh sửa, không phải lỗi retarget.</span>`);
+  S.maxResults.retarget = { compared: cmp.compared, maxDevDeg: cmp.maxDevDeg, meanDevDeg: cmp.meanDevDeg, maxDevMm: cmp.maxDevMm, maxDevMmPerH: cmp.maxDevMmPerH };
   log(`MAX-12 retarget: compared=${cmp.compared} maxDev=${cmp.maxDevDeg}°.`);
   return cmp;
 }
@@ -2219,7 +2354,7 @@ async function runMaxReportCard() {
     triCount: S.stats?.tris ?? null,
     profileId: S.profile, fingerCount: S.fingerCount,
     testRig: S.testRig || null, extreme: S.extreme || null,
-    mapping: S.mapReport || null,
+    mapping: S.mapReport || null, health: S.health || null,
     exportSizeBytes: S.lastExportBytes,
     stepTimesMs: S.stepTimes || {},
     notes: [
@@ -2232,8 +2367,9 @@ async function runMaxReportCard() {
   setResult('bac-max-reportcard-result',
     `<b>Rig Report Card — ${esc(c.file || '?')}</b><br>` +
     `Xương: ${c.bones ?? '—'} · Đỉnh: ${c.vertices?.toLocaleString() ?? '—'} · Tris: ${c.triangles?.toLocaleString() ?? '—'} · Profile: ${esc(c.profile || '—')} · Ngón: ${c.fingerCount ?? '—'}.<br>` +
-    `Test Rig: ${c.testRig ? `${c.testRig.score}/100 ${c.testRig.passed ? 'ĐẠT' : 'CHƯA ĐẠT'} (${c.testRig.poses || '—'} tư thế)` : 'chưa chạy'} · Extreme: ${c.extreme ? `${c.extreme.passed}/${c.extreme.total} (điểm ${c.extreme.score})` : 'chưa chạy'} · Mapping: ${c.mapping ? `${c.mapping.mapped}/${c.mapping.total}` : 'chưa map'}.<br>` +
+    `Test Rig: ${c.testRig ? `${c.testRig.score}/100 ${c.testRig.passed ? 'ĐẠT' : 'CHƯA ĐẠT'} (${c.testRig.poses || '—'} tư thế)` : 'chưa chạy'} · Extreme: ${c.extreme ? `${c.extreme.passed}/${c.extreme.total} (điểm ${c.extreme.score})` : 'chưa chạy'} · Mapping: ${c.mapping ? `${c.mapping.mapped}/${c.mapping.total}` : 'chưa map'} · Health: ${c.health ? `${c.health.issues ?? '—'} vấn đề` : 'chưa chạy'}.<br>` +
     `Kích thước xuất GLB: ${c.exportSize ? (c.exportSize / 1024).toFixed(0) + ' KB' : 'chưa xuất'} · Thời gian rig: ${c.stepTimesMs?.rig != null ? c.stepTimesMs.rig + ' ms' : '—'}.<br>` +
+    ((c.unmeasured || []).length ? `<span class="bac-warn">Chưa đo (${c.unmeasured.length}): ${c.unmeasured.map((u) => esc(u.field) + ' — ' + esc(u.reason)).join(' · ')}</span><br>` : '') +
     `<span class="bac-muted">Bấm “Tải Report Card (.json)” để tải bản đầy đủ.</span>`);
   S.maxResults.reportCard = { bones: c.bones, file: c.file };
   log('MAX-13 report card created.');
@@ -2268,6 +2404,7 @@ async function runMaxComprehensive() {
     // comprehensive không ghi vào S.testRig (thấy live ở Phase H).
     if (comp.testRig) S.testRig = comp.testRig;
     if (comp.extreme) S.extreme = comp.extreme;
+    if (comp.health) S.health = comp.health;
     log(`MAX-14 comprehensive ${comp.passed}/${comp.total}.`);
     Prog.finish(`Kiểm tra toàn diện xong — ${comp.passed}/${comp.total} ĐẠT.`, 100);
     return comp;

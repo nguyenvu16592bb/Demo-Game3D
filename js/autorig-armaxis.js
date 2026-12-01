@@ -846,8 +846,17 @@ export function hingeAxisCheck(joints, facing, opts = {}) {
     }
   };
   // Arms: elbow (distal = forearm -> wrist) + wrist (distal = hand: the
-  // first finger child when present, else a 0.1 m segment along the
-  // forearm — the hand continues the forearm, same proxy as perBone).
+  // finger child MOST ALIGNED WITH THE FOREARM — the middle finger — else
+  // a 0.1 m segment along the forearm, the same proxy as perBone).
+  // FIX-D 2026-12-01: the old code took the FIRST child, which is the
+  // THUMB on Standard/Advanced rigs (Thumb01 sorts first). The thumb
+  // points ~50 deg off the forearm, so the wrist |dot| read 0.5145 even
+  // though the wrist axis itself was fine — measured: Thumb01
+  // flexAxisDotWithX 0.5145 vs Middle01 1.0000 (same rig, same check).
+  // The 0.5145 was a distal-definition error, not a wrist-axis error.
+  // A child only counts when it clearly continues the forearm
+  // (dot > 0.5); otherwise the forearm-direction proxy is used, so a
+  // splayed finger can never hijack the hand direction again.
   const measured = armAxesForChain(joints, facing, opts);
   const childrenOf = new Map();
   for (const j of joints || []) {
@@ -864,8 +873,19 @@ export function hingeAxisCheck(joints, facing, opts = {}) {
     const wristPos = byName.get(arm.joints.wrist)?.position;
     const elbowPos = byName.get(arm.joints.elbow)?.position;
     checkOne({ joint: arm.joints.elbow, kind: 'elbow', side: arm.side, distalPos: wristPos, localAxis: elbowAxis });
-    const finger = (childrenOf.get(arm.joints.wrist) || [])[0];
-    let handDistal = finger ? finger.position : null;
+    const kids = childrenOf.get(arm.joints.wrist) || [];
+    let handDistal = null;
+    if (kids.length && wristPos && elbowPos) {
+      const foreDir = vnorm(vsub(wristPos, elbowPos));
+      let best = null, bestDot = 0.5;
+      for (const k of kids) {
+        const d = vnorm(vsub(k.position, wristPos));
+        if (!d || !foreDir) continue;
+        const dd = vdot(d, foreDir);
+        if (dd > bestDot) { bestDot = dd; best = k; }
+      }
+      if (best) handDistal = best.position;
+    }
     if (!handDistal && wristPos && elbowPos) {
       const foreDir = vnorm(vsub(wristPos, elbowPos));
       if (foreDir) handDistal = [wristPos[0] + foreDir[0] * 0.1, wristPos[1] + foreDir[1] * 0.1, wristPos[2] + foreDir[2] * 0.1];
@@ -878,4 +898,162 @@ export function hingeAxisCheck(joints, facing, opts = {}) {
     checkOne({ joint: leg.joints.foot, kind: 'ankle', side: leg.side, distalPos: leg.joints.toe ? byName.get(leg.joints.toe)?.position : null, localAxis: AXIS_VEC.x });
   }
   return { joints: rows, passed: issues.filter((i) => i.code === 'hinge-dot-low').length === 0, issues };
+}
+
+// ---------------------------------------------------------------------------
+// 5) fixHingeRoll — FIX-D (2026-12-01)
+// ---------------------------------------------------------------------------
+// Re-rolls the rest quaternions so EVERY hinge check's clip axis lands on
+// its flexion axis (|dot| >= 0.9995), WITHOUT moving any joint position.
+//
+// Why fixArmRoll alone cannot do this: hingeAxisCheck measures the clip
+// axis as parentWorldQuat * localAxis — the PARENT bone's rest quat
+// decides where the child's flexion axis points in the world. fixArmRoll
+// rolls each bone by ITS OWN segment direction (upper arm by the upper-arm
+// direction), so the elbow dot stays at cos(carrying-angle difference):
+// measured 2026-12-01, fixArmRoll on native nv2 leaves the elbow at
+// 0.9712 (unchanged) while only the wrist reaches 1.0. fixHingeRoll rolls
+// each bone by its CHILD hinge's flexion axis instead:
+//   clavicle/shoulder: X = arm swing axis  cross(upperArmDir, facing)
+//   upper arm:         X = elbow flexion   cross(foreDir, facing)
+//   forearm:           X = wrist flexion   cross(handDir, facing)
+//   hand:              X = wrist flexion   cross(handDir, facing)
+//   thigh:             X = knee flexion    cross(calfDir, facing)
+//   calf:              X = ankle flexion   cross(footDir, facing)
+//   foot:              X = ankle flexion   cross(footDir, facing)
+// and Y = the bone's own segment direction, orthonormalised against X
+// (Z = X x Y, right-handed). Positions are NEVER changed.
+//
+// Sign: the canonical frame has X = cross(distalDir, facing), which
+// points at -X (toward the character's right) on a straight arm — a
+// ~180 deg "correction" against an identity rest quat that is only the
+// sign flip of the flexion axis (|dot| is sign-insensitive). To keep the
+// correction small and least disruptive, the frame flipped 180 deg about
+// its local Y (X -> -X, Z -> -Z, same Y) is tried too, and whichever
+// frame is closer to the bone's existing rest quat wins. Both frames give
+// the same |dot|; the closer one is reported with its correction angle.
+//
+// Verified by re-measuring with hingeAxisCheck inside this function:
+// `before`/`after` carry the full hinge tables, so callers never have to
+// trust the construction — a row still below 0.9995 after the roll is
+// reported in `issues` (code 'hinge-still-low'), not hidden.
+// The roll is runtime data (rest quats), not a file edit: a native rig's
+// source file is never modified. Diagnosis for boss1 (2026-12-01): its
+// file rest quats put the elbow at 0.7712 while identity rest would give
+// 0.9816 — the file's roll adds ~30 deg on top of a genuinely bent rest
+// arm (upper-vs-forearm angle 36.8 deg). The re-roll proves the positions
+// themselves can support a perfect hinge axis; the defect is the source
+// rig's rest orientation, not the geometry.
+// joints: [{name, parent, position:[x,y,z]}]; opts: { restQuats, chains }.
+// Returns { restQuats, corrections: [{joint, correctionDeg}],
+//   unchanged: [joint], before, after, issues }.
+export function fixHingeRoll(joints, facing, opts = {}) {
+  const fwd = normaliseFacing(facing);
+  const byName = new Map((joints || []).map((j) => [j.name, j]));
+  const restQuats = { ...(opts.restQuats || {}) };
+  const oldQ = (name) => restQuats[name] || IDENTITY_QUAT;
+  const issues = [];
+  const corrections = [];
+  const unchanged = [];
+  const childrenOf = new Map();
+  for (const j of joints || []) {
+    if (j.parent && byName.has(j.parent)) {
+      if (!childrenOf.has(j.parent)) childrenOf.set(j.parent, []);
+      childrenOf.get(j.parent).push(j);
+    }
+  }
+  // Frame from a flexion axis X and a bone direction Y0: X exact, Y
+  // orthonormalised against X, Z = X x Y. Returns null when degenerate.
+  const frameQuat = (xAxis, yDir) => {
+    const X = vnorm(xAxis);
+    if (!X) return null;
+    let Y = null;
+    if (yDir) {
+      const along = vdot(yDir, X);
+      Y = vnorm(vsub(yDir, vscale(X, along)));
+    }
+    if (!Y) {
+      const a = Math.abs(X[0]) < 0.9 ? [1, 0, 0] : [0, 1, 0];
+      Y = vnorm(vsub(a, vscale(X, vdot(a, X))));
+    }
+    if (!Y) return null;
+    const Z = vnorm(vcross(X, Y));
+    if (!Z) return null;
+    return quatFromBasis(X, Y, Z);
+  };
+  const setQ = (name, xAxis, yDir) => {
+    if (!name || !byName.has(name)) return;
+    const frame = frameQuat(xAxis, yDir);
+    if (!frame) {
+      issues.push({ code: 'hinge-roll-degenerate', detail: `${name}: flexion axis or bone direction is degenerate; rest quat kept` });
+      unchanged.push(name);
+      return;
+    }
+    // Sign variant: 180 deg about local Y flips X and Z, keeps Y.
+    const flipped = quatMultiply(frame, [0, 1, 0, 0]);
+    const before = oldQ(name);
+    const dFrame = quatAngleDeg(before, frame);
+    const dFlipped = quatAngleDeg(before, flipped);
+    const chosen = dFlipped < dFrame ? flipped : frame;
+    const correctionDeg = Math.min(dFrame, dFlipped);
+    restQuats[name] = chosen;
+    if (correctionDeg < 0.5) unchanged.push(name);
+    else corrections.push({ joint: name, correctionDeg: +correctionDeg.toFixed(2) });
+  };
+  const flexOf = (dir) => (dir ? vnorm(vcross(dir, fwd)) : null);
+  // --- arms ---
+  const chains = findArmChains(joints || [], opts);
+  for (const chain of chains) {
+    const s = byName.get(chain.joints.shoulder);
+    const e = byName.get(chain.joints.elbow);
+    const w = byName.get(chain.joints.wrist);
+    const up = byName.get(chain.upper) || s;
+    if (!s || !e || !w || !up) continue;
+    const upperDir = vnorm(vsub(e.position, s.position));
+    const foreDir = vnorm(vsub(w.position, e.position));
+    // Hand direction: the wrist child most aligned with the forearm
+    // (same rule as the wrist distal in hingeAxisCheck); fallback =
+    // the forearm direction, so a rig without fingers still rolls.
+    let handDir = foreDir;
+    const kids = childrenOf.get(w.name) || [];
+    if (kids.length && foreDir) {
+      let best = null, bestDot = 0.5;
+      for (const k of kids) {
+        const d = vnorm(vsub(k.position, w.position));
+        if (!d) continue;
+        const dd = vdot(d, foreDir);
+        if (dd > bestDot) { bestDot = dd; best = d; }
+      }
+      if (best) handDir = best;
+    }
+    setQ(s.name, flexOf(upperDir), upperDir);
+    setQ(up.name, flexOf(foreDir), upperDir);
+    setQ(e.name, flexOf(handDir), foreDir);
+    setQ(w.name, flexOf(handDir), handDir);
+  }
+  // --- legs (same chain walk as hingeAxisCheck's findLegChains) ---
+  for (const leg of findLegChains(joints || [])) {
+    const thigh = byName.get(leg.joints.thigh);
+    const calf = byName.get(leg.joints.calf);
+    const foot = byName.get(leg.joints.foot);
+    const toe = leg.joints.toe ? byName.get(leg.joints.toe) : null;
+    if (!thigh || !calf || !foot) continue;
+    const thighDir = vnorm(vsub(calf.position, thigh.position));
+    const calfDir = vnorm(vsub(foot.position, calf.position));
+    const footDir = toe ? vnorm(vsub(toe.position, foot.position)) : calfDir;
+    setQ(thigh.name, flexOf(calfDir), thighDir);
+    setQ(calf.name, flexOf(footDir), calfDir);
+    setQ(foot.name, flexOf(footDir), footDir);
+  }
+  const before = hingeAxisCheck(joints, facing, opts);
+  const after = hingeAxisCheck(joints, facing, { ...opts, restQuats });
+  for (const r of after.joints) {
+    if (!r.pass) {
+      issues.push({ code: 'hinge-still-low', detail: `${r.joint} (${r.kind} ${r.side}): |dot| ${r.dot} < ${HINGE_AXIS_MIN_DOT} even after the re-roll — check the joint positions` });
+    }
+  }
+  return {
+    restQuats, corrections, unchanged, before, after, issues,
+    note: 'Rest-roll only: joint positions are unchanged. The roll is runtime data; a native rig source file is never modified.',
+  };
 }
