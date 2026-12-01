@@ -270,13 +270,18 @@ function segmentsFromJoints(joints) {
   const autoRigSrc = fs.readFileSync(path.join(DIR, '..', 'js', 'auto-rig.js'), 'utf8');
   check('bindmap: runBindOnly refreshes state.mapping from the bound joints',
     /const mapping = autoMap\(joints\.map\(\(j\) => j\.name\)\);\s*\n\s*state\.mapping = mapping;/.test(autoRigSrc), '');
-  // Source: all four post-apply neck re-checks measure fresh positions.
-  const freshRe = /checkNeckHeadGeometry\(state\.character\.positionsFull \|\| state\.character\.positions, state\.character\.height\)/g;
+  // Source: every post-apply neck re-check measures fresh positions
+  // (state.character.positionsFull, not the stale pre-fix neckPos).
+  // Re-check sites: 4 in app.js (2 original + 2 Rigbiendang adapters:
+  // runNeckCheck + runNeckAutofix) and 2 in auto-rig.js (3rd arg
+  // formInfo.proportions added by the multiform round — still fresh, so
+  // the pattern allows an optional 3rd argument).
+  const freshRe = /checkNeckHeadGeometry\(state\.character\.positionsFull \|\| state\.character\.positions, state\.character\.height(?:, [^)]+)?\)/g;
   const appSrc = fs.readFileSync(path.join(DIR, '..', 'js', 'app.js'), 'utf8');
   const freshApp = (appSrc.match(freshRe) || []).length;
   const freshRig = (autoRigSrc.match(freshRe) || []).length;
-  check('bindmap: neck re-check after apply uses fresh positions (2 in app.js, 2 in auto-rig.js)',
-    freshApp === 2 && freshRig === 2, `app.js ${freshApp}, auto-rig.js ${freshRig}`);
+  check('bindmap: neck re-check after apply uses fresh positions (4 in app.js, 2 in auto-rig.js)',
+    freshApp === 4 && freshRig === 2, `app.js ${freshApp}, auto-rig.js ${freshRig}`);
   // Source: no bare re-check assignment still reads the stale neckPos
   // (the remaining neckPos checks are all initial checks: `let neck = …`
   // or `state.neckCheck || …`).

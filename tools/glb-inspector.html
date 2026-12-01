@@ -18,7 +18,10 @@
 .stat-grid span { color: var(--muted); font-size: 12px; }
 #node-tree { font-size: 13px; line-height: 1.7; }
 #node-tree ul { list-style: none; padding-left: 18px; margin: 0; }
-#node-tree li { white-space: nowrap; }
+#node-tree li { white-space: normal; overflow-wrap: anywhere; }
+/* FULLSITE-RETEST 2026-12-01: li nowrap + tên node dài không ngắt
+   ("tripo_node_52747180-…") làm tràn document +23px (mesh) / +48px (rigged)
+   ở 390 sau nhập — cho tên dài ngắt dòng trong panel thay vì kéo giãn trang. */
 #node-tree .tag { color: var(--muted); font-size: 12px; }
 #json-raw { background: #0d0f13; border: 1px solid var(--border); border-radius: 8px; padding: 10px; font-size: 12px; max-height: 420px; overflow: auto; white-space: pre; }
 .insp-tabs { display: flex; gap: 4px; margin-bottom: 10px; }
@@ -26,7 +29,9 @@
 .insp-tab.active { background: var(--accent); color: #fff; }
 .insp-panel { display: none; } .insp-panel.active { display: block; }
 table.kv { width: 100%; border-collapse: collapse; font-size: 13px; }
-table.kv td { padding: 5px 6px; border-bottom: 1px solid var(--border); vertical-align: top; }
+table.kv td { padding: 5px 6px; border-bottom: 1px solid var(--border); vertical-align: top; overflow-wrap: anywhere; }
+/* FULLSITE-RETEST 2026-12-01: cùng họ lỗi như #node-tree — giá trị dài không
+   ngắt trong bảng cấu trúc có thể tràn khi mở tab "Bảng cấu trúc" ở 390. */
 table.kv td:first-child { color: var(--muted); width: 46%; }
 </style>
 </head>

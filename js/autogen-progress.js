@@ -88,6 +88,17 @@ export async function runSteps(steps, { bar = null, signal = null, onStep = null
         progress: (frac, subLabel) => paint(i + clamp01(frac), subLabel || step.label || ''),
       });
     } catch (e) {
+      // VIDEOMOCAP-ALLPAGES 2026-12-01 (a): user bấm Hủy giữa bước thì step
+      // ném lỗi CANCELLED ("extraction cancelled by user",
+      // js/mediapipe-capture.js) — đó KHÔNG phải lỗi: ghi cancel, trả
+      // cancelled:true, giữ nguyên frame đã trích được. Chỉ lỗi thật mới
+      // gọi bar.fail().
+      const msg = String((e && e.message) || e || '');
+      const cancelled = (e && e.code === 'CANCELLED') || /cancelled by user/i.test(msg) || isCancelled();
+      if (cancelled) {
+        if (bar && typeof bar.cancel === 'function') bar.cancel();
+        return { cancelled: true, completedSteps: i, results };
+      }
       if (bar && typeof bar.fail === 'function') bar.fail(`${step.label || ''} — lỗi: ${e?.message || e}`);
       return { cancelled: false, completedSteps: i, results, error: e };
     }

@@ -34,6 +34,10 @@
 //   - not an upright biped (Y is not the largest bbox dimension, or the
 //     x=0/z=0 axis does not pass through the footprint, e.g. a horizontal
 //     quadruped like the soidown wolf) -> 'not-upright' + reason.
+//   - bodyForm 'quadruped' (from detectBodyForm) -> 'not-applicable' +
+//     reason: the human neck check does not apply to a horizontal body —
+//     NOT a hard refusal and NOT in NECK_FIX_FALLBACK_OK; the pipeline
+//     routes to the quadruped module instead of rigging on with human joints.
 //   - any added vertex fails the hidden test -> 'not-hidden' + detail, and
 //     NO geometry is returned (nothing is added).
 //   - counts after the fix below the bar -> 'counts-too-low'.
@@ -53,10 +57,13 @@
 // head/torso gap; for nv2 the gap is <= ~0.02H and the cylinder reads as a
 // neck (same as the proven Blender NeckFix). The docs state this limit plainly.
 
-import { countVertsNear, checkNeckHeadGeometry } from './rig.js';
+import { countVertsNear, checkNeckHeadGeometry, neckCheckAxis, detectBodyForm } from './rig.js';
 
 // Check points — MUST match js/rig.js checkNeckHeadGeometry exactly
 // (neck 0.78/0.80/0.82H, head 0.88/0.90/0.92H, x=0, z=0, radius 0.05*H).
+// Khi có proportions đo được: neckCheckPoints(height, neckCheckAxis(p))
+// trả đúng các điểm mà checkNeckHeadGeometry đo (trục dịch theo đầu/cổ
+// thật — gù, đầu to, cổ dài). Không truyền axis = mặc định cũ.
 export const NECK_CHECK_FRACS = { neck: [0.78, 0.80, 0.82], head: [0.88, 0.90, 0.92] };
 // Fraction of H — the effective check radius is CHECK_RADIUS * H
 // (js/rig.js checkNeckHeadGeometry uses 0.05 * height). Kept exported for
@@ -71,10 +78,11 @@ export const NECKFIX_HEAD_ELLIPSOID = { centerY: 0.90, rx: 0.055, ry: 0.065, rz:
 export const NECKFIX_BALL_BANDS = 8;
 export const NECKFIX_BALL_SEGMENTS = 12;
 
-export function neckCheckPoints(height) {
+export function neckCheckPoints(height, neckAxis = null) {
+  const axis = neckAxis || { x: 0, z: 0, neck: NECK_CHECK_FRACS.neck, head: NECK_CHECK_FRACS.head };
   return {
-    neck: NECK_CHECK_FRACS.neck.map((f) => [0, f * height, 0]),
-    head: NECK_CHECK_FRACS.head.map((f) => [0, f * height, 0]),
+    neck: axis.neck.map((f) => [axis.x * height, f * height, axis.z * height]),
+    head: axis.head.map((f) => [axis.x * height, f * height, axis.z * height]),
   };
 }
 
@@ -90,7 +98,14 @@ export function bboxOf(positions) {
 // quadruped's length beats its height) and the check axis (x=0, z=0) must
 // pass through the footprint — otherwise the Neck/Head points measured by
 // js/rig.js are meaningless for this mesh and no fix is attempted.
-export function uprightCheck(bbox) {
+// form = 'quadruped' (từ detectBodyForm) → kiểm tra cổ kiểu người KHÔNG
+// ÁP DỤNG: trả {ok:false, notApplicable:true} để pipeline chuyển sang
+// dạng thú, thay vì từ chối cứng 'not-upright'.
+export function uprightCheck(bbox, form = null) {
+  if (form === 'quadruped') {
+    return { ok: false, notApplicable: true,
+      reason: 'Kiểm tra cổ kiểu người không áp dụng cho thân ngang 4 chân — chuyển sang dạng thú (rig 4 chân, xem js/rig-quadruped.js).' };
+  }
   const { min, max, size } = bbox;
   if (!(size[1] >= size[0] && size[1] >= size[2])) {
     return { ok: false, reason: `Không phải dạng người đứng thẳng: chiều cao Y ${size[1].toFixed(2)}m nhỏ hơn chiều dài/rộng (X ${size[0].toFixed(2)}m, Z ${size[2].toFixed(2)}m) — có thể là quadruped nằm ngang, không tự sửa được.` };
@@ -183,12 +198,22 @@ function cylinder(y0, y1, r0, r1, rings, segments) {
 
 // Build the full fix geometry (world coords, axis x=0/z=0, y from 0).
 // Returns { vertices: [[x,y,z]...], indices: [i0,i1,i2,...] }.
-export function buildFixGeometry(height) {
+// proportions (đo được): bóng cổ/đầu đặt đúng điểm kiểm tra đo được
+// (neckCheckAxis), tâm ellipsoid theo tâm đầu thật, đỉnh trụ kẹp không
+// vượt đỉnh đầu thật − 0.02H (sừng/giáp không kéo trụ lên cao), toàn bộ
+// trụ dịch theo trục cổ z (gù). Không có proportions = mặc định cũ.
+export function buildFixGeometry(height, proportions = null) {
   const H = height;
   const c = NECKFIX_CYLINDER;
-  const cyl = cylinder(c.y0 * H, c.y1 * H, c.rBottom * H, c.rTop * H, c.rings, c.radial);
+  const axis = neckCheckAxis(proportions);
+  const headTopFrac = proportions && proportions.measured && proportions.headCenterYFrac != null && proportions.headFrac != null
+    ? proportions.headCenterYFrac + proportions.headFrac / 2 : 1.0;
+  const cylTop = Math.min(c.y1, Math.max(0.80, headTopFrac - 0.02));
+  const cyl = cylinder(c.y0 * H, cylTop * H, c.rBottom * H, c.rTop * H, c.rings, c.radial);
+  // Dịch trụ theo trục cổ đo được (x/z là phân số của H).
+  for (const v of cyl.verts) { v[0] += axis.x * H; v[2] += axis.z * H; }
   const parts = [cyl];
-  const pts = neckCheckPoints(H);
+  const pts = neckCheckPoints(H, axis);
   for (const group of [pts.neck, pts.head]) {
     for (const p of group) {
       parts.push(uvSphere(p, [NECKFIX_BALL_RADIUS * H, NECKFIX_BALL_RADIUS * H, NECKFIX_BALL_RADIUS * H],
@@ -196,7 +221,9 @@ export function buildFixGeometry(height) {
     }
   }
   const e = NECKFIX_HEAD_ELLIPSOID;
-  parts.push(uvSphere([0, e.centerY * H, 0], [e.rx * H, e.ry * H, e.rz * H],
+  const headCY = proportions && proportions.measured && proportions.headCenterYFrac != null
+    ? proportions.headCenterYFrac : e.centerY;
+  parts.push(uvSphere([axis.x * H, headCY * H, axis.z * H], [e.rx * H, e.ry * H, e.rz * H],
     NECKFIX_BALL_BANDS, NECKFIX_BALL_SEGMENTS));
   const vertices = [];
   const indices = [];
@@ -269,19 +296,46 @@ export function silhouetteCheck(positions, vertices, height, bbox) {
 
 // ---------- main entry ----------
 // positions: [[x,y,z],...] world positions (sampled is fine); height: bbox Y
-// size; opts: { check?, hasRig? } — check is a precomputed
-// checkNeckHeadGeometry result (recomputed if omitted); hasRig marks an
-// already-rigged character (the button never shows for those, but the
-// module refuses anyway).
+// size; opts: { check?, hasRig?, bodyForm?, proportions? } — check is a
+// precomputed checkNeckHeadGeometry result (recomputed if omitted); hasRig
+// marks an already-rigged character (the button never shows for those, but
+// the module refuses anyway); bodyForm = 'auto' | 'human' | 'monster-biped'
+// | 'quadruped' | kết quả detectBodyForm (xem computeNeckAutofix);
+// proportions = kết quả measureBodyProportions (đưa vào check + geometry).
 // Returns a status object; on success { status:'ok', ok:true, hidden:true,
 // vertices, indices, countsBefore, countsAfter, addedVerts, addedTris, ... }.
 // On refusal { status, ok:false, hidden:false, reason, ... } and NO geometry.
 export function computeNeckAutofix(positions, height, opts = {}) {
-  const { check = null, hasRig = false } = opts;
+  const { check = null, hasRig = false, bodyForm = null, proportions: propsOpt = null } = opts;
   if (!positions || !positions.length || !(height > 0)) {
     return { status: 'no-positions', ok: false, hidden: false, reason: 'Không có hình học nhân vật để sửa.' };
   }
-  const before = check || checkNeckHeadGeometry(positions, height);
+  // Dạng cơ thể: 'quadruped' → kiểm tra cổ kiểu người KHÔNG áp dụng
+  // ('not-applicable', KHÔNG nằm trong NECK_FIX_FALLBACK_OK — pipeline
+  // chuyển sang dạng thú thay vì rig tiếp bằng khớp người). Các dạng
+  // khác: proportions đo được (nếu có) đưa vào check + geometry để cổ/đầu
+  // theo tỉ lệ thật (gù, đầu to, cổ dài, sừng/giáp).
+  let form = null, proportions = propsOpt;
+  if (bodyForm) {
+    if (typeof bodyForm === 'string') {
+      form = bodyForm === 'auto' ? null : bodyForm;
+    } else if (typeof bodyForm === 'object') {
+      form = bodyForm.form || null;
+      if (!proportions && bodyForm.proportions) proportions = bodyForm.proportions;
+    }
+    if (form == null && bodyForm === 'auto') {
+      const det = detectBodyForm(positions);
+      form = det.form;
+      if (!proportions && det.proportions) proportions = det.proportions;
+    }
+  }
+  if (form === 'quadruped') {
+    const beforeQ = check || checkNeckHeadGeometry(positions, height);
+    return { status: 'not-applicable', ok: false, hidden: false, form: 'quadruped',
+      reason: 'Kiểm tra cổ kiểu người không áp dụng cho thân ngang 4 chân — chuyển sang dạng thú (rig 4 chân, xem js/rig-quadruped.js).',
+      countsBefore: { neck: [...beforeQ.neck.counts], head: [...beforeQ.head.counts] } };
+  }
+  const before = check || checkNeckHeadGeometry(positions, height, proportions);
   const countsBefore = { neck: [...before.neck.counts], head: [...before.head.counts] };
   if (hasRig) {
     return { status: 'already-rigged', ok: false, hidden: true, reason: 'Nhân vật đã có bộ xương — không cần sửa cổ.', countsBefore };
@@ -290,15 +344,19 @@ export function computeNeckAutofix(positions, height, opts = {}) {
     return { status: 'already-usable', ok: false, hidden: true, reason: 'Cổ/đầu đã có hình học — không cần sửa.', countsBefore };
   }
   const bbox = bboxOf(positions);
-  const upright = uprightCheck(bbox);
+  const upright = uprightCheck(bbox, form);
   if (!upright.ok) {
     return { status: 'not-upright', ok: false, hidden: false, reason: upright.reason, countsBefore, bbox };
   }
-  const { vertices, indices } = buildFixGeometry(height);
+  const { vertices, indices } = buildFixGeometry(height, proportions);
   // Verify the counts on the MERGED mesh — the same function that reported
   // the error must now pass, with >= 50 verts at every check point.
+  // Tắt chin-cutoff ở lần đếm này: bóng/trụ thêm vào LÀ cổ theo cấu trúc
+  // (đặt đúng tại điểm kiểm tra) — ngưỡng cằm sẽ loại chính chúng khi
+  // cằm đo được nằm dưới điểm kiểm tra (vỏ rỗng H=1.0: cằm pinch 0.75H
+  // là đáy cầu đầu; đếm sau sửa chỉ còn [6,6,4] dù bóng đã đặt đúng chỗ).
   const merged = positions.concat(vertices);
-  const after = checkNeckHeadGeometry(merged, height);
+  const after = checkNeckHeadGeometry(merged, height, proportions, { neckChinCutoff: false });
   const countsAfter = { neck: [...after.neck.counts], head: [...after.head.counts] };
   const minCount = Math.min(...countsAfter.neck, ...countsAfter.head);
   if (!after.usable || minCount < MIN_VERTS_PER_POINT) {
@@ -315,7 +373,7 @@ export function computeNeckAutofix(positions, height, opts = {}) {
       countsBefore, countsAfter, hiddenDetail: sil, bbox };
   }
   return {
-    status: 'ok', ok: true, hidden: true, reason: null,
+    status: 'ok', ok: true, hidden: true, reason: null, form: form || null,
     vertices, indices,
     countsBefore, countsAfter,
     addedVerts: vertices.length, addedTris: indices.length / 3,

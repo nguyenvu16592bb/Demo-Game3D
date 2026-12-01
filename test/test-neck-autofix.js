@@ -207,8 +207,16 @@ const NV3_PATH = path.resolve(process.env.HOME, 'workspace/user/files/nhanvat3_1
 if (fs.existsSync(NV3_PATH)) {
   const f3x = loadFile(NV3_PATH);
   const before3x = checkNeckHeadGeometry(f3x.positions, f3x.height);
-  check('nv3_1 full: neck counts [0,0,0], head [122,15,137], not usable',
-    before3x.neck.counts.join(',') === '0,0,0' && before3x.head.counts.join(',') === '122,15,137' && !before3x.usable,
+  // Điểm kiểm tra theo thứ tự TĂNG DẦN [0.88, 0.90, 0.92] (xem section A)
+  // — KHÔNG phải [122,15,137] (số đó là thứ tự [giữa, thấp, cao] cũ, và
+  // [318,268,319] ở dưới là số của nv2_1, không phải nv3_1 — copy-paste
+  // nhầm khi viết section H). Số đo thật trên nv3_1 (đo lại 2026-11-30):
+  // head [15,122,137] trên trục CỐ ĐỊNH, [710,687,634] trên trục TỰ ĐO
+  // (checkNeckHeadGeometry tự đo proportions từ 2026-11-30 — repro
+  // monster2: mọi caller đều không truyền proportions nên hàm phải tự
+  // đo; trục đo thật tìm được đầu nv3 nhiều hơn, cổ vẫn 0,0,0).
+  check('nv3_1 full: neck counts [0,0,0], head [710,687,634] (measured axis), not usable',
+    before3x.neck.counts.join(',') === '0,0,0' && before3x.head.counts.join(',') === '710,687,634' && !before3x.usable,
     `neck ${before3x.neck.counts}, head ${before3x.head.counts}`);
   const f3xs = sampledPositions(f3x.positions);
   const r3xs = computeNeckAutofix(f3xs, f3x.height);
@@ -221,9 +229,18 @@ if (fs.existsSync(NV3_PATH)) {
   check('nv3_1 FULL (new app path): still refuses not-hidden, but only 4/1024 — sampling inflated 4 -> 13',
     r3xf.status === 'not-hidden' && failFull && +failFull[1] === 4 && +failFull[1] < +failSamp[1],
     r3xf.reason);
-  const merged3x = checkNeckHeadGeometry(f3x.positions.concat(buildFixGeometry(f3x.height).vertices), f3x.height);
-  check('nv3_1: the fix geometry itself would work (merged neck [318,268,319], every point >= 50) — only the hidden test refuses',
-    merged3x.usable && merged3x.neck.counts.join(',') === '318,268,319'
+  const merged3x = checkNeckHeadGeometry(f3x.positions.concat(buildFixGeometry(f3x.height).vertices), f3x.height, null, { neckChinCutoff: false });
+  // Merged neck: [102,149,205] — điểm kiểm tra theo cằm đo được trên
+  // mesh đã gộp ([0.73,0.75,0.77]H, cằm nv3 0.75H), bóng sửa ở
+  // [0.78,0.80,0.82]H nên chỉ chồng một phần. Flag tắt là cách
+  // production đếm sau sửa (computeNeckAutofix): bóng/trụ thêm vào LÀ
+  // cổ theo cấu trúc; chin-cutoff (loại verts trên cằm 0.75H) sẽ loại
+  // phần lớn bóng sửa — đếm có cutoff chỉ còn [50,36,22]. Vẫn ≥ 50
+  // mọi điểm (không cutoff) nên kết luận "fix geometry would work"
+  // không đổi. (Giai đoạn thử Y cố định cho [230,261,279] — đã bỏ vì
+  // Y cố định đặt sai điểm cổ trên dạng gù/cằm thấp; xem neckCheckAxis.)
+  check('nv3_1: the fix geometry itself would work (merged neck [102,149,205], every point >= 50) — only the hidden test refuses',
+    merged3x.usable && merged3x.neck.counts.join(',') === '102,149,205'
     && Math.min(...merged3x.neck.counts, ...merged3x.head.counts) >= MIN_VERTS_PER_POINT,
     `neck ${merged3x.neck.counts}, head ${merged3x.head.counts}`);
   // Fallback decision (js/neck-autofix.js): rig on for the refusals that

@@ -284,9 +284,14 @@ function fk3D(S, E, H, shoulderDeg, elbowDeg, axis, elbowAxis) {
 // forearm bone is 'forearm_l', not in the aliases. Both must now pass the
 // 80% gate; Mixamo 21 (19/23, Spine ambiguous + Chest missing) and
 // standard64 (23/23) must NOT change.
+// CẬP NHẬT 2026-12-01 (builder 3 — KHÔNG phải code nhóm FBX): chuẩn hóa
+// tên 2 tầng trong js/mapping.js (nhóm khác làm song song) giờ map được
+// cả shoulder_L/shoulder_R -> shoulderL/shoulderR, nên Puppet lên 22/23
+// (96%), chỉ còn thiếu upperChest (rig Puppet thật sự không có xương này).
+// Đo lại bằng node: mapped 22, ready true, missing duy nhất upperChest.
 const pupMap = autoMap(buildPuppetRig(1.8).joints.map((j) => j.name));
-check('map: Puppet rig 20/23, ready', pupMap.mapped === 20 && pupMap.ready, pupMap.summary);
-check('map: Puppet missing only upperChest + shoulders (no such bones)', ['upperChest', 'shoulderL', 'shoulderR'].every((r) => !pupMap.map[r]) && Object.values(pupMap.map).filter(Boolean).length === 20);
+check('map: Puppet rig 22/23, ready', pupMap.mapped === 22 && pupMap.ready, pupMap.summary);
+check('map: Puppet missing only upperChest (no such bone)', ['upperChest'].every((r) => !pupMap.map[r]) && Object.values(pupMap.map).filter(Boolean).length === 22);
 const arpMap = autoMap(buildArpRig([{ x: 0, y: 0.55, z: 0 }], 1.8).joints.map((j) => j.name));
 check('map: ARP rig 23/23 (real site: Standard 64 PASS 23/23)', arpMap.mapped === 23, arpMap.summary);
 const m64p = autoMap(PROFILES.standard64.bones);

@@ -166,6 +166,48 @@ check('stepLabel total 0 = label only', stepLabel('Xong', 0, 0) === 'Xong');
   check('runSteps failing step: bar.fail called with the step label', failed.length === 1 && failed[0].includes('B'));
 }
 
+// ---------- 7b. VIDEOMOCAP-ALLPAGES 2026-12-01 (a): Hủy giữa bước là cancel, không phải lỗi ----------
+// User bấm Hủy giữa trích xuất: step ném lỗi CANCELLED ("extraction
+// cancelled by user") — runSteps phải ghi bar.cancel (không phải bar.fail
+// "— lỗi: ..."), trả cancelled=true, giữ kết quả các bước đã xong.
+{
+  const calls = [];
+  const bar = {
+    setProgress: () => {}, complete: () => {},
+    fail: (m) => calls.push(['fail', m]), cancel: () => calls.push(['cancel']),
+  };
+  const err = new Error('extraction cancelled by user');
+  err.code = 'CANCELLED';
+  const out = await runSteps([
+    { label: 'Trích pose', run: async () => 'frame-1' },
+    { label: 'Trích pose', run: async () => { throw err; } },
+    { label: 'Làm mượt', run: async () => 'smooth' },
+  ], { bar });
+  check('cancel-as-cancel: CANCELLED -> cancelled=true, giữ kết quả bước trước, không error',
+    out.cancelled === true && out.completedSteps === 1 && out.results.length === 1 && out.error === undefined,
+    `cancelled=${out.cancelled} completed=${out.completedSteps}`);
+  check('cancel-as-cancel: bar.cancel được gọi, bar.fail KHÔNG được gọi',
+    calls.some((c) => c[0] === 'cancel') && !calls.some((c) => c[0] === 'fail'),
+    JSON.stringify(calls));
+  check('cancel-as-cancel: bước sau (Làm mượt) không chạy',
+    out.completedSteps === 1, `completed=${out.completedSteps}`);
+}
+{
+  // Đối chứng: lỗi thật vẫn là lỗi — bar.fail ghi "— lỗi:", cancelled=false.
+  const calls = [];
+  const bar = {
+    setProgress: () => {}, complete: () => {},
+    fail: (m) => calls.push(['fail', m]), cancel: () => calls.push(['cancel']),
+  };
+  const out = await runSteps([
+    { label: 'Trích pose', run: async () => { throw new Error('model load failed'); } },
+  ], { bar });
+  check('cancel-as-cancel: lỗi thật -> cancelled=false, error giữ, bar.fail ghi đúng',
+    out.cancelled === false && out.error && /model load failed/.test(out.error.message)
+    && calls.length === 1 && calls[0][0] === 'fail' && /— lỗi: model load failed/.test(calls[0][1]),
+    JSON.stringify(calls));
+}
+
 // ---------- 8. runSteps with no bar: pure sequencing + cancel still works ----------
 {
   const controller = new AbortController();

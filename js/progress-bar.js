@@ -146,6 +146,10 @@ export class ProgressBar {
 
   setLabel(label) {
     this.labelEl.textContent = label || '';
+    // BOSS1-AUTOGEN-APPLY (lỗi 14): the label is CSS-truncated with an
+    // ellipsis (see .apb-label), so a long fail message ("1 error(s) — …")
+    // hides the real reason — keep the full text as the hover title.
+    this.labelEl.title = label || '';
     return this;
   }
 

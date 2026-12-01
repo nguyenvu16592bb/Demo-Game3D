@@ -230,6 +230,80 @@ console.log('\n=== 8) browser evidence, round F2 ===');
     && app.includes(`$('btn-import').onclick = () => $('file-input').click()`));
 }
 
+// ---------- fix-buttons round 2026-12-01 (FULLSITE-RETEST) ----------
+// 16 nút nghi ngờ pass 1 (sweep-buttons REPORT 2026-12-01, 7/73 trang):
+// 8 nút trong phạm vi đã bấm lại bằng Chromium thật + server static local
+// (probe ~/workspace/fullsite-retest-20261201/fix-buttons/probe/deadbuttons-probe*.mjs,
+//  4 probe, 0 page error) — TẤT CẢ là FALSE POSITIVE, không nút nào chết thật,
+//  không sửa code. Số đo trình duyệt thật:
+//  - analyzer tb-fit: zoom-in (ảnh 305.272 B, cận thân) -> bấm fit -> ảnh sau
+//    fit byte-identical với ảnh lúc import (183.456 B), toàn thân vừa khung.
+//  - basicrig btn-br-fit: drag-orbit làm framing vỡ (inside=false,
+//    maxAbsX 8,635) -> bấm fit -> inside=true, maxAbsX 0,323 / maxAbsY 0,815 /
+//    distance 2,0 — đúng y số lúc import (measureFraming).
+//  - basicrig btn-br-stop: sau Play (playing=true, playTime 0,2) -> bấm Stop
+//    -> playing=false, playTime=0, nút về '▶ Phát', nhãn 0.00/2.00 s.
+//    Bấm lúc idle không đổi gì là đúng (không có gì để dừng).
+//  - basicrig btn-br-human-export-unity: sau nhập GLB rigged, chưa Bind ->
+//    báo rõ 'Chưa có xương để điều khiển — Bind ở Bước 3 trước.';
+//    Bind xong (giữ 21 xương gốc, Test Rig 75/100) -> bấm -> tải
+//    basicrig-export-unity.glb 2.995.092 B. Nút không chết, chỉ đòi đúng luồng.
+//  - 3d-viewer vx-btn-what/help: dialog #vx-what-dialog mở thật (open=true,
+//    đã tự xem ảnh); vx-btn-my-models: toast 'Vui lòng đăng nhập lại'
+//    (class vx-show, đã tự xem ảnh); vx-btn-download: sau nhập GLB mesh ->
+//    tải nhanvat2_1.glb 2.438.360 B đúng bằng file gốc. Trước nhập nút
+//    download disabled đúng luật (data-needs-model).
+//  - basicaccurig 8 nút: CẤM SỬA, chỉ ghi lại — xem check cuối mục này.
+{
+  const ana = read('js/analyzer-app.js');
+  const viewer = read('js/viewer.js');
+  check('fix-buttons: analyzer tb-fit nối viewer.fitModel()',
+    ana.includes(`$('tb-fit').onclick = () => viewer.fitModel();`));
+  check('fix-buttons: analyzer fitModel im lặng đúng luật khi chưa có model',
+    viewer.includes('fitModel() {') && viewer.includes('if (!this.model) return;'));
+  const br = read('js/basicrig.js');
+  check('fix-buttons: basicrig btn-br-fit là nút MỚI của vòng viewport (không phải nút cũ trùng)',
+    read('tools/basicrig.html').includes('<button id="btn-br-fit">⤢ Vừa khít</button>')
+    && br.includes(`$('btn-br-fit').onclick = () => frameCamera();`));
+  check('fix-buttons: basicrig frameCamera fit theo bounding sphere + guard khi chưa nhập',
+    br.includes('if (!S.bbox) return;') && br.includes('applyFit(center, radius)'));
+  check('fix-buttons: basicrig btn-br-stop reset playTime + stopPlayback()',
+    br.includes(`$('btn-br-stop').onclick = () => { S.playTime = 0; stopPlayback(); updateTimelineUI(); }`));
+  check('fix-buttons: basicrig stopPlayback tắt playing + nút về ▶ Phát',
+    br.includes('S.playing = false;') && br.includes(`$('btn-br-play').textContent = '▶ Phát';`));
+  check('fix-buttons: basicrig export-unity nối humanExportGLB(unity)',
+    br.includes(`$('btn-br-human-export-unity').onclick = () => humanExportGLB('unity');`));
+  check('fix-buttons: basicrig export-unity báo rõ khi chưa Bind (không chết im)',
+    br.includes(`return 'Chưa có xương để điều khiển — Bind ở Bước 3 trước.';`));
+  check('fix-buttons: basicrig Bind file rigged nạp S.bones từ skeleton gốc (luồng đúng để export)',
+    br.includes('for (const b of bones) S.bones[b.name] = b;'));
+  const vx = read('js/viewer-exact.js');
+  check('fix-buttons: 3d-viewer what/help mở dialog bằng showModal()',
+    vx.includes(`const openWhat = () => { const d = $('vx-what-dialog'); if (d && d.showModal) d.showModal(); };`)
+    && vx.includes(`$('vx-btn-help').addEventListener('click', openWhat);`)
+    && vx.includes(`$('vx-btn-what').addEventListener('click', openWhat);`));
+  check('fix-buttons: 3d-viewer my-models báo toast vxLoginAgain (không chết im)',
+    vx.includes(`$('vx-btn-my-models').addEventListener('click', () => toast(t(lang, 'vxLoginAgain')));`));
+  check('fix-buttons: 3d-viewer download chỉ chạy khi đã có file + tải đúng tên file gốc',
+    vx.includes('if (!state.file) return;') && vx.includes('a.download = state.file.name;'));
+  check('fix-buttons: 3d-viewer download disabled đúng luật trước khi nhập',
+    read('tools/3d-viewer.html').includes('id="vx-btn-download" class="vx-btn" data-needs-model disabled'));
+  // basicaccurig 8 nút — CẤM SỬA (coordinator sở hữu): chỉ assert wiring +
+  // cổng needRig tồn tại, để coordinator chuyển đi. Sweep pass 1 chỉ nhập
+  // GLB mesh, KHÔNG tạo rig (Auto-Rig Bước 3) nên 8 nút chưa bao giờ được
+  // thử ở trạng thái bật — kết luận 'chết' lúc đó là chưa đủ bằng chứng.
+  const bac = read('js/basicaccurig.js');
+  check('fix-buttons: basicaccurig 8 nút đều có listener (chuyển coordinator, không sửa)',
+    ['bac-adv-exaggerate-btn', 'bac-adv-midpoint-btn', 'bac-adv-volume-btn', 'bac-adv-wrist-btn',
+     'bac-max-fingerik-btn', 'bac-max-footik-btn', 'bac-max-wp-gradient-btn', 'bac-max-wp-stroke-btn']
+      .every((id) => bac.includes(`$('${id}')`)));
+  check('fix-buttons: basicaccurig 8 handler đều qua cổng needRig (báo rõ khi chưa có rig)',
+    bac.includes(`const needRig = (id) => { if (!S.rig) { setResult(id, 'Chưa có rig — chạy Auto-Rig ở Bước 3 trước.'); return false; } return true; };`)
+    && ['runAdvMidpoint', 'runAdvExaggerate', 'runAdvWrist', 'runAdvVolume',
+        'runMaxFingerIK', 'runMaxFootIK', 'runMaxWeightGradient', 'runMaxWeightStroke']
+      .every((fn) => bac.includes(`if (!needRig(`) && bac.includes(fn)));
+}
+
 // ---------- summary ----------
 fs.writeFileSync(OUT, JSON.stringify({ pass, fail, results }, null, 2));
 console.log(`\n==== ${pass} PASS / ${fail} FAIL ====  (wrote ${OUT})`);

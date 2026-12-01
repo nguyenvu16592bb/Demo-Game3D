@@ -66,12 +66,20 @@ check('mm: DB has planted walk/run frames',
 check('mm: sine walk/run frames superseded by planted source',
   !db.frames.some((f) => !f.planted && (f.kind === 'walk' || f.kind === 'run' || f.kind === 'locomotion')));
 
-// Exact query: a known frame's own feature must retrieve itself.
+// Exact query: a known frame's own feature must retrieve an exact match.
+// Many frames tie exactly (identical idle frames across clips — frame 1234
+// has 2,335 exact ties in the 4,460-frame DB), so the KD-tree may return
+// any tied frame; the check is on the DISTANCE, not on frame identity
+// (same principle as the KD-tree-vs-linear check below). Asserting object
+// identity here was brittle: pack changes only reshuffle which tied frame
+// the tree returns, while the retrieved distance stays 0.
 {
   const target = db.frames[1234];
   const r = queryKDTree(db.tree, target.feature);
-  check('mm: exact query retrieves the same frame',
-    r.frame === target && r.dist < 1e-9, `dist=${r.dist.toExponential(1)}`);
+  const linear = queryLinear(db.frames, target.feature);
+  check('mm: exact query retrieves an exact-match frame',
+    r.dist < 1e-9 && Math.abs(r.dist - linear.dist) < 1e-9,
+    `dist=${r.dist.toExponential(1)}`);
 }
 // KD-tree agrees with linear scan on random queries. Two frames can tie
 // exactly (e.g. identical idle frames from two clips), so the check is

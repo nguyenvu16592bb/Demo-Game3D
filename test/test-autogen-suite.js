@@ -27,7 +27,7 @@ import { measureWeightsFix, worstRegionsFromMeasure, countCrossRegion } from '..
 import { chooseLODLevel, chooseLODLevelAsync, decimateToKeep, chooseTextureSetting } from '../js/autogen-budget.js';
 import { locomotionParams, generateLocomotionClip, measureFootSlide } from '../js/autogen-locomotion.js';
 import { faceBones, fingerBones, autoGenFaceAndFingers } from '../js/autogen-face.js';
-import { createMasterPipeline, autoApplyDecision, MASTER_STEPS } from '../js/autogen-master.js';
+import { createMasterPipeline, autoApplyDecision, MASTER_STEPS, DEFORM_STEP, masterSteps, runRigbiendangStep } from '../js/autogen-master.js';
 import { clampPercent, computeETA, formatDuration, ProgressBar, createPipelineBar } from '../js/progress-bar.js';
 
 const DIR = path.dirname(fileURLToPath(import.meta.url));
@@ -467,6 +467,77 @@ function fakeMasterApi(overrides = {}) {
   check("master: retryFrom('apply') leaves retarget + apply done (fresh REVIEW verdict)",
     pipe5.state.stepStatus.retarget === 'done' && pipe5.state.stepStatus.apply === 'done' && pipe5.state.stepDetail.retarget.status === 'REVIEW',
     `retarget=${pipe5.state.stepDetail.retarget.status}`);
+}
+
+// ---------- master pipeline: deform step (Rigbiendang, 2026-11-30) ----------
+// Bước "Phát hiện + sửa biến dạng" đi ĐẦU pipeline khi công tắc
+// "Tích vào Auto Gen" bật (includeDeformFix) — qua wrapper duy nhất
+// runRigbiendangStep (AUTO-AI hook: 1 dòng đổi sang autoFix).
+{
+  check('deform: masterSteps(true) = 8 bước, deform đầu tiên', masterSteps(true).join(',') === 'deform,rig,testrig,autogen,mapping,retarget,apply,export');
+  check('deform: masterSteps(false) = đúng 7 bước cũ', masterSteps(false).join(',') === MASTER_STEPS.join(','));
+  check('deform: MASTER_STEPS không bị đổi (7 bước)', MASTER_STEPS.join(',') === 'rig,testrig,autogen,mapping,retarget,apply,export');
+
+  // Wrapper gọi đúng fix được inject + trả kết quả của nó (không gọi module thật).
+  const ctxSeen = [];
+  const stubFix = async (ctx) => { ctxSeen.push(ctx); return { fixed: true, deformedAfter: false, jointsBefore: [{ name: 'RightArm', deg: 70 }] }; };
+  const stubCtx = { getPose: () => ({}) };
+  const wres = await runRigbiendangStep(stubCtx, { fix: stubFix });
+  check('deform wrapper: gọi fix với đúng ctx, trả kết quả fix', wres.fixed === true && ctxSeen[0] === stubCtx);
+  // Wrapper tôn trọng cancel trước khi chạy.
+  const ctrlW = new AbortController(); ctrlW.abort();
+  let threwCancelled = false;
+  try { await runRigbiendangStep(stubCtx, { signal: ctrlW.signal, fix: stubFix }); } catch (e) { threwCancelled = e.message === 'cancelled'; }
+  check('deform wrapper: signal đã hủy -> throw cancelled, không gọi fix', threwCancelled && ctxSeen.length === 1);
+
+  const cleanFix = { fixed: true, deformedAfter: false, deformedBefore: true, jointsBefore: [{ name: 'mixamorig:RightArm', deg: 70 }], fixedJoints: ['mixamorig:RightArm'], joints: [], gates: { pass: true } };
+  const gatesFailFix = { fixed: false, deformedAfter: false, deformedBefore: false, jointsBefore: [], fixedJoints: [], joints: [], gates: { pass: false, testRig: { score: 55, pass: false } } };
+
+  // Deform chạy ĐẦU, pipeline đi hết tới export.
+  const apiD = fakeMasterApi({ fixDeformation: async () => { apiD.calls.push('deform'); return cleanFix; } });
+  const pipeD = createMasterPipeline(apiD, { includeDeformFix: true });
+  const resD = await pipeD.runAll();
+  check('deform: bật công tắc -> deform chạy đầu, pipeline xong hết', resD.ok === true && apiD.calls[0] === 'deform' && apiD.calls.includes('export'), apiD.calls.join(','));
+  check('deform: stepStatus deform=done, state.steps có 8 bước', pipeD.state.stepStatus.deform === 'done' && pipeD.state.steps.length === 8);
+
+  // Tư thế sạch nhưng gates còn FAIL (đo trước khi rig) -> pipeline vẫn tiếp tục.
+  const apiG = fakeMasterApi({ fixDeformation: async () => { apiG.calls.push('deform'); return gatesFailFix; } });
+  const resG = await createMasterPipeline(apiG, { includeDeformFix: true }).runAll();
+  check('deform: tư thế sạch + gates FAIL trước khi rig -> vẫn tiếp tục tới export', resG.ok === true && apiG.calls.includes('export'));
+
+  // Còn biến dạng sau sửa -> dừng ở deform, không export.
+  const apiS = fakeMasterApi({ fixDeformation: async () => { apiS.calls.push('deform'); return { fixed: false, deformedAfter: true, joints: [{ name: 'mixamorig:RightArm', deg: 70 }], reason: 'Còn biến dạng sau sửa: mixamorig:RightArm 70°.' }; } });
+  const resS = await createMasterPipeline(apiS, { includeDeformFix: true }).runAll();
+  check('deform: còn biến dạng sau sửa -> dừng ở deform, không export', resS.ok === false && resS.failedStep === 'deform' && !apiS.calls.includes('export'), `failed at ${resS.failedStep}`);
+
+  // Module chưa có -> bước skipped, pipeline chạy như cũ.
+  const apiM = fakeMasterApi({ fixDeformation: async () => { apiM.calls.push('deform'); return { ok: true, skipped: true, reason: 'Module js/rigbiendang.js chưa tải được — bỏ qua bước sửa biến dạng.' }; } });
+  const pipeM = createMasterPipeline(apiM, { includeDeformFix: true });
+  const resM = await pipeM.runAll();
+  check('deform: module chưa có -> bước skipped, pipeline vẫn xong', resM.ok === true && pipeM.state.stepStatus.deform === 'skipped');
+
+  // autoFix shape: gates FAIL nhưng tư thế sạch (không có 'Còn lệch') -> tiếp tục.
+  const apiA = fakeMasterApi({ fixDeformation: async () => { apiA.calls.push('deform'); return { fixed: false, rounds: 2, steps: [{ ok: true }], gates: { pass: false, testRig: { score: 55, pass: false } }, unfixable: [{ cause: 'skin-weight', reason: 'Test Rig 55 < 70 sau 2 vòng.' }], cancelled: false }; } });
+  const resA = await createMasterPipeline(apiA, { includeDeformFix: true }).runAll();
+  check('deform autoFix shape: gates FAIL + tư thế sạch -> vẫn tiếp tục', resA.ok === true && apiA.calls.includes('export'));
+
+  // autoFix shape: còn lệch -> dừng ở deform.
+  const apiA2 = fakeMasterApi({ fixDeformation: async () => { apiA2.calls.push('deform'); return { fixed: false, rounds: 2, steps: [], gates: { pass: false }, unfixable: [{ cause: 'pose-bake', reason: 'Còn lệch sau 2 vòng: mixamorig:RightArm 70°.' }], cancelled: false }; } });
+  const resA2 = await createMasterPipeline(apiA2, { includeDeformFix: true }).runAll();
+  check('deform autoFix shape: còn lệch -> dừng ở deform', resA2.ok === false && resA2.failedStep === 'deform');
+
+  // retryFrom('deform'): lần đầu fail, lần sau fix xong -> chạy hết.
+  let firstTry = true;
+  const apiR = fakeMasterApi({ fixDeformation: async () => { apiR.calls.push('deform'); if (firstTry) { firstTry = false; return { fixed: false, deformedAfter: true, joints: [{ name: 'RightArm', deg: 70 }], reason: 'Còn biến dạng.' }; } return cleanFix; } });
+  const pipeR = createMasterPipeline(apiR, { includeDeformFix: true });
+  const resR1 = await pipeR.runAll();
+  const resR2 = await pipeR.retryFrom('deform');
+  check("deform: retryFrom('deform') sau khi fix xong -> chạy hết tới export", resR1.ok === false && resR2.ok === true && apiR.calls.includes('export'));
+
+  // Tắt công tắc -> api.fixDeformation không được gọi (pipeline 7 bước cũ).
+  const apiOff = fakeMasterApi({ fixDeformation: async () => { apiOff.calls.push('deform'); return cleanFix; } });
+  const resOff = await createMasterPipeline(apiOff).runAll();
+  check('deform: tắt công tắc -> không gọi fixDeformation, 7 bước cũ', resOff.ok === true && !apiOff.calls.includes('deform'));
 }
 
 // ---------- real file: async Test Rig == sync Test Rig ----------

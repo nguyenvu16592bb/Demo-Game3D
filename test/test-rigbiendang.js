@@ -213,6 +213,50 @@ const GOOD_CTX = {
     g.poses.total === 14 && g.poses.failed.length === 14, `failed ${g.poses.failed.length}`);
 }
 
+// ---------- 9b) VIDEOMOCAP-ALLPAGES 2026-12-01 (b): "không đo được" không phải FAIL ----------
+// normalizePoses rỗng trả passed=0/total=14 + failed đủ 14 pose — dữ liệu
+// vẫn vậy (không đổi), nhưng HIỂN THỊ phải ghi "không đo được", không ghi
+// "Poses 0/14 FAIL" và không liệt kê 14 pose fail.
+{
+  const g = await runGates({});
+  const summary = formatGatesSummary(g);
+  check('unmeasured-display: summary ghi "Poses: không đo được", KHÔNG ghi "0/14 FAIL"',
+    summary.includes('Poses: không đo được') && !summary.includes('0/14 FAIL'), summary);
+  check('unmeasured-display: summary KHÔNG liệt kê pose fail khi chưa đo được',
+    !summary.includes('pose fail:'), summary);
+  check('unmeasured-display: dữ liệu gốc vẫn giữ failed đủ 14 (chỉ đổi hiển thị)',
+    g.poses.failed.length === 14, `failed ${g.poses.failed.length}`);
+}
+{
+  // fixDeformation trên tư thế rest + không callback nào: biến dạng đã hết
+  // (deformed=false) nhưng gates không pass chỉ vì chưa đo được — reason
+  // và báo cáo phải ghi "chưa đo được", không ghi "còn cổng FAIL".
+  const res = await fixDeformation({
+    getPose: () => clone(REST),
+    getRestPose: () => clone(REST),
+    resetPose: () => {},
+    setJointPose: () => true,
+  });
+  check('unmeasured-display: fix reason ghi "chưa đo được", KHÔNG ghi "còn cổng FAIL"',
+    typeof res.reason === 'string' && res.reason.includes('chưa đo được') && !res.reason.includes('còn cổng FAIL'),
+    res.reason || '(không có reason)');
+  const report = formatFixReport(res);
+  check('unmeasured-display: báo cáo ghi "chưa đo được", KHÔNG ghi "còn cổng FAIL"',
+    report.includes('chưa đo được') && !report.includes('còn cổng FAIL'), report.slice(0, 160));
+}
+{
+  // Đối chứng: pose fail THẬT (12/14) vẫn ghi đúng "Poses 12/14 FAIL" +
+  // liệt kê pose fail — sửa hiển thị không làm mất báo fail thật.
+  const bad = JSON.parse(JSON.stringify(GOOD_MEASURE));
+  bad.poseChecks.passed = 12;
+  const r = bad.poseChecks.results.find((x) => x.id === 'squat');
+  r.passed = false; r.p95 = 3; r.max = 25; r.reason = 'p95 3 / max 25';
+  const g = await runGates({ ...GOOD_CTX, runTestRig: async () => bad });
+  const summary = formatGatesSummary(g);
+  check('unmeasured-display: pose fail thật vẫn ghi "Poses 12/14 FAIL" + liệt kê squat',
+    summary.includes('Poses 12/14 FAIL') && summary.includes('pose fail:') && /squat/i.test(summary), summary);
+}
+
 // ---------- 10) fix: adapter giả lập -> resetPose + gates pass -> fixed=true ----------
 // Fake Viewer: pose lưu trong object; resetPose() khôi phục rest (như
 // Viewer.resetPose dùng restPose snapshot); setJointPose căn từng khớp.

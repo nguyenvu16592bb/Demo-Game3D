@@ -252,7 +252,10 @@ body.anim-page .mobile-tabbar { display: none; }
 .autogen-progress .apb-cancel { flex: 0 0 auto; min-height: 32px; padding: 4px 12px; font-size: 13px; background: transparent; border-color: var(--bad); color: var(--bad); }
 .autogen-progress.done .apb-fill { background: var(--ok); }
 .autogen-progress.failed .apb-fill { background: var(--bad); }
-.autogen-progress.failed .apb-label { color: var(--bad); }
+/* BOSS1-AUTOGEN89 (lỗi 8): thanh lỗi phải hiện ĐẦY ĐỦ message — label lúc
+   chạy vẫn ellipsis 1 dòng (không vỡ layout), nhưng khi FAIL thì wrap
+   nhiều dòng thay vì cắt "Cannot read properties..." bằng dấu …. */
+.autogen-progress.failed .apb-label { color: var(--bad); white-space: normal; overflow: visible; text-overflow: clip; }
 .autogen-progress.cancelled .apb-fill { background: var(--warn); }
 .autogen-progress.cancelled .apb-label { color: var(--warn); }
 

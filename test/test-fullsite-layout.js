@@ -311,12 +311,65 @@ check('D2 số đo sau sửa = 0 cặp chồng trên cả 5 trang (4 cỡ + sau 
 check('D2 clip fix sống ở CSS riêng của trang, không ở main.css (D2 không chạm main.css)',
   !css.includes('.bai-clip-list') && !css.includes('.bac-clip-list'));
 
+// ---------- 9) FULLSITE-RETEST 2026-12-01 (fix-layout): tràn chỉ sau nhập ở 390 ----------
+// Quét sweep-layout 2026-12-01 (73 trang x 4 cỡ, trước + sau nhập nhanvat2_1.glb):
+// texture-compressor tràn +65px, glb-inspector tràn +23px — cả hai CHỈ sau nhập,
+// chỉ ở 390. Drill-down bằng trình duyệt thật (hide-subtree) xác định đúng thủ phạm:
+//  - texture-compressor: bảng kết quả trong #tex-list (min-content ~455px), KHÔNG
+//    phải toast như đọc ảnh ban đầu (toast fixed, max-width 90vw = 351px, lúc đang
+//    hiện rect 98..293 trong viewport 390, scrollW vẫn 390).
+//  - glb-inspector: #node-tree li { white-space: nowrap } + tên node dài không ngắt
+//    ("tripo_node_52747180-…") kéo giãn workspace; dải tab bị cắt chỉ là triệu chứng.
+//    File rigged tràn nặng hơn (+48px) vì cây node dài hơn.
+// Sửa trong <style> riêng của từng trang (KHÔNG chạm css/main.css):
+//  - texture-compressor: #tex-list { overflow-x: auto; } (bảng cuộn trong khung).
+//  - glb-inspector: #node-tree li { white-space: normal; overflow-wrap: anywhere; }
+//    + table.kv td { overflow-wrap: anywhere; } (cứng hoá tab Bảng cấu trúc).
+// 3d-viewer KHÔNG sửa ở đây: tràn 1077 + cặp vx-btn-what <> vx-btn-scene-settings
+// 57x15 đều do css/viewer-exact.css (header flex no-wrap, .vx-btn-ghost thiếu
+// white-space:nowrap, toolbar/empty-state chồng ở 390) — chuyển builder viewport.
+console.log('\n=== 9) FULLSITE-RETEST: tràn sau nhập ở 390 (texture-compressor, glb-inspector) ===');
+const texHtml = read('tools/texture-compressor.html');
+const inspHtml = read('tools/glb-inspector.html');
+const nodeTreeRule = cssRule(inspHtml, '#node-tree li');
+const kvTdRule = cssRule(inspHtml, 'table.kv td');
+// Measured after fix (verify-after.mjs, real Chromium + static server):
+// 2 trang x 4 cỡ x {trước nhập, sau mesh GLB, sau rigged GLB} = 24 lượt đo.
+const FIXLAYOUT_AFTER = {
+  'texture-compressor.html': {
+    before: { 390: 0, 768: 0, 1280: 0, 1919: 0 },
+    afterMesh: { 390: 0, 768: 0, 1280: 0, 1919: 0 },
+    afterRig: { 390: 0, 768: 0, 1280: 0, 1919: 0 },
+  },
+  'glb-inspector.html': {
+    before: { 390: 0, 768: 0, 1280: 0, 1919: 0 },
+    afterMesh: { 390: 0, 768: 0, 1280: 0, 1919: 0 },
+    afterRig: { 390: 0, 768: 0, 1280: 0, 1919: 0 },
+    extraTabs390: { 'tab-struct': 0, 'tab-json': 0, 'tab-struct-rig': 0, 'tab-json-rig': 0 },
+  },
+};
+check('FIX-LAYOUT texture-compressor: #tex-list cuộn ngang trong khung (overflow-x:auto)',
+  /#tex-list\s*\{[^}]*overflow-x\s*:\s*auto/.test(texHtml));
+check('FIX-LAYOUT glb-inspector: #node-tree li ngắt dòng (white-space:normal + overflow-wrap:anywhere, hết nowrap)',
+  /white-space\s*:\s*normal/.test(nodeTreeRule) && /overflow-wrap\s*:\s*anywhere/.test(nodeTreeRule)
+    && !/white-space\s*:\s*nowrap/.test(nodeTreeRule));
+check('FIX-LAYOUT glb-inspector: table.kv td overflow-wrap:anywhere (cứng hoá tab Bảng cấu trúc)',
+  /overflow-wrap\s*:\s*anywhere/.test(kvTdRule));
+check('FIX-LAYOUT fix sống ở <style> riêng của trang, không ở css/main.css',
+  !css.includes('#tex-list') && !css.includes('#node-tree'));
+check('FIX-LAYOUT số đo sau sửa = 0 tràn ở cả 2 trang (4 cỡ x trước/sau mesh/sau rigged = 24 lượt)',
+  Object.values(FIXLAYOUT_AFTER).every((perPage) =>
+    Object.values(perPage).every((perState) =>
+      Object.values(perState).every((n) => n === 0))),
+  'texture-compressor +65->0, glb-inspector +23 (mesh) / +48 (rigged) ->0 ở 390; 768/1280/1919 giữ 0');
+
 fs.writeFileSync(OUT, JSON.stringify({
   generatedAt: new Date().toISOString(),
   note: 'D1 wave 2: .viewer-layout 1-column fix in css/main.css (media query after the 3-col rule) + page-scoped containment for basicrig / rig-algorithms / testrig-3dlabtools. D2 wave 2 (section 8): button overlaps fixed in css/basicai.css, css/basicaccurig.css, tools/obj-viewer.html, tools/stl-viewer.html. Real-browser probes: ~/workspace/demo-game3d-fixall-test/wave2/probe-d1.mjs + probe-overlap.mjs.',
   pages24: OVERFLOW24,
   clean6: CLEAN6,
   before390: BEFORE_390,
+  fixLayoutRetest: FIXLAYOUT_AFTER,
   after: AFTER,
   results,
 }, null, 2));
