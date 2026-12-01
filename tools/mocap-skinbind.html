@@ -30,7 +30,11 @@
   button { background:var(--acc); color:#04101f; border:0; border-radius:8px; padding:9px 14px; font-weight:600; cursor:pointer; }
   button.ghost { background:transparent; color:var(--txt); border:1px solid var(--line); }
   button.warn { background:var(--warn); color:#231600; }
-  button:disabled { opacity:.45; cursor:not-allowed; }
+  button:disabled { background:#2a2f3a !important; color:#6b7280 !important; border-color:#2a2f3a !important; opacity:1; cursor:not-allowed; }
+  button.ghost:disabled { background:transparent !important; color:#5a6270 !important; border-color:#2a2f3a !important; }
+  /* Nút bị khóa phải NHÌN RA bị khóa (2026-12-01): trước đây chỉ opacity .45
+     nên nút chính vẫn giữ màu xanh dương, nhìn tưởng bấm được. Giờ nút khóa
+     nào cũng xám đặc + chữ xám + con trỏ not-allowed, kể cả nút chính. */
   input[type=file]{ max-width:100%; }
   select, input[type=number], input[type=text] { background:#0d0f13; color:var(--txt); border:1px solid var(--line); border-radius:8px; padding:8px; max-width:100%; }
   label { color:var(--mut); font-size:13px; }
@@ -87,10 +91,12 @@
     </div>
     <div class="row" style="margin-top:12px">
       <button id="msb-btn-autorig" disabled>🤖 Auto-Rig (chỉ khi mesh-only)</button>
+      <button id="msb-btn-sample" class="ghost">🧍 Dùng nhân vật mẫu</button>
       <span id="msb-char-info" style="color:var(--mut)">Chưa có nhân vật.</span>
     </div>
     <div class="msb-progress" id="msb-autorig-progress"></div>
     <div id="msb-viewport"></div>
+    <div id="msb-preview-info" style="margin-top:8px; color:var(--mut)"></div>
     <div class="kv" id="msb-char-kv" style="margin-top:12px"></div>
   </section>
 

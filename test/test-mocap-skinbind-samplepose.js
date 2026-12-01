@@ -234,11 +234,17 @@ function fnBody(src, startMarker) {
       playBody.includes('paused = true'), 'paused = true còn nguyên');
   }
   const pausedTrueCount = (SRC.match(/paused = true/g) || []).length;
-  check('source: toàn file chỉ còn đúng 1 chỗ paused = true (nút pause)',
-    pausedTrueCount === 1, `${pausedTrueCount} chỗ`);
+  // 2026-12-01 (vòng sample/preview): 2 chỗ — nút Tạm dừng nhân vật +
+  // nút Tạm dừng preview (cùng handler nút Phát, cùng vai trò pause).
+  // Cả hai đều KHÔNG đứng trước setTime (check ngay dưới vẫn giữ).
+  check('source: toàn file chỉ còn đúng 2 chỗ paused = true (2 nút pause: nhân vật + preview)',
+    pausedTrueCount === 2, `${pausedTrueCount} chỗ`);
   const pausedFalseCount = (SRC.match(/paused = false/g) || []).length;
-  check('source: có đúng 2 chỗ paused = false (scrub + samplePoseAt)',
-    pausedFalseCount === 2, `${pausedFalseCount} chỗ`);
+  // 2026-12-01: 3 chỗ — scrub + samplePoseAt (nhân vật) + nút Phát preview.
+  // samplePreviewPose() trong js/mocap-skinbind-preview.js cũng dùng
+  // paused=false (cùng pattern) nhưng nằm file khác nên không đếm ở đây.
+  check('source: có đúng 3 chỗ paused = false (scrub + samplePoseAt + nút Phát preview)',
+    pausedFalseCount === 3, `${pausedFalseCount} chỗ`);
   check('source: không còn dòng paused = true ngay trước setTime',
     !SRC.includes('paused = true; state.mixer.setTime')
     && !SRC.split(String.fromCharCode(10)).some((l) => l.includes('paused = true') && l.includes('setTime')),

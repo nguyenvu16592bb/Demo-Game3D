@@ -25,6 +25,8 @@ import { exportCharacterGLB, downloadBlob, downloadJson } from '../js/export.js'
 import { combineAxisTracksToQuats } from '../js/clip-tracks.js';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { BonesOverlay, GROUP_COLORS, GROUP_LABELS } from '../js/mocap-skinbind-bones.js';
+import { buildSampleCharacter, SAMPLE_CHARACTER_NAME } from '../js/mocap-skinbind-sample.js';
+import { buildPreviewFromBvh, samplePreviewPose, clampPreviewTime, PreviewOverlay, jointAngleDeg, previewRoleMap } from '../js/mocap-skinbind-preview.js';
 
 const $ = (id) => document.getElementById(id);
 const esc = (s) => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
@@ -51,6 +53,7 @@ const state = {
   heatmapBone: null, heatmapOn: false, isolate: false,
   lastGlbBlob: null, lastGlbName: null, gates: null, fixed: false,
   cancelled: false,
+  preview: null, isSampleCharacter: false,
 };
 
 // ---------- module lõi: dynamic import theo đúng contract ----------
@@ -101,6 +104,17 @@ viewer.onTick = () => {
       $('msb-timeline').value = Math.round((t / dur) * 1000);
       $('msb-time-label').textContent = `${t.toFixed(2)} / ${dur.toFixed(2)} s`;
     }
+  }
+  // Skeleton preview (chưa có nhân vật): phát clip BVH trên stick-figure.
+  if (state.preview && state.playing) {
+    state.preview.mixer.update(dt * state.speed);
+    const t = state.preview.action ? state.preview.action.time : 0;
+    const dur = state.preview.duration || 0;
+    if (dur > 0) {
+      $('msb-timeline').value = Math.round((t / dur) * 1000);
+      $('msb-time-label').textContent = `${t.toFixed(2)} / ${dur.toFixed(2)} s`;
+    }
+    state.preview.overlay.update();
   }
   bonesOverlay.update(); // xương bám theo tư thế xương hiện tại mỗi frame
 };
@@ -187,6 +201,107 @@ function wireBonesPanel() {
 }
 wireBonesPanel();
 
+// ---------- trạng thái nút — 1 chỗ duy nhất quyết định nút nào mở/khóa ----------
+// (2026-12-01: trước đây mỗi chỗ tự bật vài nút khi có nhân vật, nên khi
+// chưa có nhân vật thì Phát/Audit/Đo tay vung/Xuất đều khóa mà không có
+// đường nào mở được — trang "bị chặn". Giờ: Phát/Audit/Đo tay vung mở khi
+// có clip (qua nhân vật đã map HOẶC qua skeleton preview BVH); Manifest
+// chỉ cần clip; Xuất GLB/BVH + cổng kiểm + Rigbiendang cần nhân vật.)
+function refreshButtons() {
+  const hasChar = !!state.charObj;
+  const hasClip = state.clips.length > 0;
+  const hasPreview = !!state.preview;
+  $('msb-btn-play').disabled = !hasClip || (!hasChar && !hasPreview);
+  const canMeasure = (hasChar && !!state.mapping) || hasPreview;
+  $('msb-btn-audit').disabled = !hasClip || !canMeasure;
+  $('msb-btn-wrist').disabled = !hasClip || !canMeasure;
+  $('msb-btn-glb').disabled = !hasClip || !hasChar;
+  $('msb-btn-bvh').disabled = !hasClip || !hasChar;
+  $('msb-btn-manifest').disabled = !hasClip;
+  $('msb-btn-gates').disabled = !hasChar;
+  // Nút Rigbiendang do engine mount (không có trong HTML tĩnh): khóa khi
+  // chưa có nhân vật thay vì để bấm được rồi im lặng.
+  const rb = document.getElementById('btn-rigbiendang');
+  if (rb) rb.disabled = !hasChar;
+}
+
+// ---------- skeleton preview từ clip BVH (chưa có nhân vật) ----------
+function clearPreview() {
+  if (state.preview) {
+    try { state.preview.overlay.dispose(); } catch (_) { /* overlay đã dọn */ }
+    if (state.preview.group.parent) state.preview.group.parent.remove(state.preview.group);
+    state.preview = null;
+  }
+  const el = $('msb-preview-info');
+  if (el) el.textContent = '';
+}
+function buildPreviewForClip(clip) {
+  clearPreview();
+  if (!clip || state.charObj) return false;
+  if (!clip.bvhText) {
+    $('msb-preview-info').textContent = 'Clip này không phải BVH nên không vẽ được skeleton preview — nhập nhân vật hoặc dùng nhân vật mẫu để xem clip trên nhân vật.';
+    refreshButtons();
+    return false;
+  }
+  try {
+    const built = buildPreviewFromBvh(THREE, clip.bvhText, clip.bvhFileName || clip.name);
+    viewer.scene.add(built.group);
+    const overlay = new PreviewOverlay(viewer.scene, THREE);
+    overlay.setSkeleton(built.jointsByName, built.hierarchy);
+    const mixer = new THREE.AnimationMixer(built.group);
+    const action = mixer.clipAction(built.clip);
+    action.setLoop(THREE.LoopRepeat, Infinity);
+    action.clampWhenFinished = true;
+    state.preview = { ...built, mixer, action, overlay, clipId: clip.id };
+    // Role -> khớp preview: ưu tiên mapping nguồn của clip (autoMap trên
+    // xương nguồn); fallback bvhBoneToRole theo tên khớp.
+    const roleMap = new Map();
+    const srcMap = clip.sourceMapping && clip.sourceMapping.map;
+    if (srcMap) {
+      for (const [role, boneName] of Object.entries(srcMap)) {
+        const o = built.jointsByName.get(boneName);
+        if (o && !roleMap.has(role)) roleMap.set(role, o);
+      }
+    }
+    if (!roleMap.size) {
+      for (const [role, obj] of previewRoleMap(built.jointsByName)) roleMap.set(role, obj);
+    }
+    state.preview.roleMap = roleMap;
+    samplePreviewPose(mixer, action, built.duration, 0);
+    overlay.update();
+    $('msb-preview-info').innerHTML = `Skeleton preview từ clip BVH <b>${esc(clip.name)}</b> — ${built.jointCount} khớp, dài ${built.duration.toFixed(2)} s (tỉ lệ vẽ ×${built.scale.toFixed(3)} để cao ~1,7 m; <b>đi tại chỗ</b> — chỉ giữ nhịp nhún dọc, để luôn thấy rõ tư thế). <b>Chưa có nhân vật</b> — đây là tư thế của clip, chưa phải nhân vật; nhập nhân vật hoặc dùng nhân vật mẫu để rig/bind.`;
+    $('msb-time-label').textContent = `0.00 / ${built.duration.toFixed(2)} s`;
+    refreshButtons();
+    return true;
+  } catch (err) {
+    $('msb-preview-info').textContent = 'Không vẽ được skeleton preview: ' + (err.message || err);
+    refreshButtons();
+    return false;
+  }
+}
+function previewRolePos(role) {
+  if (!state.preview) return null;
+  const o = state.preview.roleMap.get(role);
+  if (!o) return null;
+  const v = new THREE.Vector3();
+  o.getWorldPosition(v);
+  return v;
+}
+function previewPoseInfo() {
+  if (!state.preview) return null;
+  const p = (role) => previewRolePos(role);
+  const vec = (v) => (v ? [+v.x.toFixed(3), +v.y.toFixed(3), +v.z.toFixed(3)] : null);
+  return {
+    t: state.preview.action ? +state.preview.action.time.toFixed(2) : 0,
+    wristL: vec(p('handL')),
+    wristR: vec(p('handR')),
+    elbowL: jointAngleDeg(p('upperArmL'), p('foreArmL'), p('handL')),
+    elbowR: jointAngleDeg(p('upperArmR'), p('foreArmR'), p('handR')),
+    kneeL: jointAngleDeg(p('thighL'), p('calfL'), p('footL')),
+    kneeR: jointAngleDeg(p('thighR'), p('calfR'), p('footR')),
+  };
+}
+
 // ---------- 1. nhân vật ----------
 function collectBones() {
   state.bones = [];
@@ -226,27 +341,46 @@ async function loadCharacter(file) {
   showError('');
   try {
     const { object, stats } = await loadCharacterFile(file);
-    state.charFile = file; state.charObj = object; state.charStats = stats;
-    collectBones();
-    viewer.setObject(object);
-    const rigged = stats.skinnedMeshes > 0 && state.bones.length >= 15;
-    $('msb-char-info').textContent = `${file.name} — ${stats.meshes} mesh (${stats.skinnedMeshes} skinned), ${stats.verts.toLocaleString()} verts, ${state.bones.length} xương, cao ${stats.height.toFixed(2)} m — ${rigged ? 'đã rig' : 'mesh-only (cần Auto-Rig)'}.`;
-    bonesOverlay.setBones(state.bones, state.charObj);
-    refreshBoneList();
-    $('msb-char-kv').innerHTML = [
-      [stats.meshes, 'mesh'], [stats.skinnedMeshes, 'skinned mesh'], [stats.verts.toLocaleString(), 'đỉnh'],
-      [state.bones.length, 'xương'], [stats.height.toFixed(2) + ' m', 'chiều cao'],
-      [rigged ? 'Đã rig' : 'Mesh-only', 'trạng thái rig'],
-    ].map(([b, s]) => `<div><b>${b}</b><span>${s}</span></div>`).join('');
-    $('msb-btn-autorig').disabled = rigged;
-    state.mapping = state.form === 'quadruped' ? autoMapQuadruped(state.boneNames) : autoMapWithFallbacks(state.boneNames);
-    refreshMappingUI();
-    $('msb-btn-bind').disabled = !rigged;
-    $('msb-btn-rebind').disabled = !rigged;
-    $('msb-btn-gates').disabled = false;
-    if (state.clips.length) $('msb-btn-play').disabled = false;
+    state.charFile = file; state.charObj = object; state.charStats = stats; state.isSampleCharacter = false;
+    afterCharacterLoaded(file.name);
   } catch (err) { showError('Không đọc được nhân vật: ' + (err.message || err)); }
 }
+// Đường chung sau khi có nhân vật (file upload hoặc nhân vật mẫu): cập nhật
+// UI, mapping, trạng thái nút; ẩn skeleton preview (nhân vật đã rig là
+// đối tượng chính) và gắn lại clip đang chọn lên xương mới.
+function afterCharacterLoaded(label) {
+  collectBones();
+  viewer.setObject(state.charObj);
+  const rigged = state.charStats.skinnedMeshes > 0 && state.bones.length >= 15;
+  $('msb-char-info').textContent = `${label} — ${state.charStats.meshes} mesh (${state.charStats.skinnedMeshes} skinned), ${state.charStats.verts.toLocaleString()} verts, ${state.bones.length} xương, cao ${state.charStats.height.toFixed(2)} m — ${rigged ? 'đã rig' : 'mesh-only (cần Auto-Rig)'}.`;
+  bonesOverlay.setBones(state.bones, state.charObj);
+  refreshBoneList();
+  $('msb-char-kv').innerHTML = [
+    [state.charStats.meshes, 'mesh'], [state.charStats.skinnedMeshes, 'skinned mesh'], [state.charStats.verts.toLocaleString(), 'đỉnh'],
+    [state.bones.length, 'xương'], [state.charStats.height.toFixed(2) + ' m', 'chiều cao'],
+    [rigged ? 'Đã rig' : 'Mesh-only', 'trạng thái rig'],
+  ].map(([b, s]) => `<div><b>${b}</b><span>${s}</span></div>`).join('');
+  $('msb-btn-autorig').disabled = rigged;
+  state.mapping = state.form === 'quadruped' ? autoMapQuadruped(state.boneNames) : autoMapWithFallbacks(state.boneNames);
+  refreshMappingUI();
+  $('msb-btn-bind').disabled = !rigged;
+  $('msb-btn-rebind').disabled = !rigged;
+  clearPreview();
+  if (state.activeClip) buildPlaybackClip();
+  refreshButtons();
+}
+// Nhân vật mẫu (2026-12-01): mesh humanoid procedural dựng trong trình duyệt
+// (js/mocap-skinbind-sample.js) — không tải file, không cần file sẵn.
+// Mesh-only nên Auto-Rig mở khóa ngay sau khi bấm.
+$('msb-btn-sample').onclick = () => {
+  showError('');
+  try {
+    const { object, stats } = buildSampleCharacter(THREE);
+    state.charFile = null; state.charObj = object; state.charStats = stats; state.isSampleCharacter = true;
+    afterCharacterLoaded(SAMPLE_CHARACTER_NAME);
+    $('msb-char-info').textContent += ' — bấm Auto-Rig để tạo xương rồi Bind.';
+  } catch (err) { showError('Không tạo được nhân vật mẫu: ' + (err.message || err)); }
+};
 $('msb-char-file').addEventListener('change', (e) => loadCharacter(e.target.files[0]));
 const charDrop = $('msb-char-drop');
 charDrop.addEventListener('dragover', (e) => { e.preventDefault(); charDrop.classList.add('over'); });
@@ -368,7 +502,7 @@ function addClips(importResult, sourceLabel) {
     if (clip.mappable && !state.activeClip) setActiveClip(clip.id);
   }
   renderClipTable();
-  if (state.clips.length && state.charObj) { $('msb-btn-play').disabled = false; $('msb-btn-audit').disabled = false; $('msb-btn-wrist').disabled = false; $('msb-btn-glb').disabled = false; $('msb-btn-bvh').disabled = false; $('msb-btn-manifest').disabled = false; }
+  refreshButtons();
 }
 function renderClipTable() {
   $('msb-clip-table').innerHTML = '<tr><th>Clip</th><th>Nguồn</th><th>Frame</th><th>Thời lượng</th><th>Role map được</th><th></th></tr>'
@@ -381,6 +515,8 @@ function setActiveClip(id) {
   state.activeClip = clip; state.activeClipId = id;
   renderClipTable();
   buildPlaybackClip();
+  buildPreviewForClip(clip);
+  refreshButtons();
   $('msb-time-label').textContent = `clip ${clip.name} — ${clip.duration != null ? clip.duration.toFixed(2) : '?'} s`;
 }
 $('msb-btn-cmu').onclick = async () => {
@@ -393,6 +529,8 @@ $('msb-btn-cmu').onclick = async () => {
     const text = await res.text();
     const parsed = parseBVH(text, file).parsed;
     const imp = importMocap(parsed, { targetMapping: state.mapping ? state.mapping.map : null, existingIds: state.clips.map((c) => c.id), boneToRole: bvhBoneToRole });
+    // Giữ text BVH trên từng clip để vẽ skeleton preview khi chưa có nhân vật.
+    for (const c of imp.clips || []) { c.bvhText = text; c.bvhFileName = file; }
     addClips(imp, 'CMU-12');
     $('msb-cmu-info').textContent = `Đã nhập ${file}: ${imp.imported}/${imp.totalAnimations} clip map được, ${parsed.sourceBones.length} khớp nguồn.`;
   } catch (err) { $('msb-cmu-info').textContent = 'Lỗi tải clip CMU: ' + (err.message || err); }
@@ -402,8 +540,11 @@ async function loadMocapFile(file) {
   showError('');
   try {
     if (/\.bvh$/i.test(file.name)) {
-      const parsed = parseBVH(await file.text(), file.name).parsed;
+      const bvhText = await file.text();
+      const parsed = parseBVH(bvhText, file.name).parsed;
       const imp = importMocap(parsed, { targetMapping: state.mapping ? state.mapping.map : null, existingIds: state.clips.map((c) => c.id), boneToRole: bvhBoneToRole });
+      // Giữ text BVH trên từng clip để vẽ skeleton preview khi chưa có nhân vật.
+      for (const c of imp.clips || []) { c.bvhText = bvhText; c.bvhFileName = file.name; }
       addClips(imp, 'BVH upload');
     } else if (/\.fbx$/i.test(file.name) || /\.glb$/i.test(file.name) || /\.gltf$/i.test(file.name)) {
       const { object, animations } = await loadCharacterFile(file);
@@ -425,7 +566,12 @@ mocapDrop.addEventListener('drop', (e) => { e.preventDefault(); mocapDrop.classL
 $('msb-form').addEventListener('change', () => { state.form = $('msb-form').value; doRemap(); });
 $('msb-btn-remap').onclick = () => doRemap();
 async function doRemap() {
-  if (!state.charObj) { $('msb-map-summary').textContent = 'Chưa có nhân vật — mapping cần xương đích.'; return; }
+  if (!state.charObj) {
+    const msg = 'Chưa có nhân vật — nhập nhân vật hoặc dùng nhân vật mẫu trước (mapping cần xương đích).';
+    $('msb-map-summary').innerHTML = `<b class="bad">${esc(msg)}</b>`;
+    showError(msg);
+    return;
+  }
   const { bar, signal } = getBar('msb-retarget-progress');
   state.cancelled = false;
   const steps = [
@@ -478,6 +624,14 @@ function buildPlaybackClip() {
   return clip;
 }
 $('msb-btn-play').onclick = () => {
+  // Chưa có nhân vật nhưng có skeleton preview: phát clip BVH trên preview.
+  if (state.preview && !state.charObj) {
+    state.playing = !state.playing;
+    if (state.playing) { state.preview.action.play(); state.preview.action.paused = false; $('msb-btn-play').textContent = '⏸ Tạm dừng'; }
+    else { state.preview.action.paused = true; $('msb-btn-play').textContent = '▶ Phát'; }
+    $('msb-btn-stop').disabled = false;
+    return;
+  }
   if (!state.mixerAction) { if (!buildPlaybackClip()) { showError('Chưa map được track nào lên xương (kiểm tra bảng mapping).'); return; } }
   state.playing = !state.playing;
   if (state.playing) { state.mixerAction.play(); $('msb-btn-play').textContent = '⏸ Tạm dừng'; }
@@ -485,6 +639,13 @@ $('msb-btn-play').onclick = () => {
   $('msb-btn-stop').disabled = false;
 };
 $('msb-btn-stop').onclick = () => {
+  if (state.preview && !state.charObj) {
+    if (state.preview.action) state.preview.action.stop();
+    state.playing = false; $('msb-btn-play').textContent = '▶ Phát';
+    $('msb-timeline').value = 0; $('msb-time-label').textContent = '0.00 s';
+    state.preview.overlay.update();
+    return;
+  }
   if (state.mixerAction) state.mixerAction.stop();
   state.playing = false; $('msb-btn-play').textContent = '▶ Phát';
   $('msb-timeline').value = 0; $('msb-time-label').textContent = '0.00 s';
@@ -506,6 +667,14 @@ function clampSampleTime(t) {
   return Math.min(Math.max(0, t), Math.max(0, dur - 1 / 60));
 }
 $('msb-timeline').addEventListener('input', (e) => {
+  if (state.preview && !state.charObj) {
+    state.playing = false; $('msb-btn-play').textContent = '▶ Phát';
+    const t = clampPreviewTime((Number(e.target.value) / 1000) * state.preview.duration, state.preview.duration);
+    samplePreviewPose(state.preview.mixer, state.preview.action, state.preview.duration, t);
+    state.preview.overlay.update();
+    $('msb-time-label').textContent = `${t.toFixed(2)} / ${state.preview.duration.toFixed(2)} s`;
+    return;
+  }
   if (!state.mixerAction || !state.activeClip) return;
   state.playing = false; $('msb-btn-play').textContent = '▶ Phát';
   const t = clampSampleTime((Number(e.target.value) / 1000) * state.activeClip.duration);
@@ -532,6 +701,13 @@ function angleAt(a, b, c) {
   return Math.acos(d) * 180 / Math.PI;
 }
 function samplePoseAt(t) {
+  // Chưa có nhân vật nhưng có skeleton preview: sample trên preview.
+  if (state.preview && !state.charObj) {
+    state.playing = false; $('msb-btn-play').textContent = '▶ Phát';
+    samplePreviewPose(state.preview.mixer, state.preview.action, state.preview.duration, t);
+    state.preview.overlay.update();
+    return true;
+  }
   if (!state.mixerAction) return false;
   // Dừng phát lại để tư thế đứng yên: vòng render chỉ gọi mixer.update
   // khi state.playing (viewer.onTick) nên KHÔNG cần pause lại sau setTime.
@@ -545,9 +721,15 @@ function samplePoseAt(t) {
   return true;
 }
 function auditClip() {
-  if (!state.activeClip || !state.charObj || !state.mapping) return null;
-  if (!buildPlaybackClip()) return null;
-  const m = state.mapping.map;
+  // Đo trên nhân vật (đường cũ) hoặc trên skeleton preview khi chưa có
+  // nhân vật (đo trên skeleton clip — ghi rõ trong UI, không giả là đo
+  // trên nhân vật).
+  const usePreview = !state.charObj && !!state.preview;
+  if (!state.activeClip) return null;
+  if (!usePreview && (!state.charObj || !state.mapping)) return null;
+  if (!usePreview && !buildPlaybackClip()) return null;
+  const m = usePreview ? null : state.mapping.map;
+  const pos = usePreview ? previewRolePos : (role) => boneWorld(m[role]);
   const dur = state.activeClip.duration || 0;
   const N = Math.min(120, Math.max(10, Math.floor(dur * 30)));
   const rows = [];
@@ -555,10 +737,10 @@ function auditClip() {
   for (let i = 0; i < N; i++) {
     const t = (i / (N - 1)) * dur;
     samplePoseAt(t);
-    const elbL = angleAt(boneWorld(m.upperArmL), boneWorld(m.foreArmL), boneWorld(m.handL));
-    const elbR = angleAt(boneWorld(m.upperArmR), boneWorld(m.foreArmR), boneWorld(m.handR));
-    const kneeL = angleAt(boneWorld(m.thighL), boneWorld(m.calfL), boneWorld(m.footL));
-    const kneeR = angleAt(boneWorld(m.thighR), boneWorld(m.calfR), boneWorld(m.footR));
+    const elbL = angleAt(pos('upperArmL'), pos('foreArmL'), pos('handL'));
+    const elbR = angleAt(pos('upperArmR'), pos('foreArmR'), pos('handR'));
+    const kneeL = angleAt(pos('thighL'), pos('calfL'), pos('footL'));
+    const kneeR = angleAt(pos('thighR'), pos('calfR'), pos('footR'));
     const vals = { elbowL: elbL, elbowR: elbR, kneeL, kneeR };
     const bad = [];
     if (elbL != null && (elbL < -5 || elbL > 155)) bad.push('elbowL');
@@ -568,12 +750,12 @@ function auditClip() {
     if (bad.length) flags++;
     rows.push({ t: +t.toFixed(2), ...Object.fromEntries(Object.entries(vals).map(([k, v]) => [k, v == null ? null : +v.toFixed(1)])), bad: bad.join(',') });
   }
-  return { rows, flags, frames: N };
+  return { rows, flags, frames: N, preview: usePreview };
 }
 $('msb-btn-audit').onclick = () => {
   const r = auditClip();
-  if (!r) { $('msb-audit-info').textContent = 'Không audit được — cần clip + nhân vật đã map.'; return; }
-  $('msb-audit-info').innerHTML = `Đã audit <b>${r.frames}</b> mẫu trên clip <b>${esc(state.activeClip.name)}</b> — <b class="${r.flags ? 'bad' : 'ok'}">${r.flags} mẫu có cờ</b> (khuỷu −5–155°, gối −5–150°). Bấm 1 dòng để nhảy tới thời điểm đó.`;
+  if (!r) { $('msb-audit-info').textContent = 'Không audit được — cần clip + nhân vật đã map (hoặc clip BVH để audit trên skeleton preview).'; return; }
+  $('msb-audit-info').innerHTML = `Đã audit <b>${r.frames}</b> mẫu trên clip <b>${esc(state.activeClip.name)}</b>${r.preview ? ' <b>(đo trên skeleton clip — chưa có nhân vật)</b>' : ''} — <b class="${r.flags ? 'bad' : 'ok'}">${r.flags} mẫu có cờ</b> (khuỷu −5–155°, gối −5–150°). Bấm 1 dòng để nhảy tới thời điểm đó.`;
   $('msb-audit-table').innerHTML = '<tr><th>t (s)</th><th>Khuỷu L</th><th>Khuỷu R</th><th>Gối L</th><th>Gối R</th><th>Cờ</th></tr>'
     + r.rows.filter((x) => x.bad).slice(0, 100).map((x) => `<tr><td><a href="#" data-t="${x.t}" style="color:var(--acc)">${x.t}</a></td><td class="num">${x.elbowL ?? '—'}</td><td class="num">${x.elbowR ?? '—'}</td><td class="num">${x.kneeL ?? '—'}</td><td class="num">${x.kneeR ?? '—'}</td><td class="bad">${esc(x.bad)}</td></tr>`).join('')
     || '<tr><td colspan="6">Không có cờ — khớp sạch trên toàn bộ mẫu.</td></tr>';
@@ -583,16 +765,19 @@ $('msb-btn-audit').onclick = () => {
   }));
 };
 $('msb-btn-wrist').onclick = () => {
-  if (!state.activeClip || !state.charObj || !state.mapping) { $('msb-audit-info').textContent = 'Cần clip + nhân vật đã map.'; return; }
-  if (!buildPlaybackClip()) { $('msb-audit-info').textContent = 'Không map được track nào.'; return; }
-  const m = state.mapping.map;
+  const usePreview = !state.charObj && !!state.preview;
+  if (!state.activeClip) { $('msb-audit-info').textContent = 'Chưa có clip.'; return; }
+  if (!usePreview && (!state.charObj || !state.mapping)) { $('msb-audit-info').textContent = 'Cần clip + nhân vật đã map.'; return; }
+  if (!usePreview && !buildPlaybackClip()) { $('msb-audit-info').textContent = 'Không map được track nào.'; return; }
+  const m = usePreview ? null : state.mapping.map;
+  const pos = usePreview ? previewRolePos : (role) => boneWorld(m[role]);
   const dur = state.activeClip.duration || 0;
   const N = Math.min(240, Math.max(20, Math.floor(dur * 30)));
   let minL = null, maxL = null, minR = null, maxR = null, travelL = 0, travelR = 0, prevL = null, prevR = null;
   for (let i = 0; i < N; i++) {
     samplePoseAt((i / (N - 1)) * dur);
-    for (const [side, bone, set] of [['L', m.handL, 'L'], ['R', m.handR, 'R']]) {
-      const p = boneWorld(bone); if (!p) continue;
+    for (const [side, role] of [['L', 'handL'], ['R', 'handR']]) {
+      const p = pos(role); if (!p) continue;
       if (side === 'L') {
         if (!minL) { minL = p.clone(); maxL = p.clone(); } else { minL.min(p); maxL.max(p); }
         if (prevL) travelL += p.distanceTo(prevL);
@@ -605,7 +790,7 @@ $('msb-btn-wrist').onclick = () => {
     }
   }
   const span = (a, b) => (a && b ? +a.distanceTo(b).toFixed(3) : null);
-  $('msb-audit-info').innerHTML = `Đo tay vung trên clip <b>${esc(state.activeClip.name)}</b> (${N} mẫu): cổ tay trái di chuyển <b>${travelL.toFixed(2)} m</b> (biên độ ${span(minL, maxL)} m), cổ tay phải <b>${travelR.toFixed(2)} m</b> (biên độ ${span(minR, maxR)} m). Tay vung ≈ 0 m trên clip Walk = clip đông cứng hoặc tay không map — kiểm lại mapping tay.`;
+  $('msb-audit-info').innerHTML = `Đo tay vung trên clip <b>${esc(state.activeClip.name)}</b>${usePreview ? ' <b>(đo trên skeleton clip — chưa có nhân vật)</b>' : ''} (${N} mẫu): cổ tay trái di chuyển <b>${travelL.toFixed(2)} m</b> (biên độ ${span(minL, maxL)} m), cổ tay phải <b>${travelR.toFixed(2)} m</b> (biên độ ${span(minR, maxR)} m). Tay vung ≈ 0 m trên clip Walk = clip đông cứng hoặc tay không map — kiểm lại mapping tay.`;
 };
 
 // ---------- 4. bind da ----------
@@ -1177,6 +1362,7 @@ function ensureRigbiendang() {
   rigbiendangMounted = true;
 }
 ensureRigbiendang();
+refreshButtons(); // khóa ngay từ đầu (chưa có nhân vật): Phát/Audit/Đo/Xuất/Gates + Rigbiendang đều xám
 $('msb-btn-gates').onclick = async () => {
   if (!state.charObj) { $('msb-gates-info').textContent = 'Chưa có nhân vật.'; return; }
   showError('');
@@ -1266,10 +1452,12 @@ $('msb-btn-reimport').onclick = async () => {
 window.__mocapSkinbind = {
   getState() {
     return {
-      hasCharacter: !!state.charObj, bones: state.boneNames.length,
+      hasCharacter: !!state.charObj, isSampleCharacter: state.isSampleCharacter,
+      bones: state.boneNames.length,
       mappedRoles: state.mapping ? state.mapping.mapped : 0,
       mappingPct: state.mapping ? Math.round(state.mapping.coverage * 100) : null,
       clips: state.clips.length, activeClip: state.activeClip ? state.activeClip.name : null,
+      preview: state.preview ? { active: true, joints: state.preview.jointCount, duration: +state.preview.duration.toFixed(3), t: state.preview.action ? +state.preview.action.time.toFixed(2) : 0, scale: +state.preview.scale.toFixed(4), ...previewPoseInfo() } : { active: false },
       bindDone: state.bindDone, bindStats: state.bindStats,
       coreUsed: state.coreUsed, coreMissing: state.coreMissing,
       bones: (() => {
