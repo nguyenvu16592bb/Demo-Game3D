@@ -221,6 +221,37 @@ async function onConvert() {
 }
 
 async function init() {
+  // Gắn listener nhập file NGAY, trước mọi dynamic import (mẫu nhóm C,
+  // FULLSITE-RETEST): import three.js mất nhiều giây — file chọn trước
+  // lúc đó mất im lặng vì change không fire lại (đo thật ở đợt quét:
+  // OBJ chỉ OK sau retry settle 12 s). File chọn sớm xếp hàng (cặp
+  // OBJ+MTL) + báo "Đang nhập…" ngay, xử lý khi app sẵn sàng.
+  // Chỉ 1 listener change duy nhất.
+  let appReady = false;
+  let queuedPair = null;
+  const handlePicked = (files) => {
+    const obj = files.find((f) => /\.obj$/i.test(f.name));
+    const mtl = files.find((f) => /\.mtl$/i.test(f.name));
+    if (!obj) {
+      // Không có file .obj trong lựa chọn (vd chỉ chọn .mtl hoặc file
+      // khác): báo rõ ngay, không xếp hàng, không im lặng.
+      if (files.length) toast('OBJ Converter chỉ nhận file .obj.');
+      return;
+    }
+    if (!appReady) {
+      queuedPair = { obj, mtl };
+      setStatus(`Đang nhập ${obj.name}…`, false);
+      return;
+    }
+    onImport(obj, mtl);
+  };
+  const fi = $('file-input');
+  if (fi) fi.addEventListener('change', (e) => {
+    const files = [...e.target.files];
+    e.target.value = '';
+    handlePicked(files);
+  });
+
   await import('three');
   ({ GLTFExporter } = await import('three/addons/exporters/GLTFExporter.js'));
   ({ Viewer } = await import('./viewer.js'));
@@ -231,13 +262,6 @@ async function init() {
   $('btn-import').onclick = () => $('file-input').click();
   $('btn-import2').onclick = () => $('file-input').click();
   $('btn-upload').onclick = () => $('file-input').click();
-  $('file-input').addEventListener('change', (e) => {
-    const files = [...e.target.files];
-    const obj = files.find((f) => /\.obj$/i.test(f.name));
-    const mtl = files.find((f) => /\.mtl$/i.test(f.name));
-    onImport(obj, mtl);
-    e.target.value = '';
-  });
   document.querySelectorAll('input[name="target"]').forEach((r) => {
     r.addEventListener('change', () => {
       chosenTarget = r.value;
@@ -255,6 +279,12 @@ async function init() {
   };
   $('btn-reset-view').onclick = () => viewer.resetCamera();
   setStep(0);
+  // App đã sẵn sàng: xử lý file chọn sớm (đã xếp hàng), hoặc file đã chọn
+  // trước cả khi module này nạp xong — change đã mất nhưng input vẫn giữ
+  // file, không để im lặng.
+  appReady = true;
+  if (queuedPair) { const p = queuedPair; queuedPair = null; onImport(p.obj, p.mtl); }
+  else if (fi && fi.files && fi.files.length) { const files = [...fi.files]; fi.value = ''; handlePicked(files); }
 }
 
 if (typeof document !== 'undefined') {

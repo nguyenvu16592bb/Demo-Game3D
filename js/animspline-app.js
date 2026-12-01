@@ -856,6 +856,19 @@ function init() {
   $('btn-apply-secondary').addEventListener('click', onApplySecondary);
   $('btn-export-glb').addEventListener('click', onExportGlb);
   $('btn-export-bvh').addEventListener('click', onExportBvh);
+
+  // File có thể đã được chọn trước khi module này nạp xong (listener chưa
+  // gắn thì sự kiện change mất) — nhưng input vẫn giữ file đó: xử lý
+  // ngay thay vì im lặng. (FULLSITE-RETEST: đợt quét báo mesh-only/FBX
+  // "im lặng" — tái hiện bằng harness đầy đủ cho thấy loadCharacterFile
+  // đọc tốt cả 2 file; lỗi thật là cửa sổ đua module-load này + harness
+  // quét thiếu three.module.js. Drain này đóng cửa sổ đua đó.)
+  const pendingInput = $('file-input');
+  if (pendingInput && pendingInput.files && pendingInput.files.length) {
+    const f = pendingInput.files[0];
+    pendingInput.value = '';
+    onFile(f);
+  }
 }
 
 init();

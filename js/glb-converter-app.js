@@ -430,6 +430,39 @@ function onDownload() {
 }
 
 async function init() {
+  // Gắn listener nhập file NGAY, trước mọi dynamic import (mẫu nhóm C,
+  // FULLSITE-RETEST): import three.js mất nhiều giây — file chọn trước
+  // lúc đó mất im lặng vì change không fire lại (đo thật: chọn GLB ngay
+  // sau mở trang, file vẫn nằm trong input nhưng status kẹt "Chưa tải mô
+  // hình"). File chọn sớm xếp hàng + báo "Đang nhập…" ngay, xử lý khi app
+  // sẵn sàng. Chỉ 1 listener change duy nhất.
+  let appReady = false;
+  let queuedFiles = null;
+  const handleFiles = (files) => {
+    const main = files.find((f) => /\.(glb|gltf)$/i.test(f.name));
+    const bin = files.find((f) => /\.bin$/i.test(f.name));
+    // Chọn file khác (.fbx/.obj/...) thì trước đây bị lặng im: main =
+    // undefined -> onImport return sớm, không toast, không đổi UI —
+    // người dùng tưởng trang treo. Báo rõ ngay tại đây.
+    if (!main && files.length) toast('GLB Converter chỉ nhận file .glb hoặc .gltf.');
+    onImport(main, bin);
+  };
+  const handlePicked = (files) => {
+    if (!files.length) return;
+    if (!appReady) {
+      queuedFiles = files;
+      setStatus(`Đang nhập ${files[0].name}…`, false);
+      return;
+    }
+    handleFiles(files);
+  };
+  const fi = $('file-input');
+  on('file-input', 'change', (e) => {
+    const files = [...e.target.files];
+    e.target.value = '';
+    handlePicked(files);
+  });
+
   const three = await import('three');
   THREE = three;
   ({ GLTFExporter } = await import('three/addons/exporters/GLTFExporter.js'));
@@ -444,17 +477,6 @@ async function init() {
   onClick('btn-import', () => $('file-input').click());
   onClick('btn-import2', () => $('file-input').click());
   onClick('btn-upload', () => $('file-input').click());
-  on('file-input', 'change', (e) => {
-    const files = [...e.target.files];
-    const main = files.find((f) => /\.(glb|gltf)$/i.test(f.name));
-    const bin = files.find((f) => /\.bin$/i.test(f.name));
-    // Chọn file khác (.fbx/.obj/...) thì trước đây bị lặng im: main =
-    // undefined -> onImport return sớm, không toast, không đổi UI —
-    // người dùng tưởng trang treo. Báo rõ ngay tại đây.
-    if (!main && files.length) toast('GLB Converter chỉ nhận file .glb hoặc .gltf.');
-    onImport(main, bin);
-    e.target.value = '';
-  });
   document.querySelectorAll('input[name="target"]').forEach((r) => {
     r.addEventListener('change', () => {
       chosenTarget = r.value;
@@ -467,6 +489,12 @@ async function init() {
   onClick('btn-download', onDownload);
   onClick('btn-reset-view', () => { if (window.__glbConvViewer) window.__glbConvViewer.resetCamera(); });
   setStep(0);
+  // App đã sẵn sàng: xử lý file chọn sớm (đã xếp hàng), hoặc file đã chọn
+  // trước cả khi module này nạp xong — change đã mất nhưng input vẫn giữ
+  // file, không để im lặng.
+  appReady = true;
+  if (queuedFiles) { const files = queuedFiles; queuedFiles = null; handleFiles(files); }
+  else if (fi && fi.files && fi.files.length) { const files = [...fi.files]; fi.value = ''; handleFiles(files); }
 }
 
 // Gắn handler chỉ khi phần tử tồn tại — trang dùng chung module này

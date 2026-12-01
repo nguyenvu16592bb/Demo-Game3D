@@ -182,6 +182,29 @@ if (typeof document !== 'undefined') {
 }
 
 async function startConverterApp() {
+  const $ = (id) => document.getElementById(id);
+  // Gắn listener nhập file NGAY, trước mọi dynamic import (mẫu nhóm C,
+  // FULLSITE-RETEST): import three.js + 5 loader mất nhiều giây — file
+  // chọn trước lúc đó mất im lặng vì change không fire lại (đo thật:
+  // chọn OBJ/STL ngay sau mở trang -> silent, OK sau 12-15 s). File chọn
+  // sớm xếp hàng + báo "Đang nhập…" ngay, xử lý khi app sẵn sàng.
+  // Chỉ 1 listener change duy nhất. ($ dời lên đây để nhánh xếp hàng
+  // dùng được trước khi import xong — tránh TDZ.)
+  let appReady = false;
+  let queuedFile = null;
+  const handlePicked = (file) => {
+    if (!file) return;
+    if (!appReady) {
+      queuedFile = file;
+      const st = $('char-status');
+      if (st) { st.textContent = `Đang nhập ${file.name}…`; st.className = 'status'; }
+      return;
+    }
+    onImport(file);
+  };
+  const fi = $('file-input');
+  if (fi) fi.addEventListener('change', (e) => { const f = e.target.files[0]; e.target.value = ''; handlePicked(f); });
+
   const THREE = await import('three');
   const { GLTFLoader } = await import('three/addons/loaders/GLTFLoader.js');
   const { FBXLoader } = await import('three/addons/loaders/FBXLoader.js');
@@ -190,7 +213,6 @@ async function startConverterApp() {
   const { GLTFExporter } = await import('three/addons/exporters/GLTFExporter.js');
   const { Viewer } = await import('./viewer.js');
 
-  const $ = (id) => document.getElementById(id);
   const toast = (msg) => { const t = $('toast'); t.textContent = msg; t.classList.add('show'); setTimeout(() => t.classList.remove('show'), 4000); };
 
   const viewer = new Viewer($('viewport'));
@@ -378,7 +400,6 @@ async function startConverterApp() {
   $('btn-import').onclick = () => $('file-input').click();
   $('btn-import2').onclick = () => $('file-input').click();
   $('btn-upload').onclick = () => $('file-input').click();
-  $('file-input').addEventListener('change', (e) => onImport(e.target.files[0]));
   $('btn-convert').onclick = onConvert;
   $('btn-what').onclick = () => $('what-box').classList.toggle('open');
   $('btn-flow').onclick = () => $('flow-dialog').showModal();
@@ -387,4 +408,10 @@ async function startConverterApp() {
   $('opt-wire').addEventListener('change', (e) => viewer.setDisplayMode(e.target.checked ? 'wireframe' : 'material'));
   $('btn-reset-view').onclick = () => { viewer.resetCamera(); };
   setStep(0);
+  // App đã sẵn sàng: xử lý file chọn sớm (đã xếp hàng), hoặc file đã chọn
+  // trước cả khi module này nạp xong — change đã mất nhưng input vẫn giữ
+  // file, không để im lặng.
+  appReady = true;
+  if (queuedFile) { const f = queuedFile; queuedFile = null; onImport(f); }
+  else if (fi && fi.files && fi.files.length) { const f = fi.files[0]; fi.value = ''; onImport(f); }
 }

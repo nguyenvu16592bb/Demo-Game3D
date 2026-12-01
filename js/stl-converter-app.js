@@ -222,6 +222,31 @@ async function onConvert() {
 }
 
 async function init() {
+  // Gắn listener nhập file NGAY, trước mọi dynamic import (mẫu nhóm C,
+  // FULLSITE-RETEST): import three.js mất nhiều giây — file chọn trước
+  // lúc đó mất im lặng vì change không fire lại (đo thật ở đợt quét:
+  // STL chỉ OK sau retry settle 12 s). File chọn sớm xếp hàng + báo
+  // "Đang nhập…" ngay, xử lý khi app sẵn sàng. Chỉ 1 listener change
+  // duy nhất.
+  let appReady = false;
+  let queuedFile = null;
+  const handlePicked = (file) => {
+    if (!file) return;
+    if (extOf(file.name) !== 'stl') {
+      // File sai định dạng: báo rõ ngay, không xếp hàng, không im lặng.
+      toast('STL Converter chỉ nhận file .stl.');
+      return;
+    }
+    if (!appReady) {
+      queuedFile = file;
+      setStatus(`Đang nhập ${file.name}…`, false);
+      return;
+    }
+    onImport(file);
+  };
+  const fi = $('file-input');
+  if (fi) fi.addEventListener('change', (e) => { const f = e.target.files[0]; e.target.value = ''; handlePicked(f); });
+
   THREE = await import('three');
   ({ GLTFExporter } = await import('three/addons/exporters/GLTFExporter.js'));
   ({ Viewer } = await import('./viewer.js'));
@@ -232,7 +257,6 @@ async function init() {
   $('btn-import').onclick = () => $('file-input').click();
   $('btn-import2').onclick = () => $('file-input').click();
   $('btn-upload').onclick = () => $('file-input').click();
-  $('file-input').addEventListener('change', (e) => { onImport(e.target.files[0]); e.target.value = ''; });
   document.querySelectorAll('input[name="target"]').forEach((r) => {
     r.addEventListener('change', () => { chosenTarget = r.value; if (parsed) renderResults(); });
   });
@@ -245,6 +269,12 @@ async function init() {
   };
   $('btn-reset-view').onclick = () => viewer.resetCamera();
   setStep(0);
+  // App đã sẵn sàng: xử lý file chọn sớm (đã xếp hàng), hoặc file đã chọn
+  // trước cả khi module này nạp xong — change đã mất nhưng input vẫn giữ
+  // file, không để im lặng.
+  appReady = true;
+  if (queuedFile) { const f = queuedFile; queuedFile = null; onImport(f); }
+  else if (fi && fi.files && fi.files.length) { const f = fi.files[0]; fi.value = ''; handlePicked(f); }
 }
 
 if (typeof document !== 'undefined') {

@@ -118,6 +118,28 @@ if (typeof document !== 'undefined') {
 }
 
 async function initApp() {
+  // Gắn listener nhập file NGAY, trước mọi dynamic import (mẫu nhóm C,
+  // FULLSITE-RETEST): import Viewer + GLTFLoader mất nhiều giây — file
+  // chọn trước lúc đó mất im lặng vì change không fire lại (đo thật ở
+  // đợt quét: GLB rigged chỉ OK sau retry settle 12 s). File chọn sớm
+  // xếp hàng + báo "Đang nhập…" ngay, xử lý khi app sẵn sàng. Chỉ 1
+  // listener change duy nhất. (Nhánh xếp hàng dùng getElementById trực
+  // tiếp vì $/toast khai báo sau import — tránh TDZ.)
+  let appReady = false;
+  let queuedFile = null;
+  const handlePicked = (file) => {
+    if (!file) return;
+    if (!appReady) {
+      queuedFile = file;
+      const st = document.getElementById('char-status');
+      if (st) { st.textContent = `Đang nhập ${file.name}…`; st.className = 'status'; }
+      return;
+    }
+    onImportFile(file);
+  };
+  const fi = document.getElementById('file-input');
+  if (fi) fi.addEventListener('change', (e) => { const f = e.target.files[0]; e.target.value = ''; handlePicked(f); });
+
   const { Viewer } = await import('./viewer.js');
   const { GLTFLoader } = await import('three/addons/loaders/GLTFLoader.js');
   const $ = (id) => document.getElementById(id);
@@ -185,8 +207,9 @@ async function initApp() {
     t.textContent = hidden ? '▾' : '▸';
   });
 
-  $('file-input').addEventListener('change', async (e) => {
-    const file = e.target.files[0];
+  // Handler nhập file tách riêng để cả listener sớm (qua hàng đợi) lẫn
+  // drain lúc app sẵn sàng đều dùng chung một đường xử lý duy nhất.
+  async function onImportFile(file) {
     if (!file) return;
     try {
       const buf = await file.arrayBuffer();
@@ -254,8 +277,13 @@ async function initApp() {
     } catch (err) {
       console.error(err);
       toast('Không đọc được: ' + err.message);
-    } finally {
-      e.target.value = '';
     }
-  });
+  }
+
+  // App đã sẵn sàng: xử lý file chọn sớm (đã xếp hàng), hoặc file đã chọn
+  // trước cả khi module này nạp xong — change đã mất nhưng input vẫn giữ
+  // file, không để im lặng.
+  appReady = true;
+  if (queuedFile) { const f = queuedFile; queuedFile = null; onImportFile(f); }
+  else if (fi && fi.files && fi.files.length) { const f = fi.files[0]; fi.value = ''; onImportFile(f); }
 }
