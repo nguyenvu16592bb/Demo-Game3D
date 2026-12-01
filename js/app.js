@@ -54,6 +54,11 @@ import { loadCharacterFile } from './import.js';
 // the UI shows that info plus how to export GLB/FBX from Blender.
 import { analyzeBlend, BLEND_LIMITS } from './blend-import.js';
 import { exportCharacterGLB, buildManifest, downloadJson, downloadBlob } from './export.js';
+// Xuất FBX + xuất tối ưu (nối UI): module thật do builder khác sở hữu;
+// file trên đĩa hiện là STUB tạm — xem đầu mỗi file.
+import { exportCharacterFBX } from './export-fbx.js';
+import { exportOptimized } from './export-optimized.js';
+import { runSteps } from './autogen-progress.js';
 // === RIG EXTRA === (Rig nâng cao: IK/FK, 4 chân, chuẩn hoá, Blender, mirror, tư thế, preset, sức khoẻ, lò xo, root motion)
 import { CHAINS, detectChainStyle, applyIKToJoints, fkToIkPose, ikToFkPose } from './rig-ik.js';
 import { buildControlRig, footRollAngles } from './rig-control.js';
@@ -163,6 +168,18 @@ function renderSteps() {
   $('btn-check-deform').disabled = state.appliedClipIds.size === 0;
   $('btn-export-glb').disabled = state.acceptedClipIds.size === 0;
   $('btn-export-manifest').disabled = state.acceptedClipIds.size === 0;
+  // Nút xuất FBX / tối ưu: cùng điều kiện với nút GLB (có clip đã chấp nhận).
+  // Khi khóa, title ghi rõ lý do; khi mở, title trả về nhãn phụ (data-sub).
+  $('btn-export-fbx').disabled = state.acceptedClipIds.size === 0;
+  $('btn-export-glb-opt').disabled = state.acceptedClipIds.size === 0;
+  $('btn-export-fbx-opt').disabled = state.acceptedClipIds.size === 0;
+  for (const id of ['btn-export-fbx', 'btn-export-glb-opt', 'btn-export-fbx-opt']) {
+    const b = $(id);
+    if (!b) continue;
+    b.title = b.disabled
+      ? (lang() === 'vi' ? 'Chưa có clip đã chấp nhận — Apply + Accept clip trước' : 'No accepted clip yet — Apply + Accept a clip first')
+      : (b.dataset.sub || '');
+  }
 }
 
 function renderStatus() {
@@ -5222,6 +5239,114 @@ async function onExportGLB() {
   state.exportManifest = buildManifest({ character: state.character, pack: getPack(state.selectedPackId), clipIds: ids, excluded });
   toast(t(lang(), 'exportedGlb', { n: ids.length, ex: excluded.join(', ') || t(lang(), 'none') }));
 }
+
+// ---------- FBX / optimized exports ----------
+// Lấy đúng bộ clip đã chấp nhận như onExportGLB (không viết lại logic chọn
+// clip): ids -> procClips -> roleMap. Trả null khi chưa có gì để xuất.
+function exportableSelection() {
+  const ids = exportableClips(state.retargetResults, state.acceptedClipIds);
+  if (!ids.length || !characterObj) return null;
+  const pcs = ids.map((id) => resolveClip(null, id)?.procClip).filter(Boolean);
+  const roleMap = state.mapping ? state.mapping.map : {};
+  return { ids, pcs, roleMap };
+}
+function exportBaseName() {
+  return (state.character?.name || 'character').replace(/\.[^.]+$/, '');
+}
+function exportExcludedList(ids) {
+  return state.retargetResults.filter((r) => !ids.includes(r.clipId)).map((r) => `${r.clipId} (${r.status})`);
+}
+function exportManifestFor(ids, formatLabel) {
+  state.exportManifest = buildManifest({ character: state.character, pack: getPack(state.selectedPackId), clipIds: ids, excluded: exportExcludedList(ids), format: formatLabel });
+}
+
+async function onExportFBX() {
+  const sel = exportableSelection();
+  if (!sel) { toast(t(lang(), 'nothingToExport')); return; }
+  const bar = ensureProgressBar('export-fbx', $('btn-export-fbx'), { cancellable: true });
+  const controller = new AbortController();
+  bar.onCancel = () => controller.abort();
+  bar.start(1, t(lang(), 'animExportFbx'));
+  let blob = null;
+  const out = await runSteps([
+    { label: t(lang(), 'animExportFbx'), run: async ({ progress }) => {
+      blob = await exportCharacterFBX(characterObj, sel.pcs, sel.roleMap, {
+        signal: controller.signal,
+        onProgress: (frac, sub) => progress(frac || 0, sub),
+      });
+      return blob;
+    } },
+  ], { bar, signal: controller.signal });
+  if (out.cancelled) { toast(t(lang(), 'agsCancelled')); return; }
+  if (out.error || !blob) { toast(String((out.error && out.error.message) || 'export failed')); return; }
+  downloadBlob(blob, `${exportBaseName()}-animated.fbx`);
+  exportManifestFor(sel.ids, 'FBX (mesh + skin + skeleton + animations)');
+  bar.complete();
+  toast(lang() === 'vi' ? `Đã xuất FBX với ${sel.ids.length} clip.` : `Exported FBX with ${sel.ids.length} clip(s).`);
+}
+
+// Báo cáo tối ưu: chỉ số thật từ report của module (không bịa số).
+// report = { format, bytesBefore, bytesAfter, savedPct, maxDeviationDeg,
+//   keysBefore, keysAfter, testRigBefore, testRigAfter, textureDownscaled, fallback }
+function renderOptReport(report) {
+  const el = $('export-opt-report');
+  if (!el || !report) return;
+  const vi = lang() === 'vi';
+  const fmtBytes = (b) => (typeof b === 'number' ? `${(b / 1048576).toFixed(2)} MB (${b.toLocaleString('vi-VN')} B)` : '—');
+  const fmtNum = (v, suffix = '') => (typeof v === 'number' ? `${v}${suffix}` : '—');
+  const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+  const rows = [
+    [vi ? 'Dung lượng' : 'Size', `${fmtBytes(report.bytesBefore)} → ${fmtBytes(report.bytesAfter)}`],
+    [vi ? 'Giảm' : 'Saved', fmtNum(report.savedPct, ' %')],
+    [vi ? 'Độ lệch khớp tối đa' : 'Max joint deviation', fmtNum(report.maxDeviationDeg, '°')],
+    [vi ? 'Keyframe' : 'Keyframes', `${fmtNum(report.keysBefore)} → ${fmtNum(report.keysAfter)}`],
+    [vi ? 'Test Rig trước / sau' : 'Test Rig before / after', `${fmtNum(report.testRigBefore)} → ${fmtNum(report.testRigAfter)}`],
+    [vi ? 'Texture đã giảm' : 'Texture downscaled', report.textureDownscaled ? (vi ? 'Có' : 'Yes') : (vi ? 'Không' : 'No')],
+  ];
+  el.innerHTML = `<b>${vi ? 'Báo cáo tối ưu' : 'Optimization report'}</b> (${esc(report.format || '')})<br>` +
+    rows.map(([k, v]) => `${esc(k)}: ${esc(v)}`).join('<br>') +
+    (report.fallback ? `<br><b>${vi ? 'Đã trả về bản đầy đủ' : 'Fell back to the full file'}:</b> ${esc(report.fallback)}` : '');
+  el.hidden = false;
+}
+
+async function onExportOptimized(format) {
+  const sel = exportableSelection();
+  if (!sel) { toast(t(lang(), 'nothingToExport')); return; }
+  const isFbx = format === 'fbx';
+  const key = isFbx ? 'export-fbx-opt' : 'export-glb-opt';
+  const btnId = isFbx ? 'btn-export-fbx-opt' : 'btn-export-glb-opt';
+  const labelKey = isFbx ? 'animExportFbxOpt' : 'animExportGlbOpt';
+  const bar = ensureProgressBar(key, $(btnId), { cancellable: true });
+  const controller = new AbortController();
+  bar.onCancel = () => controller.abort();
+  bar.start(1, t(lang(), labelKey));
+  let result = null;
+  const out = await runSteps([
+    { label: t(lang(), labelKey), run: async ({ progress }) => {
+      result = await exportOptimized({
+        scene: characterObj, procClips: sel.pcs, roleBoneMap: sel.roleMap, format,
+        options: {},
+        onProgress: (frac, sub) => progress(frac || 0, sub),
+        signal: controller.signal,
+      });
+      return result;
+    } },
+  ], { bar, signal: controller.signal });
+  if (out.cancelled) { toast(t(lang(), 'agsCancelled')); return; }
+  if (out.error || !result || !result.blob) { toast(String((out.error && out.error.message) || 'export failed')); return; }
+  renderOptReport(result.report);
+  downloadBlob(result.blob, result.filename || `${exportBaseName()}-optimized.${format}`);
+  exportManifestFor(sel.ids, isFbx
+    ? 'FBX (optimized; mesh + skin + skeleton + animations)'
+    : 'GLB (optimized; mesh + materials + skin + skeleton + animations)');
+  bar.complete();
+  toast(lang() === 'vi'
+    ? `Đã xuất ${isFbx ? 'FBX' : 'GLB'} tối ưu với ${sel.ids.length} clip.`
+    : `Exported optimized ${format.toUpperCase()} with ${sel.ids.length} clip(s).`);
+}
+async function onExportGLBOptimized() { return onExportOptimized('glb'); }
+async function onExportFBXOptimized() { return onExportOptimized('fbx'); }
+
 function onExportManifest() {
   if (!state.exportManifest) { toast(t(lang(), 'exportManifestFirst')); return; }
   downloadJson(state.exportManifest, 'export-manifest.json');
@@ -5906,6 +6031,9 @@ function init() {
   $('btn-batch-retarget').onclick = onBatchRetarget;
   $('btn-check-deform').onclick = onCheckDeformation;
   $('btn-export-glb').onclick = onExportGLB;
+  $('btn-export-fbx').onclick = onExportFBX;
+  $('btn-export-glb-opt').onclick = onExportGLBOptimized;
+  $('btn-export-fbx-opt').onclick = onExportFBXOptimized;
   $('btn-export-manifest').onclick = onExportManifest;
   $('btn-confirm-review').onclick = () => { reviewConfirmed = true; $('review-dialog').close(); onApplySelected(); };
   $('btn-cancel-review').onclick = () => $('review-dialog').close();

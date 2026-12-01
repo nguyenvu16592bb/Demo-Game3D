@@ -214,10 +214,14 @@
       <button id="btn-check-deform" disabled data-i18n="checkDeform">Kiểm tra biến dạng clip đã Apply</button>
       <button id="btn-export-glb" class="primary" disabled data-i18n="animExportGlb">Tải GLB đã áp dụng hoạt ảnh</button>
       <button id="btn-export-manifest" disabled data-i18n="exportManifest">Tải manifest JSON</button>
+      <button id="btn-export-fbx" class="primary" disabled data-i18n="animExportFbx" data-sub="Dùng cho Mixamo/Unity/Blender" title="Dùng cho Mixamo/Unity/Blender">Xuất FBX</button>
+      <button id="btn-export-glb-opt" disabled data-i18n="animExportGlbOpt" data-sub="Nhẹ hơn, vẫn giữ chất lượng — có cổng kiểm" title="Nhẹ hơn, vẫn giữ chất lượng — có cổng kiểm">Xuất GLB tối ưu</button>
+      <button id="btn-export-fbx-opt" disabled data-i18n="animExportFbxOpt" data-sub="Nhẹ hơn, vẫn giữ chất lượng — có cổng kiểm" title="Nhẹ hơn, vẫn giữ chất lượng — có cổng kiểm">Xuất FBX tối ưu</button>
     </div>
+    <div id="export-opt-report" class="muted" style="margin:4px 0 0" hidden></div>
     <!-- BOSS1-FBX-FIX (lỗi 7): state plainly, next to the export buttons
          (the same sentence used to live only in the cleanup box below). -->
-    <p class="muted" style="margin:4px 0 0" data-i18n="fbx.exportNote">Trình duyệt không xuất FBX trực tiếp — xuất GLB + script Blender.</p>
+    <p class="muted" style="margin:4px 0 0" data-i18n="fbx.exportNote">FBX xuất trực tiếp trong trình duyệt (binary 7.x, dùng được cho Mixamo/Unity/Blender).</p>
     <div id="cleanup-box" style="margin-top:8px">
       <h4 style="margin:4px 0" data-i18n="cleanupTitle">Cleanup clip (kiểu Rokoko Studio)</h4>
       <label style="display:block;margin-bottom:4px"><span data-i18n="cleanupClip">Clip</span>
@@ -240,7 +244,7 @@
         </select>
       </label>
       <button id="btn-export-bvh" style="width:100%;margin-top:4px" data-i18n="exportBvh">Xuất BVH của clip đã chọn</button>
-      <p class="muted" style="margin:4px 0 0" data-i18n="exportPresetHint">Preset chỉ đổi tên xương khi xuất BVH (GLB giữ tên xương gốc trong scene). FBX không xuất được trong trình duyệt.</p>
+      <p class="muted" style="margin:4px 0 0" data-i18n="exportPresetHint">Preset chỉ đổi tên xương khi xuất BVH (GLB/FBX giữ tên xương gốc trong scene).</p>
     </div>
     <p class="muted" id="batch-retarget-status" style="margin:4px 0 0"></p>
     <div id="retarget-results"></div>

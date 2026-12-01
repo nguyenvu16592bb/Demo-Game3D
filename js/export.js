@@ -5,7 +5,7 @@ import * as THREE from 'three';
 import { GLTFExporter } from 'three/addons/exporters/GLTFExporter.js';
 import { combineAxisTracksToQuats } from './clip-tracks.js';
 
-export function buildManifest({ character, pack, clipIds, excluded, date }) {
+export function buildManifest({ character, pack, clipIds, excluded, date, format }) {
   return {
     tool: 'Demo-Game3D Animation Tool (3DLabTools-style clone)',
     version: 1,
@@ -14,7 +14,9 @@ export function buildManifest({ character, pack, clipIds, excluded, date }) {
     includedClips: clipIds,
     excludedClips: excluded,
     exportDate: date || new Date().toISOString(),
-    format: 'GLB (mesh + materials + skin + skeleton + animations)',
+    // 2026-12-01 (xuất FBX): format là tham số tuỳ chọn — mặc định giữ đúng
+    // chuỗi GLB cũ để mọi caller cũ không đổi hành vi.
+    format: format || 'GLB (mesh + materials + skin + skeleton + animations)',
   };
 }
 
