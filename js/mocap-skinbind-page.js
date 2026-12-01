@@ -491,11 +491,31 @@ $('msb-btn-stop').onclick = () => {
 };
 $('msb-speed').addEventListener('input', (e) => { state.speed = Number(e.target.value) || 1; });
 $('msb-loop').addEventListener('change', (e) => { state.loop = e.target.checked; if (state.mixerAction) state.mixerAction.setLoop(state.loop ? THREE.LoopRepeat : THREE.LoopOnce, Infinity); });
+// Kẹp thời gian sample ngay trước cuối clip: LoopRepeat (mặc định của
+// trang, buildPlaybackClip theo state.loop) wrap t=duration về frame 0
+// (three r160: _updateTime lấy time % duration khi LoopRepeat — kể cả
+// khi clampWhenFinished=true), nên mẫu audit cuối (t=dur) và scrub kéo
+// hết cỡ vẫn đọc tư thế frame 0. 1/60 s = 1 khung hình render — nhỏ hơn
+// nhiều so với khoảng keyframe (≥1/30 s) nên tư thế cuối sai ≤ ~1,5°.
+// Kẹp ở đây cũng tránh chạm đúng cuối clip khi LoopOnce+clamp (three tự
+// đặt paused=true ở cuối, làm nút Phát kẹt — bug riêng, chưa sửa).
+function clampSampleTime(t) {
+  const clip = state.mixerAction ? state.mixerAction.getClip() : null;
+  const dur = (clip && clip.duration) || (state.activeClip && state.activeClip.duration) || 0;
+  if (!dur || dur <= 0) return Math.max(0, t);
+  return Math.min(Math.max(0, t), Math.max(0, dur - 1 / 60));
+}
 $('msb-timeline').addEventListener('input', (e) => {
   if (!state.mixerAction || !state.activeClip) return;
   state.playing = false; $('msb-btn-play').textContent = '▶ Phát';
-  const t = (Number(e.target.value) / 1000) * state.activeClip.duration;
-  state.mixerAction.play(); state.mixerAction.paused = true; state.mixer.setTime(t);
+  const t = clampSampleTime((Number(e.target.value) / 1000) * state.activeClip.duration);
+  // KHÔNG pause khi scrub: action paused làm timeScale = 0 nên
+  // mixer.setTime(t) luôn đánh giá ở t=0 (three r160: _updateTimeScale
+  // trả 0 khi paused). play() + setTime trên action KHÔNG pause mới ra
+  // đúng tư thế tại t — cùng cách js/ik-studio-app.js đã làm.
+  // state.playing = false ở trên nên vòng render không gọi mixer.update,
+  // tư thế giữ đúng mà không cần pause lại.
+  state.mixerAction.play(); state.mixerAction.paused = false; state.mixer.setTime(t);
   $('msb-time-label').textContent = `${t.toFixed(2)} / ${state.activeClip.duration.toFixed(2)} s`;
 });
 
@@ -513,7 +533,14 @@ function angleAt(a, b, c) {
 }
 function samplePoseAt(t) {
   if (!state.mixerAction) return false;
-  state.mixerAction.play(); state.mixerAction.paused = true; state.mixer.setTime(t);
+  // Dừng phát lại để tư thế đứng yên: vòng render chỉ gọi mixer.update
+  // khi state.playing (viewer.onTick) nên KHÔNG cần pause lại sau setTime.
+  state.playing = false; $('msb-btn-play').textContent = '▶ Phát';
+  // KHÔNG pause khi sample — xem chú thích ở handler scrub timeline:
+  // action paused làm mixer.setTime(t) luôn đánh giá ở t=0 (three r160).
+  // clampSampleTime: kẹp ngay trước cuối clip để LoopRepeat không wrap
+  // t=duration về frame 0 (xem chú thích ở clampSampleTime).
+  state.mixerAction.play(); state.mixerAction.paused = false; state.mixer.setTime(clampSampleTime(t));
   state.charObj.updateMatrixWorld(true);
   return true;
 }
