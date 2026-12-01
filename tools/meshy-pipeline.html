@@ -463,6 +463,7 @@
         </div>
         <div class="mp-result" id="mp-receipt">Chưa xuất.</div>
         <div class="mp-result" id="mp-step5-result"></div>
+        <p class="mp-note">Clip gốc của file đã rig được giữ lại lúc nhập và xuất kèm vào GLB (chế độ All Added) nếu map được tên xương sang rig mới — xem số lượng trong kết quả xuất. Chỉ map theo tên xương, không chuyển đổi tư thế nghỉ.</p>
       </section>
     </div>
   </div>
@@ -700,12 +701,12 @@
 
 <script type="module" src="../js/meshy-pipeline.js"></script>
 <script type="module">
-// Rigbiendang — nut CHO adapter (khong sua js/*.js).
-// Trang nay chua lo state/viewer ra window de module inline doc duoc
-// (xem bao cao Rigbiendang: muc "can builder chu quan"). Script nay chi
-// thu noi window.__HOOK__; chua du thi nut bao ro thieu gi, khong gia vo
-// da sua. Khi builder chu quan them dong lo state, nut tu mount that
-// (bam lai la chay) ma khong can sua lai HTML nay.
+// Rigbiendang — nut + adapter (chi noi, khong sua js/rigbiendang.js).
+// js/meshy-pipeline.js lo window.__meshypipe = { S, runTestRig } va goi
+// window.__rigbiendangRebuild() sau moi lan nhap/xoa/rig de slot render
+// lai theo dung trang thai: pending (chua co model) / no-rig (co model,
+// chua co rig — bao dung "chua co rig", khong bao sai "chua co model") /
+// mount that (co rig + rest pose) — kem Test Rig that tu trang.
 import { mountRigbiendangButton } from '../js/rigbiendang.js';
 
 const PAGE = 'meshy-pipeline';
@@ -733,11 +734,11 @@ function renderPending(missing) {
   showMissing(missing);
   btn.addEventListener('click', async () => {
     const again = buildAdapter();
-    if (again && again.complete) {
-      SLOT.innerHTML = '';
-      const mount = mountRigbiendangButton(SLOT, again.adapter);
-      window.__rigbiendangPage = { page: PAGE, adapters: again.adapter, mount };
-      await mount.run();
+    if (again && again.state === 'ok') {
+      mountReal(again.adapter);
+      await window.__rigbiendangPage.mount.run();
+    } else if (again && again.state === 'norig') {
+      refreshRigbiendangSlot();
     } else {
       showMissing(again ? again.missing : missing);
     }
@@ -748,11 +749,65 @@ function renderPending(missing) {
   SLOT.appendChild(root);
 }
 
-// meshy-pipeline: S module-scope (co userData.rest luc Bind, da import
-// san measureTestRig/autoMap/checkNeckHeadGeometry). Chi can builder chu
-// quan them vao cuoi js/meshy-pipeline.js:
-//   window.__meshypipe = { S };
-// Neu co, adapter duoi mount that ngay, khong can sua HTML.
+// Trang thai "da co model nhung chua co rig": KHONG mount nut cua
+// rigbiendang.js (no se bao sai "Chua co model — nhap nhan vat truoc"
+// trong khi model DA co, cai thieu la RIG). Slot cua trang tu hien nut +
+// thong diep dung: file chua co rig — chay Auto-Rig (Buoc 3) truoc.
+function renderNoRig() {
+  SLOT.innerHTML = '';
+  const root = document.createElement('div');
+  root.className = 'rigbiendang';
+  root.setAttribute('data-rigbiendang', 'no-rig');
+  const btn = document.createElement('button');
+  btn.type = 'button';
+  btn.id = 'btn-rigbiendang';
+  btn.textContent = 'Rigbiendang';
+  const note = document.createElement('span');
+  note.className = 'rigbiendang-note';
+  note.textContent = 'Sửa biến dạng';
+  const report = document.createElement('div');
+  report.className = 'rigbiendang-report';
+  report.id = 'rigbiendang-report';
+  report.textContent = 'File đã nhập nhưng chưa có rig — chạy Auto-Rig ở Bước 3 trước rồi bấm Rigbiendang.';
+  btn.addEventListener('click', async () => {
+    const again = buildAdapter();
+    if (again && again.state === 'ok') {
+      mountReal(again.adapter);
+      await window.__rigbiendangPage.mount.run();
+    } else {
+      report.textContent = 'File đã nhập nhưng chưa có rig — chạy Auto-Rig ở Bước 3 trước rồi bấm Rigbiendang.';
+    }
+  });
+  root.appendChild(btn);
+  root.appendChild(note);
+  root.appendChild(report);
+  SLOT.appendChild(root);
+}
+
+function mountReal(adapter) {
+  SLOT.innerHTML = '';
+  const mount = mountRigbiendangButton(SLOT, adapter);
+  window.__rigbiendangPage = { page: PAGE, adapters: adapter, mount };
+  // Giữ trạng thái công tắc Auto Gen khi slot render lại sau khi nhập/rig.
+  if (window.__rigbiendangAutoGen) mount.setAutoGenEnabled(true);
+  return mount;
+}
+
+// Render lai slot theo trang thai hien tai. Trang chu (meshy-pipeline.js)
+// goi ham nay sau moi lan nhap/xoa/rig qua window.__rigbiendangRebuild.
+function refreshRigbiendangSlot() {
+  const st = buildAdapter();
+  if (st && st.state === 'ok') mountReal(st.adapter);
+  else if (st && st.state === 'norig') renderNoRig();
+  else renderPending(st ? st.missing : MISSING);
+}
+window.__rigbiendangRebuild = refreshRigbiendangSlot;
+
+// meshy-pipeline: S module-scope; js/meshy-pipeline.js lo ra window:
+//   window.__meshypipe = { S, runTestRig };
+// S co userData.rest (snapshot luc nhap file rig / luc Bind) + cac ham do
+// that (measureTestRig/autoMap/checkNeckHeadGeometry). Adapter duoi dung
+// cac thu do de noi Rigbiendang + Test Rig that.
 import * as THREE from 'three';
 import { measureTestRig } from '../js/testrig-measure.js';
 import { checkNeckHeadGeometry } from '../js/neck-autofix.js';
@@ -761,7 +816,7 @@ import { autoMap } from '../js/mapping.js';
 function buildAdapter() {
   const h = window.__meshypipe;
   if (!h || !h.S) {
-    return { complete: false, missing: ['window.__meshypipe chua co — can builder chu quan them 1 dong vao cuoi js/meshy-pipeline.js: window.__meshypipe = { S } (S da co userData.rest + cac ham do that)'] };
+    return { state: 'pending', complete: false, missing: ['window.__meshypipe chua co — can builder chu quan them 1 dong vao cuoi js/meshy-pipeline.js: window.__meshypipe = { S } (S da co userData.rest + cac ham do that)'] };
   }
   const S = h.S;
   const quatArr = (q) => [q.x, q.y, q.z, q.w];
@@ -801,24 +856,24 @@ function buildAdapter() {
       if (!Array.isArray(S.sampled) || !S.sampled.length || !S.height) return null;
       return checkNeckHeadGeometry(S.sampled, S.height);
     },
-    runTestRig: () => null, // can owner lo ham do Test Rig cua trang (file da co measureTestRig)
+    runTestRig: () => (typeof h.runTestRig === 'function' ? h.runTestRig() : null),
     getForm: () => (S.rig && (S.rig.profile || S.rig.label)) || null,
     onAutoGenChange: (enabled) => { window.__rigbiendangAutoGen = enabled; },
   };
   const rest = adapters.getRestPose();
+  const boneCount = Object.keys(S.bones || {}).length;
   if (!Object.keys(rest).length && !S.object) {
-    return { complete: false, missing: ['window.__meshypipe da co nhung chua co model (S.object rong) — nhap model truoc'] };
+    return { state: 'pending', complete: false, missing: ['window.__meshypipe da co nhung chua co model (S.object rong) — nhap model truoc'] };
   }
-  return { complete: true, adapter: adapters };
+  // Da co model nhung chua co rig/rest pose: trang thai rieng (no-rig),
+  // khong mount nut that de tranh thong diep sai "Chua co model".
+  if (!Object.keys(rest).length || boneCount === 0) {
+    return { state: 'norig', complete: false, missing: ['file da nhap nhung chua co rig — chay Auto-Rig (Buoc 3) truoc'] };
+  }
+  return { state: 'ok', complete: true, adapter: adapters };
 }
 
-const first = buildAdapter();
-if (first && first.complete) {
-  const mount = mountRigbiendangButton(SLOT, first.adapter);
-  window.__rigbiendangPage = { page: PAGE, adapters: first.adapter, mount };
-} else {
-  renderPending(first ? first.missing : MISSING);
-}
+refreshRigbiendangSlot();
 </script>
 </body>
 </html>

@@ -84,12 +84,146 @@ export const RIGGING_CHECK_CONDITIONS = [
 ];
 export const RIGGING_CHECK_CREDITS = 1;
 
+// Tay chân có tách khỏi thân không? Đo bằng KHE HỞ KHÔNG KHÍ theo trục X
+// (lát khuỷu 58–68% cho tay, lát gối 25–35% cho chân) + — với file đã
+// rig — bằng VỊ TRÍ XƯƠNG (xem checkLimbsByBones).
+//
+// LỖI GỐC của phép đo cũ (đếm cụm bằng lưới 5,4 cm trong lát khuỷu):
+// tay buông dọc thân LUÔN chạm thân trong lát đó — cánh tay đi chéo qua
+// lát cao 10% nên nối thân với tay — kể cả file rig đúng (boss1, nv2 đã
+// rig) cũng chỉ ra 1 cụm. Đo bằng số trên 5 file thật (2026-12-01):
+// lát khuỷu full-verts: thandieu 2 cụm (1 tay tách, 1 tay dính), 4 file
+// GLB còn lại đều 1 cụm; histogram X của lát khuỷu LIỀN MẠCH, không có
+// ô trống nào (nv2/boss1/nv3) — tay áp sát thân, không có khe hở.
+// Hạ eps chỉ làm vỡ cụm giả (thandieu eps 0,02 → 8 cụm, trong đó có
+// mảnh áo/kiếm sau lưng) nên KHÔNG sửa bằng hạ ngưỡng.
+// Phép đo mới: 1 bên được tính là "tách" khi có 1 khối đỉnh (≥ max(20,
+// 3% lát)) nằm ngoài khối thân, cách khối thân ≥ 1 ô histogram trống
+// (≥ 1 cm) theo trục X. File tay thật sự dính thân vẫn fail đúng
+// (thandieu: tay phải dính, detail nêu rõ bên nào).
+export function limbGapSides(slice, height) {
+  if (!slice || !slice.length) return null;
+  const binW = Math.max(0.01, 0.01 * height);
+  const hist = new Map();
+  for (const p of slice) {
+    const b = Math.floor(p[0] / binW);
+    hist.set(b, (hist.get(b) || 0) + 1);
+  }
+  const bins = [...hist.keys()].sort((a, b) => a - b);
+  const runs = [];
+  let start = bins[0], prev = bins[0], n = hist.get(bins[0]);
+  for (let i = 1; i < bins.length; i++) {
+    if (bins[i] === prev + 1) { n += hist.get(bins[i]); prev = bins[i]; }
+    else { runs.push({ lo: start, hi: prev, n }); start = bins[i]; prev = bins[i]; n = hist.get(bins[i]); }
+  }
+  runs.push({ lo: start, hi: prev, n });
+  const minSide = Math.max(20, Math.round(0.03 * slice.length));
+  const gapMin = binW; // ≥ 1 ô trống (≥ 1 cm) mới tính là khe hở thật.
+  // Khối thân = dãy chứa x=0 (thân luôn qua trục giữa vì bbox đã căn giữa).
+  const ci = runs.findIndex((r) => r.lo <= 0 && 0 <= r.hi);
+  if (ci >= 0) {
+    const central = runs[ci];
+    let leftVerts = 0, rightVerts = 0;
+    for (let i = 0; i < ci; i++) leftVerts += runs[i].n;
+    for (let i = ci + 1; i < runs.length; i++) rightVerts += runs[i].n;
+    const leftGap = ci > 0 ? (central.lo - runs[ci - 1].hi - 1) * binW : 0;
+    const rightGap = ci < runs.length - 1 ? (runs[ci + 1].lo - central.hi - 1) * binW : 0;
+    return {
+      leftSeparated: leftGap >= gapMin && leftVerts >= minSide,
+      rightSeparated: rightGap >= gapMin && rightVerts >= minSide,
+      leftVerts, rightVerts, leftGap, rightGap, minSide, centralN: central.n, hasTorso: true,
+    };
+  }
+  // Không có khối thân trong lát này (lát chỉ có chi — vd. lát gối nằm
+  // dưới đáy thân): 2 bên được tính tách khi mỗi bên có đủ đỉnh và cách
+  // trục giữa ≥ 1 ô trống. (Không có dãy chứa x=0 thì KHÔNG được lấy dãy
+  // chi lớn nhất làm "thân" giả — lỗi đó từng làm 1 chân thành "thân"
+  // và chân còn lại thành "tách" một cách ngẫu nhiên.)
+  let leftVerts = 0, rightVerts = 0, leftHi = -Infinity, rightLo = Infinity;
+  for (const r of runs) {
+    if (r.hi < 0) { leftVerts += r.n; if (r.hi > leftHi) leftHi = r.hi; }
+    else if (r.lo > 0) { rightVerts += r.n; if (r.lo < rightLo) rightLo = r.lo; }
+  }
+  const leftGap = leftHi > -Infinity ? (0 - leftHi - 1) * binW : 0;
+  const rightGap = rightLo < Infinity ? (rightLo - 0 - 1) * binW : 0;
+  return {
+    leftSeparated: leftGap >= gapMin && leftVerts >= minSide,
+    rightSeparated: rightGap >= gapMin && rightVerts >= minSide,
+    leftVerts, rightVerts, leftGap, rightGap, minSide, centralN: 0, hasTorso: false,
+  };
+}
+
+// Đo độ tách chi bằng XƯƠNG (chỉ dùng khi file đã rig — joints là map
+// tên xương -> [x, y, z] trong không gian rig, tức đã căn giữa, chân Y=0).
+// Xương là bằng chứng trực tiếp 1 chi là chi riêng, kể cả khi bề mặt mesh
+// của tay áp sát thân (trường hợp của mọi file chibi tay buông): tay tách
+// khi 2 bàn tay dang rộng hơn 2 vai (tỉ lệ khoảng cách tay/vai ≥ 1,5×) và
+// mỗi bàn tay nằm ngoài vai ≥ 2% chiều cao; chân tách khi 2 bàn chân cách
+// nhau ≥ 10% chiều cao. Trục ngang lấy theo hướng vai dang ra (x hoặc z,
+// tùy nhân vật quay mặt hướng nào) nên file quay mặt +x/-z vẫn đo đúng.
+// Trả null khi không đủ xương để đo (trang tự rơi về phép đo khe hở).
+export function checkLimbsByBones(joints, height) {
+  if (!joints || typeof joints !== 'object') return null;
+  const names = Object.keys(joints);
+  if (names.length < 10) return null;
+  const norm = (n) => String(n).toLowerCase().replace(/^mixamorig:/, '').replace(/[^a-z0-9]/g, '');
+  const sideOf = (n) => {
+    const s = norm(n);
+    if (s.includes('left')) return 'L';
+    if (s.includes('right')) return 'R';
+    if (s.endsWith('l')) return 'L';
+    if (s.endsWith('r')) return 'R';
+    return null;
+  };
+  const pick = (re) => {
+    const out = { L: null, R: null };
+    for (const n of names) {
+      if (!re.test(norm(n))) continue;
+      const s = sideOf(n);
+      if (s && !out[s]) out[s] = joints[n];
+    }
+    return out;
+  };
+  const shoulder = pick(/shoulder|clavicle/);
+  const forearm = pick(/forearm|lowerarm|elbow/);
+  const hand = pick(/hand|wrist|palm/);
+  const foot = pick(/foot|ankle|toe/);
+  const calf = pick(/calf|lowerleg|shin/);
+  const usable =
+    shoulder.L && shoulder.R && forearm.L && forearm.R && hand.L && hand.R
+    && (foot.L || calf.L) && (foot.R || calf.R);
+  if (!usable) return null;
+  const H = height || 1;
+  // Trục ngang = hướng vai dang ra (x hoặc z).
+  const axis = Math.abs(shoulder.L[0] - shoulder.R[0]) >= Math.abs(shoulder.L[2] - shoulder.R[2]) ? 0 : 2;
+  const span = (a, b) => Math.abs(a[axis] - b[axis]);
+  const handSpan = span(hand.L, hand.R);
+  const shoulderSpan = span(shoulder.L, shoulder.R) || 1e-9;
+  const ratio = handSpan / shoulderSpan;
+  const beyond = Math.min(
+    Math.abs(hand.L[axis]) - Math.abs(shoulder.L[axis]),
+    Math.abs(hand.R[axis]) - Math.abs(shoulder.R[axis]),
+  );
+  const feet = { L: foot.L || calf.L, R: foot.R || calf.R };
+  const footSpan = span(feet.L, feet.R);
+  const armsOk = ratio >= 1.5 && beyond >= 0.02 * H;
+  const legsOk = footSpan >= 0.10 * H;
+  const arms = { ok: armsOk, handSpan, shoulderSpan, ratio, beyond };
+  const legs = { ok: legsOk, footSpan };
+  return {
+    usable: true, method: 'bones', separated: armsOk && legsOk, arms, legs,
+    detail: armsOk && legsOk
+      ? `Tay tách thân theo xương (2 bàn tay cách nhau ${handSpan.toFixed(2)} m = ${ratio.toFixed(1)}× khoảng cách vai, tay ngoài vai ${(beyond * 100).toFixed(0)} cm), chân tách nhau (2 bàn chân cách nhau ${footSpan.toFixed(2)} m).`
+      : `Theo xương: ${armsOk ? `tay tách (tay/vai ${ratio.toFixed(1)}×)` : `tay DÍNH thân (2 bàn tay chỉ cách nhau ${handSpan.toFixed(2)} m = ${ratio.toFixed(1)}× khoảng cách vai, cần ≥ 1,5×)`}; ${legsOk ? `chân tách (${footSpan.toFixed(2)} m)` : `chân DÍNH nhau (2 bàn chân chỉ cách nhau ${footSpan.toFixed(2)} m, cần ≥ ${(0.10 * H).toFixed(2)} m)`}.`,
+  };
+}
+
 // Tay chân có tách khỏi thân không? Đo bằng lát cắt ngang:
 // - biped: lát khuỷu tay (58–68% chiều cao) phải có ≥ 3 cụm (thân + 2 tay);
 //   lát gối (25–35%) phải có ≥ 2 cụm (2 chân). Áo choàng/váy che kín chân
 //   → 1 cụm → fail limbs_not_separated (đúng hành vi Meshy thật).
 // - quadruped: 4 cụm chi dưới đất đã tách nhau (countLimbs).
-export function checkLimbsSeparated(positions, bbox, height, type) {
+export function checkLimbsSeparated(positions, bbox, height, type, opts = {}) {
   const minY = bbox.min[1];
   if (type === 'quadruped') {
     const limbs = countLimbs(positions, bbox, height);
@@ -97,24 +231,49 @@ export function checkLimbsSeparated(positions, bbox, height, type) {
     return {
       separated: ok,
       detail: ok ? '4 chân tách nhau, đứng cả 4 chân.' : `Chỉ thấy ${limbs.limbCount}/4 cụm chân dưới đất — chân dính nhau hoặc thiếu chân.`,
-      elbowClusters: null, kneeClusters: null, groundLimbs: limbs.limbCount,
+      elbowClusters: null, kneeClusters: null, groundLimbs: limbs.limbCount, method: 'ground',
     };
   }
   if (type !== 'humanoid') {
-    return { separated: false, detail: 'Không phải humanoid/quadruped — không đo được độ tách chi.', elbowClusters: 0, kneeClusters: 0, groundLimbs: 0 };
+    return { separated: false, detail: 'Không phải humanoid/quadruped — không đo được độ tách chi.', elbowClusters: 0, kneeClusters: 0, groundLimbs: 0, method: 'none' };
   }
   const elbow = positions.filter((p) => p[1] >= minY + 0.58 * height && p[1] <= minY + 0.68 * height);
   const knee = positions.filter((p) => p[1] >= minY + 0.25 * height && p[1] <= minY + 0.35 * height);
   const eps = Math.max(0.03, 0.03 * height);
+  // Số cụm cũ giữ lại làm trường chẩn đoán (test cũ + log), KHÔNG dùng
+  // để kết luận nữa — xem ghi chú ở đầu hàm về lỗi gốc của phép đếm cụm.
   const elbowClusters = elbow.length ? clusterXZ(elbow, eps).length : 0;
   const kneeClusters = knee.length ? clusterXZ(knee, eps).length : 0;
-  const ok = elbowClusters >= 3 && kneeClusters >= 2;
+  const groundLimbs = countLimbs(positions, bbox, height).limbCount;
+  // 1. File đã rig: đo bằng xương (bằng chứng trực tiếp, không bị lừa
+  // bởi tay áp sát thân).
+  const bone = checkLimbsByBones(opts.joints, height);
+  if (bone && bone.usable) {
+    return {
+      separated: bone.separated, detail: bone.detail,
+      elbowClusters, kneeClusters, groundLimbs, method: 'bones',
+      arms: bone.arms, legs: bone.legs,
+    };
+  }
+  // 2. File mesh-only: đo khe hở không khí theo trục X ở lát khuỷu/gối.
+  const arms = limbGapSides(elbow, height);
+  const legs = limbGapSides(knee, height);
+  const armsOk = !!arms && arms.leftSeparated && arms.rightSeparated;
+  const legsOk = !!legs && legs.leftSeparated && legs.rightSeparated;
+  const ok = armsOk && legsOk;
+  const sideText = (g, label) => {
+    if (!g) return `${label}: không đo được`;
+    const side = (sep, verts, gap) => (sep
+      ? `tách (khe hở ${(gap * 100).toFixed(1)} cm, ${verts} đỉnh)`
+      : 'DÍNH thân (không có khe hở — chi áp sát thân)');
+    return `${label}: trái ${side(g.leftSeparated, g.leftVerts, g.leftGap)}, phải ${side(g.rightSeparated, g.rightVerts, g.rightGap)}`;
+  };
   return {
     separated: ok,
     detail: ok
-      ? `Tay tách thân (lát khuỷu: ${elbowClusters} cụm), chân tách nhau (lát gối: ${kneeClusters} cụm).`
-      : `Chi dính thân/nhau — lát khuỷu ${elbowClusters} cụm (cần ≥ 3), lát gối ${kneeClusters} cụm (cần ≥ 2). Áo choàng/váy che kín chân cũng fail ở đây.`,
-    elbowClusters, kneeClusters, groundLimbs: countLimbs(positions, bbox, height).limbCount,
+      ? `Tay tách thân cả 2 bên (lát khuỷu: ${sideText(arms, '')}), chân tách nhau (lát gối: ${sideText(legs, '')}).`
+      : `Chi dính thân/nhau — lát khuỷu: ${sideText(arms, 'tay')}; lát gối: ${sideText(legs, 'chân')}. Tay/chân áp sát thân (không có khe hở) thì Meshy thật cũng không tách được — cần dang chi ra (A/T-pose). Áo choàng/váy che kín chân cũng fail ở đây.`,
+    elbowClusters, kneeClusters, groundLimbs, method: 'gaps', arms, legs,
   };
 }
 
@@ -149,7 +308,7 @@ export function checkOnPlatform(positions, bbox, height) {
 // Đo toàn bộ facts cho Rigging Check từ geometry (positions là mảng [x,y,z]).
 // characterCount: số nhân vật phát hiện (mặc định 1 — trang đếm theo số mesh
 // tách rời / số object gốc khi import).
-export function measureRiggingCheckFacts(positions, bbox, height, tris, characterCount = 1) {
+export function measureRiggingCheckFacts(positions, bbox, height, tris, characterCount = 1, opts = {}) {
   const cls = classifyCreature(positions, bbox, height);
   const type = cls.type; // 'humanoid' | 'quadruped' | 'multi-limb' | 'unknown'
   const size = bbox.size;
@@ -158,13 +317,14 @@ export function measureRiggingCheckFacts(positions, bbox, height, tris, characte
     : type === 'quadruped'
       ? countLimbs(positions, bbox, height).limbCount === 4 && !checkGroundAndOrigin(bbox).needsFix
       : false;
-  const limbs = checkLimbsSeparated(positions, bbox, height, type);
+  const limbs = checkLimbsSeparated(positions, bbox, height, type, { joints: opts.joints });
   const platform = checkOnPlatform(positions, bbox, height);
   const facing = detectFacing(positions, bbox);
   const tri = checkTriLimit(tris);
   return {
     characterCount, type, upright, groundLimbs: limbs.groundLimbs,
     limbsSeparated: limbs.separated, limbsDetail: limbs.detail,
+    limbsMethod: limbs.method, limbsArms: limbs.arms, limbsLegs: limbs.legs,
     onPlatform: platform.onPlatform, platformDetail: platform.detail,
     facing, tris, triOk: tri.ok, triDetail: tri.message,
     classification: cls,
@@ -193,14 +353,44 @@ export function runRiggingCheck(facts) {
   add('faces', 'Trong giới hạn face', facts.triOk ? 'pass' : 'fail', 'too_many_faces',
     facts.triDetail || '');
   const failed = checks.filter((c) => c.status === 'fail');
+  // Phân loại chặn: chỉ 2 lỗi này chặn cả pipeline LOCAL (validate Bảng
+  // Rig chặn thật: nhiều nhân vật 403, quá nhiều tris 400). Các lỗi còn
+  // lại (limbs 422, facing — pipeline tự xoay về +Z, on_platform,
+  // not_upright, unsupported_type) chỉ là TƯ VẤN với pipeline local:
+  // API Meshy thật có thể từ chối, nhưng bản local vẫn rig được.
+  const localBlocking = failed.filter((c) => LOCAL_BLOCKING_CHECK_CODES.has(c.code));
   return {
     riggable: failed.length === 0,
     animationType: failed.length === 0 ? facts.type : null,
     checks, failedCount: failed.length,
     errorCode: failed.length ? failed[0].code : null,
+    localBlocking, localBlockingCodes: localBlocking.map((c) => c.code),
+    advisoryOnly: failed.length > 0 && localBlocking.length === 0,
     credits: RIGGING_CHECK_CREDITS,
-    note: 'Mô phỏng Rigging Check của Meshy (1 credit / lần trên API thật). Fail ở đây KHÔNG chặn pipeline local của trang — chỉ báo trước khả năng fail khi gọi API Meshy thật.',
+    note: 'Mô phỏng Rigging Check của Meshy (1 credit / lần trên API thật). Fail ở đây KHÔNG chặn pipeline local của trang — chỉ báo trước khả năng fail khi gọi API Meshy thật. Ngoại lệ: multiple_characters và too_many_faces thì pipeline local cũng chặn (nhiều nhân vật / quá nhiều tris).',
   };
+}
+
+// Các mã lỗi Rigging Check chặn cả pipeline local (còn lại chỉ là tư vấn).
+export const LOCAL_BLOCKING_CHECK_CODES = new Set(['multiple_characters', 'too_many_faces']);
+
+// Chia lỗi validateRigRequest theo chính sách của PIPELINE LOCAL (chạy
+// trên scene THREE đã nhập xong, không gọi API Meshy thật):
+// - invalid_file_format (400, FBX — API bắt buộc GLB) là ADVISORY: file
+//   FBX đã nhập thành công thì local xử lý được, xuất GLB ở Bước 5.
+//   Giữ nguyên validateRigRequest (nó mô tả API thật, vẫn báo 400).
+// - Các lỗi 400 khác + bas-relief / multi-character (403) vẫn BLOCKING.
+// - 422 / 403 untextured / 429 vẫn advisory như trước.
+export function splitLocalRigErrors(errors = []) {
+  const blocking = [], advisory = [];
+  for (const e of errors) {
+    if (e.code === 'invalid_file_format') {
+      advisory.push({ ...e, localNote: 'API Meshy thật chỉ nhận GLB; pipeline local xử lý được file FBX đã nhập và sẽ xuất GLB ở Bước 5.' });
+    } else if (e.status === 400 || e.code === 'bas_relief_rejected' || e.code === 'multiple_characters') {
+      blocking.push(e);
+    } else advisory.push(e);
+  }
+  return { blocking, advisory };
 }
 
 // ================= SKELETON TEMPLATES =================

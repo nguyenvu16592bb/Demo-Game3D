@@ -1413,6 +1413,241 @@ function bboxOfPts(pts) {
   check('video: landmarksToClip([]) -> lỗi rõ "at least 2 frames"', threw2 && /at least 2/.test(threw2.message));
 }
 
+// ================= 21. MESHY-FIX (2026-12-01): limbs gap/bones + FBX gate + source clips =================
+import {
+  limbGapSides, checkLimbsByBones, splitLocalRigErrors,
+} from '../js/meshy-cloud.js';
+import {
+  buildSourceNameMap, remapClipTracks, animationClipToDescriptors, parseTrackName,
+} from '../js/meshy-pipeline-sourceclips.js';
+
+// Helper: vị trí rig-space (căn giữa X/Z, chân Y=0) + lấy mẫu kiểu trang
+// (mỗi mesh lấy tối đa ~4000 đỉnh) + xương rig-space + track animation.
+function loadGLBForFix(path) {
+  const g = parseGLB(path);
+  const worlds = nodeWorlds(g);
+  const perPrim = []; // [{count}] theo thứ tự duyệt — để lấy mẫu như trang
+  const worldPts = [];
+  let tris = 0;
+  g.json.meshes?.forEach((m, mi) => {
+    m.primitives.forEach((p) => {
+      const pos = readAccessor(g, p.attributes.POSITION);
+      const idx = p.indices != null ? readAccessor(g, p.indices) : null;
+      tris += (idx ? idx.count : pos.count) / 3;
+      const nodeIdx = g.json.nodes.findIndex((n) => n.mesh === mi);
+      const M = nodeIdx >= 0 ? worlds[nodeIdx] : [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1];
+      for (let i = 0; i < pos.count; i++) worldPts.push(applyMat(M, [pos.data[i * 3], pos.data[i * 3 + 1], pos.data[i * 3 + 2]]));
+      perPrim.push({ count: pos.count });
+    });
+  });
+  const mn = [Infinity, Infinity, Infinity], mx = [-Infinity, -Infinity, -Infinity];
+  for (const p of worldPts) for (let k = 0; k < 3; k++) { if (p[k] < mn[k]) mn[k] = p[k]; if (p[k] > mx[k]) mx[k] = p[k]; }
+  const cx = (mn[0] + mx[0]) / 2, cz = (mn[2] + mx[2]) / 2, fy = mn[1];
+  const height = mx[1] - mn[1];
+  const toRig = (p) => [p[0] - cx, p[1] - fy, p[2] - cz];
+  const positions = worldPts.map(toRig);
+  let sampled = [];
+  let off = 0;
+  for (const m of perPrim) {
+    const step = Math.max(1, Math.floor(m.count / 4000));
+    for (let i = 0; i < m.count; i += step) sampled.push(toRig(worldPts[off + i]));
+    off += m.count;
+  }
+  const bbox = { min: [mn[0] - cx, 0, mn[2] - cz], max: [mx[0] - cx, height, mx[2] - cz], size: [mx[0] - mn[0], height, mx[2] - mn[2]] };
+  const joints = {};
+  for (const sk of g.json.skins || []) for (const ji of sk.joints || []) {
+    const node = g.json.nodes[ji];
+    const w = worlds[ji];
+    joints[node.name] = toRig([w[12], w[13], w[14]]);
+  }
+  const animations = (g.json.animations || []).map((a) => ({
+    name: a.name || '(unnamed)',
+    tracks: (a.channels || []).map((ch) => {
+      const nodeName = g.json.nodes[ch.target.node]?.name || `node${ch.target.node}`;
+      const property = ch.target.path === 'rotation' ? 'quaternion' : ch.target.path === 'translation' ? 'position' : ch.target.path === 'scale' ? 'scale' : ch.target.path;
+      return { node: nodeName, property };
+    }),
+  }));
+  const boneNames = [];
+  for (const sk of g.json.skins || []) for (const ji of sk.joints || []) boneNames.push(g.json.nodes[ji].name);
+  return { positions, sampled, bbox, height, tris: Math.round(tris), joints, boneNames, animations };
+}
+function sliceAt(pts, bbox, height, lo, hi) {
+  return pts.filter((p) => p[1] >= bbox.min[1] + lo * height && p[1] <= bbox.min[1] + hi * height);
+}
+
+{
+  // --- 21a. limbGapSides trên biped tổng hợp ---
+  const elbowGood = sliceAt(goodBiped.pts, goodBiped.bbox, 1.0, 0.58, 0.68);
+  const gA = limbGapSides(elbowGood, 1.0);
+  check('fix-limbs: biped tốt — tay tách cả 2 bên (khe hở ~5cm)', gA.leftSeparated && gA.rightSeparated && gA.leftGap >= 0.04 && gA.rightGap >= 0.04, `L gap=${(gA.leftGap * 100).toFixed(1)}cm/${gA.leftVerts}v R gap=${(gA.rightGap * 100).toFixed(1)}cm/${gA.rightVerts}v`);
+  const kneeGood = sliceAt(goodBiped.pts, goodBiped.bbox, 1.0, 0.25, 0.35);
+  const gL = limbGapSides(kneeGood, 1.0);
+  check('fix-limbs: biped tốt — chân tách cả 2 bên (lát gối không có thân vẫn đo được)', gL.leftSeparated && gL.rightSeparated, `L=${gL.leftVerts}v R=${gL.rightVerts}v hasTorso=${gL.hasTorso}`);
+  const fused = syntheticBiped({ fused: true });
+  const elbowFused = sliceAt(fused.pts, fused.bbox, 1.0, 0.58, 0.68);
+  const gAF = limbGapSides(elbowFused, 1.0);
+  check('fix-limbs: biped tay dính thân — tay KHÔNG tách (khe hở 0)', !gAF.leftSeparated && !gAF.rightSeparated, `L gap=${gAF.leftGap} R gap=${gAF.rightGap}`);
+  const kneeFused = sliceAt(fused.pts, fused.bbox, 1.0, 0.25, 0.35);
+  const gLF = limbGapSides(kneeFused, 1.0);
+  check('fix-limbs: biped chân dính (1 cột) — chân KHÔNG tách', !gLF.leftSeparated && !gLF.rightSeparated, `centralN=${gLF.centralN}`);
+  // --- 21b. checkLimbsSeparated: phương pháp mới ---
+  const limbsGood = checkLimbsSeparated(goodBiped.pts, goodBiped.bbox, 1.0, 'humanoid');
+  check('fix-limbs: biped tốt pass bằng phép đo khe hở (method=gaps)', limbsGood.separated === true && limbsGood.method === 'gaps', limbsGood.detail);
+  const limbsFused = checkLimbsSeparated(fused.pts, fused.bbox, 1.0, 'humanoid');
+  check('fix-limbs: biped dính fail đúng (method=gaps, detail nêu tay dính)', limbsFused.separated === false && limbsFused.method === 'gaps' && /DÍNH/.test(limbsFused.detail), limbsFused.detail.slice(0, 120));
+  // --- 21c. checkLimbsByBones ---
+  const nv2Joints = {
+    Hips: [0, 0.48, 0.03], Spine: [0, 0.57, 0.03], Neck: [0, 0.74, 0.02], Head: [0, 0.86, 0.01],
+    LeftShoulder: [0.05, 0.70, 0.02], LeftArm: [0.17, 0.70, 0.02], LeftForeArm: [0.19, 0.55, 0.03], LeftHand: [0.24, 0.41, 0.04],
+    RightShoulder: [-0.05, 0.70, 0.02], RightArm: [-0.17, 0.70, 0.02], RightForeArm: [-0.19, 0.55, 0.03], RightHand: [-0.24, 0.41, 0.04],
+    LeftUpLeg: [0.10, 0.46, 0.03], LeftLeg: [0.11, 0.27, 0.04], LeftFoot: [0.10, 0.08, 0.03],
+    RightUpLeg: [-0.10, 0.46, 0.03], RightLeg: [-0.11, 0.27, 0.04], RightFoot: [-0.10, 0.08, 0.03],
+  };
+  const boneNv2 = checkLimbsByBones(nv2Joints, 1.0);
+  check('fix-limbs: xương kiểu nv2_Rigged — tay tách (tay/vai 4.8x), chân tách', boneNv2 && boneNv2.usable && boneNv2.separated === true && Math.abs(boneNv2.arms.ratio - 4.8) < 0.01, boneNv2?.detail);
+  const bossJoints = {
+    Root: [0, 0, 0], Hips: [0, 0.42, 0.02], Spine: [0, 0.56, 0.03], Chest: [0, 0.66, 0.05], Neck: [0, 0.74, 0.07], Head: [0, 0.78, 0.08],
+    'Shoulder.L': [0.04, 0.70, 0.05], 'UpperArm.L': [0.18, 0.68, 0.06], 'LowerArm.L': [0.32, 0.45, 0.11], 'Hand.L': [0.35, 0.27, 0.14],
+    'Shoulder.R': [-0.04, 0.70, 0.05], 'UpperArm.R': [-0.18, 0.68, 0.06], 'LowerArm.R': [-0.32, 0.45, 0.11], 'Hand.R': [-0.35, 0.27, 0.14],
+    'UpperLeg.L': [0.16, 0.42, 0.07], 'LowerLeg.L': [0.16, 0.20, 0.06], 'Foot.L': [0.16, 0.05, 0.07],
+    'UpperLeg.R': [-0.16, 0.42, 0.07], 'LowerLeg.R': [-0.16, 0.20, 0.06], 'Foot.R': [-0.16, 0.05, 0.07],
+  };
+  const boneBoss = checkLimbsByBones(bossJoints, 1.0);
+  check('fix-limbs: xương kiểu boss1 (.L/.R) — tay tách (8.75x), chân tách', boneBoss && boneBoss.separated === true && Math.abs(boneBoss.arms.ratio - 8.75) < 0.01, boneBoss?.detail);
+  const fusedJoints = {
+    Hips: [0, 0.48, 0], Spine: [0, 0.57, 0], Neck: [0, 0.74, 0], Head: [0, 0.86, 0],
+    LeftShoulder: [0.05, 0.70, 0], LeftArm: [0.06, 0.70, 0], LeftForeArm: [0.06, 0.55, 0], LeftHand: [0.06, 0.41, 0],
+    RightShoulder: [-0.05, 0.70, 0], RightArm: [-0.06, 0.70, 0], RightForeArm: [-0.06, 0.55, 0], RightHand: [-0.06, 0.41, 0],
+    LeftUpLeg: [0.02, 0.46, 0], LeftLeg: [0.02, 0.27, 0], LeftFoot: [0.02, 0.08, 0],
+    RightUpLeg: [-0.02, 0.46, 0], RightLeg: [-0.02, 0.27, 0], RightFoot: [-0.02, 0.08, 0],
+  };
+  const boneFused = checkLimbsByBones(fusedJoints, 1.0);
+  check('fix-limbs: xương tay dính thân (tay/vai ~1.2x) — fail đúng', boneFused && boneFused.separated === false && boneFused.arms.ratio < 1.5, boneFused?.detail);
+  check('fix-limbs: thiếu xương -> null (rơi về đo khe hở)', checkLimbsByBones({ Hips: [0, 0.5, 0] }, 1.0) === null);
+  // Xương thắng hình học dính: file rigged nhưng mesh tay áp thân vẫn pass.
+  const limbsBoneWins = checkLimbsSeparated(fused.pts, fused.bbox, 1.0, 'humanoid', { joints: nv2Joints });
+  check('fix-limbs: có xương tách thật + mesh dính -> pass bằng xương (method=bones)', limbsBoneWins.separated === true && limbsBoneWins.method === 'bones', limbsBoneWins.detail.slice(0, 100));
+  // --- 21d. splitLocalRigErrors: cổng FBX ---
+  const fbxOnly = validateRigRequest({ animationType: 'biped', skeletonTemplate: 'meshyrig', includeFingers: false, handType: 'normal', heightMeters: 1.7, tris: 41882, fileFormat: 'fbx', fileSizeBytes: 6531724, faces: 41882, hasDraco: false, hasTexture: true, assetType: 'normal', characterCount: 1, facing: '+z' });
+  const splitFbx = splitLocalRigErrors(fbxOnly.errors);
+  check('fix-fbx: FBX chỉ lỗi invalid_file_format -> local advisory, không blocking', splitFbx.blocking.length === 0 && splitFbx.advisory.some((e) => e.code === 'invalid_file_format' && /local/.test(e.localNote || '')), `blocking=${splitFbx.blocking.length} advisory=${splitFbx.advisory.map((e) => e.code).join(',')}`);
+  const fbxMulti = validateRigRequest({ animationType: 'biped', skeletonTemplate: 'meshyrig', includeFingers: false, handType: 'normal', heightMeters: 1.7, tris: 50000, fileFormat: 'fbx', fileSizeBytes: 1000000, faces: 50000, hasDraco: false, hasTexture: true, assetType: 'multi-character', characterCount: 2, facing: '+z' });
+  const splitMulti = splitLocalRigErrors(fbxMulti.errors);
+  check('fix-fbx: FBX + multi-character -> multi-char vẫn blocking, FBX vẫn advisory', splitMulti.blocking.some((e) => e.code === 'multiple_characters') && splitMulti.advisory.some((e) => e.code === 'invalid_file_format'), `blocking=${splitMulti.blocking.map((e) => e.code).join(',')}`);
+  const relief = validateRigRequest({ animationType: 'biped', skeletonTemplate: 'meshyrig', includeFingers: false, handType: 'normal', heightMeters: 1.7, tris: 50000, fileFormat: 'glb', fileSizeBytes: 1000000, faces: 50000, hasDraco: false, hasTexture: true, assetType: 'bas-relief', characterCount: 1, facing: '+z' });
+  check('fix-fbx: bas-relief vẫn blocking local', splitLocalRigErrors(relief.errors).blocking.some((e) => e.code === 'bas_relief_rejected'));
+  // --- 21e. runRiggingCheck: advisory-only vs chặn local ---
+  const baseFacts = { characterCount: 1, type: 'humanoid', upright: true, limbsSeparated: true, limbsDetail: 'ok', onPlatform: false, platformDetail: 'ok', facing: { axis: '+z', detail: 'ok' }, tris: 50000, triOk: true, triDetail: 'ok' };
+  const rcLimbs = runRiggingCheck({ ...baseFacts, limbsSeparated: false, limbsDetail: 'tay dính' });
+  check('fix-display: chỉ fail limbs -> advisoryOnly, không chặn local', rcLimbs.riggable === false && rcLimbs.advisoryOnly === true && rcLimbs.localBlocking.length === 0, `advisoryOnly=${rcLimbs.advisoryOnly}`);
+  const rcFacing = runRiggingCheck({ ...baseFacts, facing: { axis: '+x', detail: 'x' } });
+  check('fix-display: chỉ fail facing -> advisoryOnly', rcFacing.advisoryOnly === true && rcFacing.errorCode === 'facing_wrong');
+  const rcMulti = runRiggingCheck({ ...baseFacts, characterCount: 2 });
+  check('fix-display: 2 nhân vật -> chặn local (multiple_characters)', rcMulti.advisoryOnly === false && rcMulti.localBlockingCodes.includes('multiple_characters'));
+  const rcTris = runRiggingCheck({ ...baseFacts, tris: 400000, triOk: false, triDetail: 'over' });
+  check('fix-display: 400k tris -> chặn local (too_many_faces)', rcTris.advisoryOnly === false && rcTris.localBlockingCodes.includes('too_many_faces'));
+  // --- 21f. source clips: parse + map tên xương ---
+  check('fix-src: parseTrackName("Shoulder.L.quaternion")', (() => { const p = parseTrackName('Shoulder.L.quaternion'); return p.node === 'Shoulder.L' && p.property === 'quaternion'; })());
+  check('fix-src: parseTrackName("Hips.position")', (() => { const p = parseTrackName('Hips.position'); return p.node === 'Hips' && p.property === 'position'; })());
+  const fakeClip = { name: 'Test', duration: 2, tracks: [{ name: 'Hips.quaternion', times: [0, 1], values: [0, 0, 0, 1, 0, 0, 0, 1] }, { name: 'LeftHand.quaternion', times: [0, 1], values: [0, 0, 0, 1, 0, 0, 0, 1] }] };
+  const desc = animationClipToDescriptors(fakeClip);
+  check('fix-src: animationClipToDescriptors tách node/property', desc.tracks[0].node === 'Hips' && desc.tracks[0].property === 'quaternion' && desc.tracks.length === 2);
+  const mapMixamo = buildSourceNameMap(['Hips', 'Spine', 'LeftArm', 'LeftHand', 'RightHand', 'Root'], MIXAMO_CORE_BONES);
+  check('fix-src: map Mixamo->Mixamo giữ tên (Root rớt vì rig mới không có)', mapMixamo.nameMap.Hips === 'Hips' && mapMixamo.nameMap.LeftArm === 'LeftArm' && mapMixamo.droppedSourceBones.includes('Root'), JSON.stringify(mapMixamo.nameMap));
+  const remapped = remapClipTracks(desc, mapMixamo.nameMap);
+  check('fix-src: remap clip giữ 2 track, 0 rớt', remapped.ok && remapped.keptTracks === 2 && remapped.droppedTracks === 0);
+  const remappedDrop = remapClipTracks({ name: 'X', duration: 1, tracks: [{ node: 'Root', property: 'position', times: [0], values: [0, 0, 0] }] }, mapMixamo.nameMap);
+  check('fix-src: clip chỉ có track Root -> ok=false (không bịa track)', remappedDrop.ok === false && remappedDrop.droppedNodes.some((d) => d.node === 'Root'));
+}
+
+// --- 21g. File thật: limbs + xương + clip gốc ---
+if (existsSync(join(MODELS, 'nhanvat2_1.glb'))) {
+  const a = loadGLBForFix(join(MODELS, 'nhanvat2_1.glb'));
+  const limbs = checkLimbsSeparated(a.positions, a.bbox, a.height, 'humanoid');
+  check('fix-real: nv2_1 mesh-only — tay áp thân (0/0 khe hở), chân tách -> limbs fail đúng', limbs.separated === false && limbs.method === 'gaps' && limbs.arms.leftVerts === 0 && limbs.arms.rightVerts === 0 && limbs.legs.leftSeparated && limbs.legs.rightSeparated, limbs.detail.slice(0, 140));
+  const limbsS = checkLimbsSeparated(a.sampled, a.bbox, a.height, 'humanoid');
+  check('fix-real: nv2_1 bản sampled (như trang) — cùng kết luận limbs fail', limbsS.separated === false && limbsS.method === 'gaps', limbsS.detail.slice(0, 80));
+  measured.nv2_1_limbs_fix = { method: limbs.method, arms: limbs.arms, legs: limbs.legs };
+}
+if (existsSync(join(MODELS, 'nhanvat2_Rigged.glb'))) {
+  const a = loadGLBForFix(join(MODELS, 'nhanvat2_Rigged.glb'));
+  const bone = checkLimbsByBones(a.joints, a.height);
+  check('fix-real: nv2_Rigged — xương chứng minh tay/chân tách -> pass', bone && bone.separated === true, bone?.detail);
+  const limbs = checkLimbsSeparated(a.positions, a.bbox, a.height, 'humanoid', { joints: a.joints });
+  check('fix-real: nv2_Rigged checkLimbsSeparated dùng xương (method=bones)', limbs.separated === true && limbs.method === 'bones', limbs.detail.slice(0, 100));
+  const facts = measureRiggingCheckFacts(a.positions, a.bbox, a.height, a.tris, 1, { joints: a.joints });
+  const rc = runRiggingCheck(facts);
+  check('fix-real: nv2_Rigged Rigging Check pass hết limbs (chỉ còn check khác nếu có)', facts.limbsSeparated === true && facts.limbsMethod === 'bones' && rc.checks.find((c) => c.id === 'limbs').status === 'pass', `failed=${rc.failedCount} (${rc.checks.filter((c) => c.status === 'fail').map((c) => c.id).join(',')})`);
+  measured.nv2_rigged_limbs_fix = { method: facts.limbsMethod, riggable: rc.riggable, failed: rc.checks.filter((c) => c.status === 'fail').map((c) => c.id) };
+}
+if (existsSync(join(MODELS, 'nhanvat3_NeckFix.glb'))) {
+  const a = loadGLBForFix(join(MODELS, 'nhanvat3_NeckFix.glb'));
+  const limbs = checkLimbsSeparated(a.positions, a.bbox, a.height, 'humanoid');
+  check('fix-real: nv3_NeckFix mesh-only — tay áp thân -> limbs fail đúng (chân tách)', limbs.separated === false && limbs.method === 'gaps' && limbs.legs.leftSeparated && limbs.legs.rightSeparated, limbs.detail.slice(0, 140));
+  const limbsS = checkLimbsSeparated(a.sampled, a.bbox, a.height, 'humanoid');
+  check('fix-real: nv3_NeckFix bản sampled — cùng kết luận limbs fail', limbsS.separated === false, limbsS.detail.slice(0, 80));
+  measured.nv3_limbs_fix = { method: limbs.method, arms: limbs.arms, legs: limbs.legs };
+}
+const BOSS1_PATH = join(homedir(), 'workspace', 'boss1-smooth', 'boss1_rigged_14clips_SMOOTHED.glb');
+if (existsSync(BOSS1_PATH)) {
+  const a = loadGLBForFix(BOSS1_PATH);
+  const bone = checkLimbsByBones(a.joints, a.height);
+  check('fix-real: boss1 — xương chứng minh tay/chân tách -> pass', bone && bone.separated === true, bone?.detail);
+  const limbsGap = checkLimbsSeparated(a.positions, a.bbox, a.height, 'humanoid');
+  check('fix-real: boss1 hình học thuần — tay áp thân nên limbs fail (đúng, vì không có xương)', limbsGap.separated === false && limbsGap.method === 'gaps', limbsGap.detail.slice(0, 100));
+  check('fix-real: boss1 có đúng 14 clip gốc', a.animations.length === 14, `clips=${a.animations.length}`);
+  const map = buildSourceNameMap(a.boneNames, MIXAMO_CORE_BONES);
+  const remappedAll = a.animations.map((an) => {
+    const tracks = an.tracks.map((t) => ({ node: t.node, property: t.property, times: [0, 1], values: [0, 0, 0, 1] }));
+    return remapClipTracks({ name: an.name, duration: 1, tracks }, map.nameMap);
+  });
+  const okCount = remappedAll.filter((r) => r.ok).length;
+  check('fix-real: boss1 14/14 clip gốc remap được lên xương Mixamo (Root rớt, xương còn lại map đủ)', okCount === 14, `ok=${okCount}/14 droppedNodes=${JSON.stringify([...new Set(remappedAll.flatMap((r) => r.droppedNodes.map((d) => d.node)))])}`);
+  check('fix-real: boss1 map tên xương nguồn -> Mixamo (UpperArm.L->LeftArm, Root rớt)', map.nameMap['UpperArm.L'] === 'LeftArm' && map.droppedSourceBones.includes('Root'), JSON.stringify(map.nameMap));
+  measured.boss1_fix = { boneSeparated: bone?.separated, clips: a.animations.length, remappedOk: okCount, droppedBones: map.droppedSourceBones };
+}
+// thandieu FBX: cần FBXLoader (three) — import động theo đường tuyệt đối như recompute-node.mjs
+const THANDIEU_PATH = join(homedir(), 'workspace', 'user', 'files', 'thandieu-Mixamo.fbx');
+if (existsSync(THANDIEU_PATH)) {
+  const THREE = await import('/home/hatch/workspace/basicrig-human-test/node_modules/three/build/three.module.js');
+  const { FBXLoader } = await import('/home/hatch/workspace/basicrig-human-test/node_modules/three/examples/jsm/loaders/FBXLoader.js');
+  const { readFileSync } = await import('node:fs');
+  const buf = readFileSync(THANDIEU_PATH);
+  const group = new FBXLoader().parse(buf.buffer.slice(buf.byteOffset, buf.byteOffset + buf.byteLength), THANDIEU_PATH);
+  group.updateMatrixWorld(true);
+  const worldPts = [];
+  const perMesh = [];
+  const v = new THREE.Vector3();
+  group.traverse((o) => {
+    if (!o.isMesh && !o.isSkinnedMesh) return;
+    const pos = o.geometry.attributes.position;
+    if (!pos) return;
+    for (let i = 0; i < pos.count; i++) { v.fromBufferAttribute(pos, i).applyMatrix4(o.matrixWorld); worldPts.push([v.x, v.y, v.z]); }
+    perMesh.push({ count: pos.count });
+  });
+  const mn = [Infinity, Infinity, Infinity], mx = [-Infinity, -Infinity, -Infinity];
+  for (const p of worldPts) for (let k = 0; k < 3; k++) { if (p[k] < mn[k]) mn[k] = p[k]; if (p[k] > mx[k]) mx[k] = p[k]; }
+  const cx = (mn[0] + mx[0]) / 2, cz = (mn[2] + mx[2]) / 2, fy = mn[1];
+  const height = mx[1] - mn[1];
+  const toRig = (p) => [p[0] - cx, p[1] - fy, p[2] - cz];
+  const positions = worldPts.map(toRig);
+  let sampled = [];
+  let off = 0;
+  for (const m of perMesh) {
+    const step = Math.max(1, Math.floor(m.count / 4000));
+    for (let i = 0; i < m.count; i += step) sampled.push(toRig(worldPts[off + i]));
+    off += m.count;
+  }
+  const bbox = { min: [mn[0] - cx, 0, mn[2] - cz], max: [mx[0] - cx, height, mx[2] - cz], size: [mx[0] - mn[0], height, mx[2] - mn[2]] };
+  const limbs = checkLimbsSeparated(positions, bbox, height, 'humanoid');
+  check('fix-real: thandieu — tay TRÁI tách, tay PHẢI dính -> fail đúng, detail nêu rõ bên', limbs.separated === false && limbs.method === 'gaps' && limbs.arms.leftSeparated === true && limbs.arms.rightSeparated === false && /trái tách/.test(limbs.detail) && /phải DÍNH/.test(limbs.detail), limbs.detail.slice(0, 160));
+  const limbsS = checkLimbsSeparated(sampled, bbox, height, 'humanoid');
+  check('fix-real: thandieu bản sampled — vẫn 1 tay tách / 1 tay dính', limbsS.separated === false && limbsS.arms.leftSeparated === true && limbsS.arms.rightSeparated === false, limbsS.detail.slice(0, 120));
+  check('fix-real: thandieu chân tách cả 2 bên (lỗi limbs KHÔNG phải do áo choàng)', limbs.legs.leftSeparated === true && limbs.legs.rightSeparated === true, JSON.stringify(limbs.legs));
+  measured.thandieu_limbs_fix = { method: limbs.method, arms: limbs.arms, legs: limbs.legs };
+}
+
 console.log(`==== ${pass} PASS / ${fail} FAIL ====`);
 writeFileSync(join(__dirname, 'test-meshy-pipeline.json'), JSON.stringify({ pass, fail, failed, measured }, null, 2) + '\n');
 if (fail) process.exitCode = 1;

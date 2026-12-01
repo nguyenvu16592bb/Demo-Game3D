@@ -14,7 +14,9 @@ import { procClipToBVHFrames, buildBVH } from './bvh-export.js';
 import { buildBlenderScript, buildWeightsJson, blenderUsageSteps } from './rig-blender-export.js';
 import { measureTestRig } from './testrig-measure.js';
 import { scoreTestRig } from './testrig.js';
-import { exportCharacterGLB, buildManifest, downloadJson, downloadBlob } from './export.js';
+import { exportCharacterGLB, buildManifest, downloadJson, downloadBlob, buildMetrePositionTracks } from './export.js';
+import { GLTFExporter } from 'three/addons/exporters/GLTFExporter.js';
+import { buildSourceNameMap, remapClipTracks, animationClipToDescriptors, parseTrackName } from './meshy-pipeline-sourceclips.js';
 import { combineAxisTracksToQuats } from './clip-tracks.js';
 import {
   MESH_LIMITS, checkTriLimit, validateUpload, detectFacing,
@@ -36,6 +38,7 @@ import {
   T2M_MODES, T2M_LIMITS, T2M_DEFAULT_MODE, validateTextToMotion,
   validateAnimationApi, validatePostProcess,
   RIG_REQUEST_DEFAULTS, validateRigRequest, validateAnimationRequest,
+  splitLocalRigErrors,
   PRESET_CATEGORIES, classifyPresetCategory, buildPresetLibrary, validateQuadrupedPreset,
   CREDIT_STRATEGIES, estimateT2MSavings,
   TASK_TIMEOUT_MS, createTaskQueue,
@@ -93,6 +96,8 @@ const S = {
   textureReport: null, hasTexture: null,
   mergeClips: [], // {preset, proc}
   currentClip: null, t2mClips: [],
+  sourceClips: [], // THREE.AnimationClip[] gốc của file đã rig (giữ lại lúc nhập — trước đây bị bỏ, export mất 14 clip gốc của boss1)
+  sourceBoneOrder: [], // tên xương gốc (để map clip nguồn sang rig mới lúc xuất)
   mixer: null, currentAction: null, playing: false,
   queue: createTaskQueue({ maxConcurrent: 2 }),
   cloudTimer: null,
@@ -306,11 +311,55 @@ function clearCharacter() {
     bindReport: null, rigTaskId: null, rigTaskState: null,
     textureReport: null, hasTexture: null,
     mergeClips: [], currentClip: null, t2mClips: [],
+    sourceClips: [], sourceBoneOrder: [],
     playing: false, currentAction: null,
   });
   $('mp-clip-list').innerHTML = 'Chưa có rig — chạy Auto-Rig ở Bước 3 trước (thư viện vẫn xem được sau khi rig).';
   $('mp-merge-list').innerHTML = 'Chưa chọn clip nào.';
   renderMergeList();
+  refreshRigbiendangSlot();
+}
+// Bảo slot Rigbiendang trong tools/meshy-pipeline.html render lại sau mỗi
+// lần nhập/xóa/rig (trước đây slot chỉ build 1 lần lúc tải trang nên dòng
+// pending cũ nằm lại sau khi nhập).
+function refreshRigbiendangSlot() {
+  try {
+    if (typeof window !== 'undefined' && typeof window.__rigbiendangRebuild === 'function') window.__rigbiendangRebuild();
+  } catch (e) { /* slot chưa sẵn — không chặn pipeline */ }
+}
+// Vị trí xương trong không gian rig (cùng không gian với S.sampled) để
+// Rigging Check đo độ tách chi bằng xương khi file đã rig.
+function rigSpaceJoints() {
+  const out = {};
+  const v = new THREE.Vector3();
+  for (const [name, b] of Object.entries(S.bones || {})) {
+    if (!b || typeof b.getWorldPosition !== 'function') continue;
+    b.getWorldPosition(v);
+    out[name] = toRig([v.x, v.y, v.z]);
+  }
+  return out;
+}
+// File đã rig: snapshot tư thế nghỉ + vị trí khớp NGAY lúc nhập (trước đây
+// chỉ snapshot trong bindRig() nên sau nhập restKeys=0, S.worldJoints={}
+// — Rigbiendang so sánh 0 khớp, Test Rig không đo được).
+function snapshotImportedRig() {
+  const bones = Object.values(S.bones || {});
+  if (!bones.length) return { restKeys: 0, worldJoints: 0 };
+  for (const b of bones) b.userData.rest = { pos: b.position.clone(), quat: b.quaternion.clone() };
+  // worldJoints theo không gian local của skinned mesh lớn nhất — cùng
+  // không gian mà runTestRigOnBound đọc geometry (mesh-local).
+  const mesh = largestMesh();
+  let n = 0;
+  const v = new THREE.Vector3();
+  for (const b of bones) {
+    b.getWorldPosition(v);
+    if (mesh?.isSkinnedMesh) mesh.worldToLocal(v);
+    else { const r = toRig([v.x, v.y, v.z]); v.set(r[0], r[1], r[2]); }
+    S.worldJoints[b.name] = [v.x, v.y, v.z];
+    n++;
+  }
+  S.boneOrder = bones.map((b) => b.name);
+  return { restKeys: bones.length, worldJoints: n };
 }
 async function onImportFile(file) {
   if (!file) return;
@@ -321,9 +370,12 @@ async function onImportFile(file) {
       setResult('mp-step1-result', `❌ Không nhập được: ${v.checks.filter((c) => c.status === 'fail').map((c) => c.detail).join(' ')}`);
       return;
     }
-    const { object, stats } = await loadCharacterFile(file);
+    // LƯU Ý (task 5): loadCharacterFile trả cả `animations` — trước đây
+    // onImportFile bỏ qua nên clip gốc của file rigged bị mất ngay lúc nhập.
+    const { object, stats, animations } = await loadCharacterFile(file);
     clearCharacter();
     S.file = file; S.object = object; S.stats = stats;
+    S.sourceClips = Array.isArray(animations) ? animations : [];
     const rigged = stats.skinnedMeshes > 0 && stats.bones.length >= 15;
     if (!rigged) {
       const meshes = [];
@@ -345,6 +397,7 @@ async function onImportFile(file) {
       for (const b of bones) S.bones[b.name] = b;
       S.skeleton = largestMesh()?.skeleton || null;
       S.skinnedMeshes = meshList().filter((m) => m.isSkinnedMesh);
+      S.sourceBoneOrder = [...S.boneOrder];
       S.rigTaskId = 'task_rig_001';
       S.rigTaskState = 'succeeded';
       S.rigType = 'humanoid';
@@ -352,6 +405,9 @@ async function onImportFile(file) {
     charGroup.updateMatrixWorld(true);
     computeBBox();
     collectSampled();
+    // File đã rig: snapshot rest + worldJoints ngay lúc nhập (xem
+    // snapshotImportedRig) để Rigbiendang/Test Rig đo được thật.
+    const importedRig = rigged ? snapshotImportedRig() : null;
     frameCamera();
     resizeViewport();
     const tri = checkTriLimit(stats.tris);
@@ -359,11 +415,13 @@ async function onImportFile(file) {
     setStatus(`${file.name} — ${stats.verts.toLocaleString()} đỉnh · ${stats.tris.toLocaleString()} tris · cao ${S.height.toFixed(2)} m`);
     setResult('mp-step1-result',
       `<b>Đã nhập ${file.name}</b> (${stats.meshes} mesh, ${stats.verts.toLocaleString()} đỉnh, ${stats.tris.toLocaleString()} tris, cao ${S.height.toFixed(2)} m).<br>` +
-      (rigged ? `File đã rig sẵn — giữ nguyên ${stats.bones.length} xương gốc (rig_task_id: task_rig_001, SUCCEEDED).`
-        : `Chưa rig. Cổ/đầu: ${neck.usable ? `đủ hình học (cổ tối đa ${neck.neck.max} đỉnh)` : 'THIẾU — Auto-Rig sẽ tự sửa cổ trước khi tạo rig.'}`));
+      (rigged ? `File đã rig sẵn — giữ nguyên ${stats.bones.length} xương gốc (rig_task_id: task_rig_001, SUCCEEDED). Snapshot tư thế nghỉ: ${importedRig?.restKeys ?? 0} xương · vị trí khớp: ${importedRig?.worldJoints ?? 0} (Rigbiendang/Test Rig đo được ngay, không cần chạy Auto-Rig).`
+        : `Chưa rig. Cổ/đầu: ${neck.usable ? `đủ hình học (cổ tối đa ${neck.neck.max} đỉnh)` : 'THIẾU — Auto-Rig sẽ tự sửa cổ trước khi tạo rig.'}`) +
+      (S.sourceClips.length ? `<br>Clip gốc trong file: <b>${S.sourceClips.length} clip</b> (${S.sourceClips.map((c) => c.name || '(unnamed)').join(', ')}) — đã giữ lại, sẽ xuất kèm vào GLB nếu map được tên xương sang rig mới.` : ''));
     setResult('mp-upload-report',
       `Kiểm tra upload: định dạng <b>${/\.glb$/i.test(file.name) ? 'GLB ✓ (bắt buộc cho API)' : 'FBX — web được, API cần GLB'}</b> · kích thước ${(file.size / 1048576).toFixed(1)} MB · tris: ${tri.action === 'ok' ? 'trong giới hạn' : tri.message}`);
-    log(`Bước 1: nhập ${file.name} (${stats.verts} đỉnh, ${stats.tris} tris, cao ${S.height.toFixed(2)}m${rigged ? ', đã rig' : ''}).`);
+    log(`Bước 1: nhập ${file.name} (${stats.verts} đỉnh, ${stats.tris} tris, cao ${S.height.toFixed(2)}m${rigged ? ', đã rig' : ''}${S.sourceClips.length ? `, ${S.sourceClips.length} clip gốc` : ''}).`);
+    refreshRigbiendangSlot();
   } catch (err) {
     setStatus('Lỗi nhập file');
     setResult('mp-step1-result', 'Không nhập được file: ' + err.message);
@@ -747,16 +805,24 @@ $('mp-uv-btn')?.addEventListener('click', () => {
 });
 
 // ---------- STEP 3: Rigging Check ----------
+// Hiển thị TRUNG THỰC: fail các check tư vấn (limbs/facing/...) thì ghi rõ
+// "không chặn pipeline local — Auto Pipeline vẫn chạy", chỉ đỏ + chặn khi
+// fail check chặn local (multiple_characters / too_many_faces).
 function doRiggingCheck() {
   if (!S.sampled.length) { setResult('mp-rigcheck-result', 'Chưa có model — nhập ở Bước 1 trước.'); return null; }
   const bbox = sampledBBox();
-  const facts = measureRiggingCheckFacts(S.sampled, bbox, S.height, S.stats?.tris || 0, 1);
+  const facts = measureRiggingCheckFacts(S.sampled, bbox, S.height, S.stats?.tris || 0, 1, { joints: rigSpaceJoints() });
   const rc = runRiggingCheck(facts);
+  const head = rc.riggable
+    ? '<span class="mp-ok">RIGGABLE ✓</span>'
+    : rc.advisoryOnly
+      ? '<span class="mp-warn">NOT RIGGABLE ✗ — chỉ là tư vấn, KHÔNG chặn pipeline local</span>'
+      : '<span class="mp-bad">NOT RIGGABLE ✗ — chặn pipeline local</span>';
   setResult('mp-rigcheck-result',
-    `<b>Rigging Check (mô phỏng ${RIGGING_CHECK_CREDITS} credit): ${rc.riggable ? '<span class="mp-ok">RIGGABLE ✓</span>' : '<span class="mp-bad">NOT RIGGABLE ✗</span>'}</b> — animation_type: ${rc.animationType || '(không xác định)'} · lỗi: ${rc.errorCode || 'không có'}<br>` +
+    `<b>Rigging Check (mô phỏng ${RIGGING_CHECK_CREDITS} credit): ${head}</b> — animation_type: ${rc.animationType || '(không xác định)'} · lỗi: ${rc.errorCode || 'không có'}${rc.advisoryOnly ? ' · Auto Pipeline vẫn chạy tiếp' : ''}${rc.localBlockingCodes.length ? ` · chặn local: ${rc.localBlockingCodes.join(', ')}` : ''}<br>` +
     rc.checks.map((c) => `${c.status === 'pass' ? '✓' : '✗'} ${c.label} — ${c.detail}${c.code ? ` <span class="mp-bad">[${c.code}]</span>` : ''}`).join('<br>') +
     `<br><span class="mp-muted">${rc.note}</span>`);
-  log(`Rigging Check: ${rc.riggable ? 'RIGGABLE' : 'NOT RIGGABLE'} (${rc.failedCount}/7 fail, code=${rc.errorCode || 'none'}).`);
+  log(`Rigging Check: ${rc.riggable ? 'RIGGABLE' : 'NOT RIGGABLE'} (${rc.failedCount}/7 fail, code=${rc.errorCode || 'none'}, limbs=${facts.limbsMethod}${rc.advisoryOnly ? ', advisory-only' : ''}).`);
   S.history.add({ taskId: `mp_check_${Date.now()}`, kind: 'rigging_check', state: rc.riggable ? 'succeeded' : 'failed', credits: RIGGING_CHECK_CREDITS, detail: rc.errorCode || 'riggable' });
   renderTaskHistory();
   return rc;
@@ -856,22 +922,31 @@ async function bindRig() {
   const ms = Math.round(performance.now() - t0);
   return { bones: S.rig.jointCount, verts: totalVerts, unweighted: totalUnweighted, maxDev, ms, source: source || 'bone-heat' };
 }
-function runTestRigOnBound() {
+function measureTestRigRaw() {
   const mesh = largestMesh();
   if (!mesh?.isSkinnedMesh) return null;
+  if (!S.worldJoints || !Object.keys(S.worldJoints).length) return null;
   const pos = mesh.geometry.attributes.position;
   const n = pos.count;
   const flat = new Float64Array(n * 3);
   for (let i = 0; i < n; i++) { flat[i * 3] = pos.getX(i); flat[i * 3 + 1] = pos.getY(i); flat[i * 3 + 2] = pos.getZ(i); }
-  const si = mesh.geometry.attributes.skinIndex.array;
-  const sw = mesh.geometry.attributes.skinWeight.array;
-  const m = measureTestRig({
+  const si = mesh.geometry.attributes.skinIndex?.array;
+  const sw = mesh.geometry.attributes.skinWeight?.array;
+  if (!si || !sw) return null;
+  // File đã rig sẵn chưa chạy Auto-Rig: S.mapping còn null — map tạm bằng
+  // autoMap để Test Rig đo được thật (không bịa mapping).
+  const mapping = S.mapping || (S.boneOrder.length ? autoMap(S.boneOrder).map : null);
+  return measureTestRig({
     positions: Array.from(flat),
     indices: mesh.geometry.index ? Array.from(mesh.geometry.index.array) : null,
     jointPositions: S.worldJoints, jointNames: S.boneOrder,
     height: S.height, feetMinY: S.feetY,
-    skinJoints: si, skinWeights: sw, mapping: S.mapping || null,
+    skinJoints: si, skinWeights: sw, mapping,
   });
+}
+function runTestRigOnBound() {
+  const m = measureTestRigRaw();
+  if (!m) return null;
   const s = scoreTestRig(m);
   const poses = m.poseChecks && typeof m.poseChecks.passed === 'number' ? m.poseChecks.passed : null;
   return { score: s.score, passed: s.passed, poses, issues: s.issueCount };
@@ -960,13 +1035,15 @@ async function runAutoRig({ silent = false } = {}) {
   const norm = normalizeCharacter(heightMeters);
   await sleep(0);
   if (Prog.isCancelled() && !silent) { Prog.stop(); return { ok: false, reason: 'cancelled' }; }
-  // 1. Validate Bảng Rig (400/403/422). 422 + untextured (403) là cảnh báo
-  // trong pipeline local — API thật từ chối nhưng bản local vẫn rig được
-  // (best-effort); 400 và 403 bas-relief / multi-character thì dừng.
+  // 1. Validate Bảng Rig (400/403/422) theo chính sách PIPELINE LOCAL
+  // (splitLocalRigErrors): 422 + untextured (403) là cảnh báo — API thật
+  // từ chối nhưng bản local vẫn rig được (best-effort); 400 (trừ
+  // invalid_file_format — file FBX đã nhập xong thì local xử lý được)
+  // và 403 bas-relief / multi-character thì dừng.
   step(1, 'Validate tham số Bảng Rig (400/403/422)', 0);
   const bbox = sampledBBox();
   const cls = classifyCreature(S.sampled, bbox, S.height);
-  const limbs = checkLimbsSeparated(S.sampled, bbox, S.height, cls.type);
+  const limbs = checkLimbsSeparated(S.sampled, bbox, S.height, cls.type, { joints: rigSpaceJoints() });
   const flatness = Math.min(...bbox.size) / (Math.max(...bbox.size) || 1);
   const fileName = S.file?.name || '';
   const rigReq = validateRigRequest({
@@ -985,8 +1062,7 @@ async function runAutoRig({ silent = false } = {}) {
     characterCount: 1,
     facing: detectFacing(S.sampled, bbox).axis,
   });
-  const blocking = rigReq.errors.filter((e) => e.status === 400 || e.code === 'bas_relief_rejected' || e.code === 'multiple_characters');
-  const advisory = rigReq.errors.filter((e) => !blocking.includes(e));
+  const { blocking, advisory } = splitLocalRigErrors(rigReq.errors);
   if (blocking.length) {
     if (!silent) {
       Prog.stop();
@@ -1081,8 +1157,10 @@ async function runAutoRig({ silent = false } = {}) {
   S.rigTaskId = 'task_rig_001';
   S.rigTaskState = 'succeeded';
   const unit = convertHeightMeters(heightMeters, templateId);
+  const isFbx = /\.fbx$/i.test(fileName);
   const html =
     `<b class="mp-ok">Auto-Rig xong trong ${(ms / 1000).toFixed(1)}s</b> (rig_task_id: task_rig_001, SUCCEEDED)<br>` +
+    (isFbx ? `File gốc FBX — API Meshy thật chỉ nhận GLB; pipeline local đã xử lý file FBX đã nhập và sẽ xuất GLB ở Bước 5.<br>` : '') +
     `Loại: ${rigType} · ${rigNote}<br>` +
     `Chuẩn hoá: mặt ${norm.facing.axis} (xoay ${norm.facing.rotateYDeg || 0}°) · scale ×${norm.scale.toFixed(2)} → cao ${S.height.toFixed(2)} m · chiều cao file theo template: ${unit.value} ${unit.unit}<br>` +
     `Cổ: ${neckRes.needed ? (neckRes.fixed ? `đã tự sửa (+${neckRes.fix.addedVerts} đỉnh)` : `cần sửa nhưng thất bại: ${neckRes.reason}`) : 'đủ hình học, không cần sửa'}<br>` +
@@ -1091,7 +1169,7 @@ async function runAutoRig({ silent = false } = {}) {
     `Bind: ${bind.bones} xương · ${bind.verts.toLocaleString()} đỉnh · ${bind.unweighted} đỉnh chưa gán · nguồn ${bind.source} · ${bind.ms}ms<br>` +
     `Mapping: ${mapReport.summary || `${mapReport.mapped}/23`}<br>` +
     `Test Rig: ${S.testRig ? `${S.testRig.score}/100 ${S.testRig.passed ? 'PASS ✓' : 'FAIL ✗'} · ${S.testRig.poses ?? '?'} / 14 pose` : 'không đo được'}<br>` +
-    (advisory.length ? `<span class="mp-warn">Cảnh báo (API thật sẽ từ chối nhưng bản local vẫn rig):</span><br>` + advisory.map((e) => `⚠ [${e.status}] ${e.code}: ${e.message}`).join('<br>') + '<br>' : '') +
+    (advisory.length ? `<span class="mp-warn">Cảnh báo (API thật sẽ từ chối nhưng bản local vẫn rig):</span><br>` + advisory.map((e) => `⚠ [${e.status}] ${e.code}: ${e.message}${e.localNote ? ` — ${e.localNote}` : ''}`).join('<br>') + '<br>' : '') +
     `<span class="mp-muted">Rigged GLB tặng kèm walk + run khi xuất (như Meshy API thật).</span>`;
   if (!silent) {
     Prog.finish(`Auto-Rig xong trong ${(ms / 1000).toFixed(1)}s`);
@@ -1104,6 +1182,7 @@ async function runAutoRig({ silent = false } = {}) {
   S.history.add({ taskId: `mp_rig_${Date.now()}`, kind: 'rig', state: 'succeeded', credits: CREDIT_PRICES.riggingApi, detail: `${rigType} ${rig.jointCount} xương, Test Rig ${S.testRig?.score ?? '?'}/100` });
   renderTaskHistory();
   renderClipLibrary();
+  refreshRigbiendangSlot(); // đã có rig -> slot Rigbiendang mount thật
   return { ok: true, ms, rigType, jointCount: rig.jointCount, testRig: S.testRig, markerAdjusted, html };
 }
 $('mp-rig-btn')?.addEventListener('click', () => runAutoRig());
@@ -1604,6 +1683,103 @@ function renderReceipt(extra = {}) {
   $('mp-receipt').innerHTML = `<b>Biên nhận (receipt):</b><br><pre class="mp-log" style="max-height:220px">${JSON.stringify(receipt, null, 2)}</pre>`;
   return receipt;
 }
+// Map clip gốc của file đã rig sang tên xương rig hiện tại (theo vai trò).
+// Trả { included: THREE.AnimationClip[], includedNames, excluded: [{name, reason}], droppedNodes }.
+// Giới hạn: chỉ map theo TÊN xương, không chuyển đổi tư thế nghỉ (xem
+// js/meshy-pipeline-sourceclips.js).
+function remapSourceClipsForExport() {
+  const out = { included: [], includedNames: [], excluded: [], droppedNodes: [] };
+  if (!S.sourceClips.length) return out;
+  if (!S.boneOrder.length) {
+    for (const c of S.sourceClips) out.excluded.push({ name: c.name || '(unnamed)', reason: 'không có xương đích để map (rig mới chưa có xương)' });
+    return out;
+  }
+  const { nameMap, droppedSourceBones } = buildSourceNameMap(S.sourceBoneOrder, S.boneOrder);
+  for (const c of S.sourceClips) {
+    const desc = animationClipToDescriptors(c);
+    const remapped = remapClipTracks(desc, nameMap);
+    if (!remapped.ok) {
+      out.excluded.push({ name: remapped.name, reason: `không map được track nào lên xương mới (xương nguồn không khớp: ${droppedSourceBones.join(', ') || 'không rõ'})` });
+      continue;
+    }
+    const tracks = [];
+    for (const tr of remapped.tracks) {
+      if (!charGroup.getObjectByName(tr.node)) continue;
+      if (tr.property === 'quaternion') tracks.push(new THREE.QuaternionKeyframeTrack(`${tr.node}.quaternion`, tr.times, tr.values));
+      else if (tr.property === 'position') tracks.push(new THREE.VectorKeyframeTrack(`${tr.node}.position`, tr.times, tr.values));
+      else if (tr.property === 'scale') tracks.push(new THREE.VectorKeyframeTrack(`${tr.node}.scale`, tr.times, tr.values));
+    }
+    if (!tracks.length) { out.excluded.push({ name: remapped.name, reason: 'mọi track đã map đều trỏ tới node không có trong scene' }); continue; }
+    out.included.push(new THREE.AnimationClip(remapped.name, remapped.duration > 0 ? remapped.duration : -1, tracks));
+    out.includedNames.push(remapped.name);
+    for (const d of remapped.droppedNodes) out.droppedNodes.push({ clip: remapped.name, node: d.node, tracks: d.count });
+  }
+  return out;
+}
+// Xuất GLB gồm cả clip procedural (qua ĐÚNG phép chuyển của
+// exportCharacterGLB — sao chép từng bước, kể cả hips-bob metre tracks)
+// + clip gốc đã remap. Chỉ dùng khi có ≥1 clip gốc được map — không có
+// clip gốc thì doExportGLB vẫn gọi exportCharacterGLB như cũ (0 thay đổi
+// hành vi cũ).
+async function exportCharacterGLBWithSourceClips(scene, procClips, roleBoneMap, sourceClips) {
+  const keyToRole = { hips: 'hips', spine: 'spine', armL: 'upperArmL', armR: 'upperArmR', legL: 'thighL', legR: 'thighR', head: 'head' };
+  const skeletonBones = new Map();
+  scene.traverse((o) => {
+    if (o.isSkinnedMesh && o.skeleton) {
+      for (const b of o.skeleton.bones) if (!skeletonBones.has(b.name)) skeletonBones.set(b.name, b);
+    }
+  });
+  const clips = [];
+  for (const pc of procClips) {
+    const named = [];
+    const namedMetre = [];
+    for (const tr of pc.tracks) {
+      const role = keyToRole[tr.bone];
+      const boneName = role ? roleBoneMap[role] : null;
+      if (!boneName) continue;
+      if (tr.unit === 'm') namedMetre.push({ bone: boneName, axis: tr.axis, unit: tr.unit, times: tr.times, values: tr.values });
+      else named.push({ bone: boneName, axis: tr.axis, unit: tr.unit, times: tr.times, values: tr.values });
+    }
+    const tracks = [];
+    for (const c of combineAxisTracksToQuats(named)) {
+      const node = skeletonBones.get(c.bone) || scene.getObjectByName(c.bone);
+      if (!node) continue;
+      tracks.push(new THREE.QuaternionKeyframeTrack(`${c.bone}.quaternion`, c.times, c.quats));
+    }
+    if (namedMetre.length) {
+      const bases = new Map();
+      for (const tr of namedMetre) {
+        if (bases.has(tr.bone)) continue;
+        const node = skeletonBones.get(tr.bone) || scene.getObjectByName(tr.bone);
+        if (node) bases.set(tr.bone, [node.position.x, node.position.y, node.position.z]);
+      }
+      for (const p of buildMetrePositionTracks(namedMetre, bases)) {
+        const node = skeletonBones.get(p.bone) || scene.getObjectByName(p.bone);
+        if (!node) continue;
+        tracks.push(new THREE.VectorKeyframeTrack(`${p.bone}.position`, p.times, p.values));
+      }
+    }
+    if (tracks.length) clips.push(new THREE.AnimationClip(pc.name, pc.duration, tracks));
+  }
+  // Clip gốc: chỉ giữ track trỏ tới xương thật trong scene (tránh node hiển
+  // thị cùng tên che xương thật — cùng guard như exportCharacterGLB).
+  // Tên trùng với clip procedural thì thêm hậu tố " (gốc)" để khỏi lẫn.
+  const usedNames = new Set(clips.map((c) => c.name));
+  for (const sc of sourceClips) {
+    const tracks = sc.tracks.filter((t) => {
+      const { node } = parseTrackName(t.name);
+      return skeletonBones.has(node) || scene.getObjectByName(node);
+    });
+    if (!tracks.length) continue;
+    let name = sc.name;
+    if (usedNames.has(name)) name = `${name} (gốc)`;
+    usedNames.add(name);
+    clips.push(new THREE.AnimationClip(name, sc.duration, tracks));
+  }
+  const exporter = new GLTFExporter();
+  const result = await exporter.parseAsync(scene, { binary: true, animations: clips });
+  return new Blob([result], { type: 'model/gltf-binary' });
+}
 // GLB export as a reusable function (button + Auto Pipeline both use it).
 // Returns { ok, bytes, clipCount, clipNames, ms } or { ok:false, reason }.
 async function doExportGLB({ silent = false } = {}) {
@@ -1642,22 +1818,32 @@ async function doExportGLB({ silent = false } = {}) {
     bonusReport = quadrupedBonusClips({ walkOk, runOk });
     clips = [...clips, ...bonus];
   }
-  if (!silent) Prog.setStep(1, `Xuất GLB (${clips.length} clip)`, 0.5);
+  if (!silent) Prog.setStep(1, `Xuất GLB (${clips.length} clip mới + clip gốc)`, 0.5);
   await sleep(0);
-  const blob = await exportCharacterGLB(charGroup, clips, S.mapping || {});
+  // Clip gốc: chỉ kèm khi download "All Added" (chế độ Current chỉ xuất 1 clip đang phát).
+  const src = downloadMode() === 'all' ? remapSourceClipsForExport() : { included: [], includedNames: [], excluded: [], droppedNodes: [] };
+  const blob = src.included.length
+    ? await exportCharacterGLBWithSourceClips(charGroup, clips, S.mapping || {}, src.included)
+    : await exportCharacterGLB(charGroup, clips, S.mapping || {});
   if (!silent) Prog.setStep(2, 'Tải file', 1);
   const name = `meshy-pipeline-${(S.file?.name || 'character').replace(/\.[^.]+$/, '')}.glb`;
   downloadBlob(blob, name);
   const ms = Math.round(performance.now() - t0);
+  const allClipNames = [...clips.map((c) => c.name), ...src.includedNames];
+  const srcNote = S.sourceClips.length
+    ? (src.included.length
+      ? ` · clip gốc kèm theo: ${src.included.length}/${S.sourceClips.length} (${src.includedNames.join(', ')}) — map theo tên xương, không chuyển đổi tư thế nghỉ, kiểm tra bằng mắt khi phát trước khi dùng`
+      : ` · clip gốc: 0/${S.sourceClips.length} kèm theo (${src.excluded.map((e) => `${e.name}: ${e.reason}`).join('; ')})`)
+    : '';
   if (!silent) {
     Prog.finish(`Xuất GLB xong trong ${(ms / 1000).toFixed(1)}s`);
-    setResult('mp-step5-result', `<b class="mp-ok">Đã xuất GLB: 1 file, ${clips.length} clip (${clips.map((c) => c.name).join(', ')})</b> — ${(blob.size / 1048576).toFixed(2)} MB · ${ms}ms · FPS ${got.fps}${bonus.length ? ` · tặng kèm ${bonus.map((b) => b.name).join(', ')} (như Meshy API thật)` : ''}${bonusReport && (!bonusReport.walkUrl || !bonusReport.runUrl) ? ` · <span class="mp-warn">${bonusReport.note}</span>` : ''}.`);
-    renderReceipt({ clips: clips.map((c) => c.name), glbBytes: blob.size, fps: got.fps });
+    setResult('mp-step5-result', `<b class="mp-ok">Đã xuất GLB: 1 file, ${allClipNames.length} clip (${allClipNames.join(', ')})</b> — ${(blob.size / 1048576).toFixed(2)} MB · ${ms}ms · FPS ${got.fps}${bonus.length ? ` · tặng kèm ${bonus.map((b) => b.name).join(', ')} (như Meshy API thật)` : ''}${bonusReport && (!bonusReport.walkUrl || !bonusReport.runUrl) ? ` · <span class="mp-warn">${bonusReport.note}</span>` : ''}${srcNote}.`);
+    renderReceipt({ clips: allClipNames, glbBytes: blob.size, fps: got.fps, sourceClipsIncluded: src.includedNames, sourceClipsExcluded: src.excluded });
   }
-  log(`Bước 5: xuất GLB 1 file ${clips.length} clip, ${(blob.size / 1048576).toFixed(2)} MB.`);
-  S.history.add({ taskId: `mp_export_${Date.now()}`, kind: 'export_glb', state: 'succeeded', credits: 0, detail: `${clips.length} clip, ${(blob.size / 1048576).toFixed(2)} MB` });
+  log(`Bước 5: xuất GLB 1 file ${allClipNames.length} clip (${clips.length} mới + ${src.included.length} gốc), ${(blob.size / 1048576).toFixed(2)} MB.`);
+  S.history.add({ taskId: `mp_export_${Date.now()}`, kind: 'export_glb', state: 'succeeded', credits: 0, detail: `${allClipNames.length} clip (${clips.length} mới + ${src.included.length} gốc), ${(blob.size / 1048576).toFixed(2)} MB` });
   renderTaskHistory();
-  return { ok: true, bytes: blob.size, clipCount: clips.length, clipNames: clips.map((c) => c.name), ms, fps: got.fps };
+  return { ok: true, bytes: blob.size, clipCount: allClipNames.length, clipNames: allClipNames, ms, fps: got.fps, sourceIncluded: src.included.length, sourceExcluded: src.excluded.length, sourceTotal: S.sourceClips.length, sourceIncludedNames: src.includedNames };
 }
 $('mp-export-glb-btn')?.addEventListener('click', () => doExportGLB());
 $('mp-export-bvh-btn')?.addEventListener('click', () => {
@@ -1722,7 +1908,7 @@ async function runAutoPipeline() {
   try {
     step(0, 'Rigging Check', 0);
     const rc = doRiggingCheck();
-    steps.push(`Rigging Check: ${rc?.riggable ? 'RIGGABLE ✓' : 'NOT RIGGABLE ✗ (' + (rc?.errorCode || '?') + ')'}`);
+    steps.push(`Rigging Check: ${rc?.riggable ? 'RIGGABLE ✓' : 'NOT RIGGABLE ✗ (' + (rc?.errorCode || '?') + ')' + (rc?.advisoryOnly ? ' — chỉ là tư vấn, không chặn pipeline local, chạy tiếp' : ' — CHẶN pipeline local')}`);
     if (cancelled()) throw { code: 'cancelled' };
     await sleep(0);
     step(1, 'Remesh nếu cần', 0);
@@ -1758,7 +1944,7 @@ async function runAutoPipeline() {
     step(5, 'Xuất GLB', 0);
     const exp = await doExportGLB({ silent: true });
     if (!exp.ok) { steps.push(`Export: THẤT BẠI (${exp.reason})`); throw { code: 'export_failed', reason: exp.reason }; }
-    steps.push(`Export: 1 file GLB, ${exp.clipCount} clip, ${(exp.bytes / 1048576).toFixed(2)} MB`);
+    steps.push(`Export: 1 file GLB, ${exp.clipCount} clip, ${(exp.bytes / 1048576).toFixed(2)} MB${exp.sourceTotal ? ` (gồm ${exp.sourceIncluded ?? 0}/${exp.sourceTotal} clip gốc: ${(exp.sourceIncludedNames || []).join(', ') || 'không kèm được clip gốc nào'})` : ''}`);
     step(6, 'Tổng kết', 1);
     const t2mMode = $('mp-t2m-mode').value;
     const t2mCredits = t2m.ok ? (t2mMode === 'swift' ? CREDIT_PRICES.text2motionSwift : CREDIT_PRICES.text2motionPrime) : 0;
@@ -1770,7 +1956,7 @@ async function runAutoPipeline() {
     renderTaskHistory();
     Prog.finish(`Auto Pipeline xong trong ${secs}s`);
     log(`Auto Pipeline xong trong ${secs}s — ${estCredits} credit ước tính.`);
-    return { ok: true, ms: performance.now() - t0, steps, estCredits, exportBytes: exp.bytes, clipCount: exp.clipCount };
+    return { ok: true, ms: performance.now() - t0, steps, estCredits, exportBytes: exp.bytes, clipCount: exp.clipCount, sourceIncluded: exp.sourceIncluded, sourceTotal: exp.sourceTotal, sourceIncludedNames: exp.sourceIncludedNames };
   } catch (e) {
     Prog.stop();
     const bar = $('mp-progress'); if (bar) bar.style.display = 'none';
@@ -2432,3 +2618,9 @@ renderTaskHistory();
 resizeViewport();
 setTimeout(resizeViewport, 300);
 log('Meshy Pipeline sẵn sàng — nhập nhân vật ở Bước 1 (hoặc bấm "Tạo nhân vật mẫu").');
+
+// Rigbiendang adapter: lo S ra window de module inline trong tools/meshy-pipeline.html noi adapter (getPose/getRestPose/resetPose/setJointPose/runMapping/runNeckCheck/getForm).
+// runTestRig: do Test Rig THO (measureTestRig, co poseChecks) cua trang —
+// adapter Rigbiendang can dung nay de do that Test Rig + 14 pose (truoc
+// day adapter tra null nen cong luon "khong do duoc").
+window.__meshypipe = { S, runTestRig: () => measureTestRigRaw() };
