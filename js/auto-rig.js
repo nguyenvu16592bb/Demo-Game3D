@@ -25,7 +25,9 @@
 //   10 smoke     play a clip peak, measure mesh displacement (> 0)
 //   11 done      skeleton AVAILABLE, bones visible, report
 import * as THREE from 'three';
-import { generateRig, checkNeckHeadGeometry } from './rig.js';
+import { generateRig, generateRigFromDefinition, checkNeckHeadGeometry, detectBodyForm, getBodyFormOverride, getBodyFormDefinition } from './rig.js';
+import { getBodyForm, registerBodyForm } from './body-forms.js';
+export { registerBodyForm };
 import { computeAutoWeights, checkJointDensity, decomposeTransform } from './auto-weights.js';
 import {
   computeBindPlan, filterFingerJoints, moveJoint, applyJointOffset,
@@ -40,7 +42,7 @@ import { autoMap } from './mapping.js';
 import { getClip, generateProceduralClip } from './packs.js';
 
 export const AUTO_RIG_STEPS = [
-  'check', 'neck', 'prebind', 'generate', 'bind', 'verify',
+  'check', 'form', 'neck', 'prebind', 'generate', 'bind', 'verify',
   'testrig', 'autogen', 'mapping', 'smoke', 'done',
 ];
 
@@ -334,7 +336,18 @@ export function measureBoneRotation(characterObj, boneName, axis, angleDeg, samp
 
 // Smoke test: take the clip's strongest rotation track, rotate that bone to
 // its peak value, measure mesh displacement. Returns the same stats shape.
+// BOSS1-SMOKE-FIX 2026-12-01: the error paths used to fail SILENTLY — an
+// unmapped role returned {bone: null, peak} and a null clip crashed
+// generateProceduralClip with a bare TypeError, so the pipeline's catch
+// stored the error where the UI never showed it and the step printed '?'
+// + the false verdict "mesh không cử động". Now every failure THROWS a
+// clear message (the pipeline catch records it and the UI shows it);
+// only a clip with genuinely no rotation track returns the zero shape,
+// and the UI labels that 'skip', not a failure.
 export function measurePlaybackDisplacement(characterObj, procClip, roleBoneMap) {
+  if (!procClip || !Array.isArray(procClip.tracks) || !procClip.tracks.length) {
+    throw new Error('measurePlaybackDisplacement: không có clip để kiểm thử (clip null hoặc không có track)');
+  }
   const keyToRole = { hips: 'hips', spine: 'spine', armL: 'upperArmL', armR: 'upperArmR', legL: 'thighL', legR: 'thighR', head: 'head' };
   let best = null;
   for (const tr of procClip.tracks) {
@@ -345,7 +358,7 @@ export function measurePlaybackDisplacement(characterObj, procClip, roleBoneMap)
   if (!best || best.peak < 1) return { maxDisp: 0, meanDisp: 0, affected: 0, sampled: 0, bone: null, peak: 0 };
   const role = keyToRole[best.track.bone];
   const boneName = role ? roleBoneMap[role] : null;
-  if (!boneName) return { maxDisp: 0, meanDisp: 0, affected: 0, sampled: 0, bone: null, peak: best.peak };
+  if (!boneName) throw new Error(`measurePlaybackDisplacement: vai trò ${role} (track ${best.track.bone}.${best.track.axis}, đỉnh ${best.peak.toFixed(0)}°) chưa map được xương nào — kiểm thử Wave không chạy được`);
   const r = measureBoneRotation(characterObj, boneName, best.track.axis, best.peak);
   return { ...r, peak: best.peak, track: `${best.track.bone}.${best.track.axis}` };
 }
@@ -729,10 +742,73 @@ export function restoreSkinSnapshot(characterObj, snapshot) {
   return { restored: 'unbound' };
 }
 
+// ---------- phát hiện dạng cơ thể (bước 'form' của pipeline) ----------
+// detectCharacterForm(api) -> kết quả detectBodyForm (xem js/rig.js):
+// {form, variantId, variantLabel, height, upAxis, proportions, scores,
+// reasons, confidence}. Dùng positionsFull (đủ verts) khi có; null khi
+// chưa có nhân vật. resolveFormChoice(api, detection): lựa chọn hiệu lực
+// — api.bodyFormOverride (wizard) rồi session override (dropdown trang),
+// cuối cùng 'auto' = phát hiện. Trả {kind, defId?, adapted?, detection,
+// proportions}. buildRigForForm(api, formInfo, height): rig theo dạng —
+// 'biped' dùng generateRig(profileId, height, adapted); các kind khác
+// dùng generateRigFromDefinition(defId, height, proportions, profileId);
+// 'quadruped' ủy quyền cho module đã đăng ký qua registerBodyForm, chưa
+// có thì throw 'quadruped-no-module' (không rig bừa bằng profile người).
+export function detectCharacterForm(api) {
+  const ch = api && api.state ? api.state.character : null;
+  if (!ch || !ch.positions || !ch.positions.length) return null;
+  return detectBodyForm(ch.positionsFull || ch.positions);
+}
+
+export function resolveFormChoice(api, detection) {
+  const choice = (api && api.bodyFormOverride) || getBodyFormOverride() || 'auto';
+  const props = detection && detection.proportions && detection.proportions.measured ? detection.proportions : null;
+  if (choice === 'auto' || choice == null) {
+    if (!detection) return { kind: 'biped', adapted: null, detection, proportions: props };
+    if (detection.form === 'quadruped') return { kind: 'quadruped', detection, proportions: props };
+    const def = detection.variantId ? getBodyFormDefinition(detection.variantId) : null;
+    if (def && def.kind !== 'biped' && def.kind !== 'quadruped') return { kind: def.kind, defId: def.id, detection, proportions: props };
+    return { kind: 'biped', adapted: detection, detection, proportions: props };
+  }
+  if (choice === 'quadruped') return { kind: 'quadruped', detection, proportions: props };
+  if (choice === 'human') return { kind: 'biped', adapted: 'human', detection, proportions: props };
+  const def = getBodyFormDefinition(choice);
+  if (!def) return { kind: 'biped', adapted: choice, detection, proportions: props };
+  if (def.kind === 'quadruped') return { kind: 'quadruped', detection, proportions: props };
+  if (def.kind !== 'biped') return { kind: def.kind, defId: def.id, detection, proportions: props };
+  return { kind: 'biped', adapted: choice, detection, proportions: props };
+}
+
+export function buildRigForForm(api, formInfo, height) {
+  if (formInfo.kind === 'quadruped') {
+    const registered = getBodyForm('quadruped');
+    if (registered && typeof registered.buildRig === 'function') {
+      return registered.buildRig(formInfo.proportions || { height });
+    }
+    throw new Error('quadruped-no-module: chưa có module thú 4 chân đăng ký qua registerBodyForm(). Xem js/rig-quadruped.js để đăng ký (adapter 5 dòng trong báo cáo).');
+  }
+  if (formInfo.kind !== 'biped') {
+    return generateRigFromDefinition(formInfo.defId, height, formInfo.proportions, api.profileId);
+  }
+  return generateRig(api.profileId, height, formInfo.adapted ?? null);
+}
+
+function formStepDetail(detection, formInfo) {
+  const label = detection
+    ? `${detection.variantLabel || detection.form} (${detection.form}${detection.confidence ? ', ' + detection.confidence : ''})`
+    : 'không đo được — dùng tỉ lệ chuẩn';
+  const upNote = detection && detection.upAxis && detection.upAxis !== 'y'
+    ? ` Trục đứng ${String(detection.upAxis).toUpperCase()} (file Z-up) — vị trí khớp tính từ world positions đã chuẩn hoá Y-up.`
+    : '';
+  const kindNote = formInfo.kind !== 'biped' ? ` — kind ${formInfo.kind}` : '';
+  return `Dạng: ${label}${kindNote}.${upNote}`;
+}
+
 // ---------- the standalone Bind button (AccuRIG-style "Bind Mesh") ----------
 // Runs ONLY the Bind step on the current rig + current marker positions:
 //   1 check    character loaded?
-//   2 rig      generated rig? use it (current marker positions, incl. drags)
+//   2 form     phát hiện dạng cơ thể (người/quái/thú) + lựa chọn hiệu lực
+//   3 rig      generated rig? use it (current marker positions, incl. drags)
 //              imported rig? keep its bones, re-skin them
 //              no rig? neck check (+auto-fix) -> generateRig -> bind
 //   3 prebind  bake transforms (Blender Ctrl+A) + joint density check
@@ -769,6 +845,19 @@ export async function runBindOnly(api) {
   rec('check', 'Kiểm tra nhân vật', 'ok', `${state.character.name} — ${state.character.verts.toLocaleString()} verts, cao ${state.character.height.toFixed(2)} m.`);
   await yieldUI();
 
+  // --- bước 'form': phát hiện dạng cơ thể + lựa chọn hiệu lực ---
+  const detection = detectCharacterForm(api);
+  const formInfo = resolveFormChoice(api, detection);
+  state.bodyForm = detection;
+  const needsNewRig = !state.generatedRig && !(state.character.skinnedMeshes > 0 && state.character.bones.length >= 15);
+  if (formInfo.kind === 'quadruped' && needsNewRig && !getBodyForm('quadruped')) {
+    rec('form', 'Dạng cơ thể', 'fail', 'Phát hiện thú 4 chân — chưa có module thú đăng ký qua registerBodyForm(). Dùng AI Rig ở trang Basic AI (tự nhận diện 4 chân) hoặc đăng ký module thú (js/rig-quadruped.js).');
+    report.reason = 'quadruped-no-module';
+    return report;
+  }
+  rec('form', 'Dạng cơ thể', 'ok', formStepDetail(detection, formInfo));
+  await yieldUI();
+
   // --- joints: generated (current markers) / imported / create new ---
   let joints = null;
   let rigSource = '';
@@ -794,11 +883,11 @@ export async function runBindOnly(api) {
     // ~4000-vert sample — it falsely refuses sparse crowns: measured on
     // nhanvat3_1, 13/1024 hidden-test failures sampled vs 4/1024 full).
     const neckPos = state.character.positionsFull || state.character.positions;
-    let neck = checkNeckHeadGeometry(neckPos, state.character.height);
+    let neck = checkNeckHeadGeometry(neckPos, state.character.height, formInfo.proportions);
     state.neckCheck = neck;
     if (!neck.usable) {
       rec('rig', 'Kiểm tra cổ/đầu', 'run', 'Cổ chưa có hình học — đang tự sửa cổ…');
-      const res = computeNeckAutofix(neckPos, state.character.height, { check: neck, hasRig: false });
+      const res = computeNeckAutofix(neckPos, state.character.height, { check: neck, hasRig: false, bodyForm: detection, proportions: formInfo.proportions });
       if (!res.ok) {
         if (canRigWithoutNeckFix(res)) {
           // Fallback (not a fake fix): the character IS an upright biped,
@@ -817,17 +906,17 @@ export async function runBindOnly(api) {
         // Re-check the UPDATED positions (apply appends the fix verts to
         // state.character.positions(Full); the local neckPos is pre-fix and
         // would always fail here).
-        neck = checkNeckHeadGeometry(state.character.positionsFull || state.character.positions, state.character.height);
+        neck = checkNeckHeadGeometry(state.character.positionsFull || state.character.positions, state.character.height, formInfo.proportions);
         state.neckCheck = neck;
         if (!neck.usable) {
           rec('rig', 'Kiểm tra cổ/đầu', 'fail', 'Đã sửa nhưng vẫn chưa đủ đỉnh.');
           report.reason = 'neck-still-not-usable';
           return report;
         }
-        rec('rig', 'Kiểm tra cổ/đầu', 'ok', `Đã tự sửa cổ rồi tạo rig (${api.profileId}).`);
+        rec('rig', 'Kiểm tra cổ/đầu', 'ok', 'Đã tự sửa cổ rồi tạo rig.');
       }
     }
-    const rig0 = generateRig(api.profileId, state.character.height);
+    const rig0 = buildRigForForm(api, formInfo, state.character.height);
     const filtered = filterFingerJoints(rig0.joints, api.fingerCount);
     const rig = { ...rig0, joints: filtered.joints, jointCount: filtered.joints.length };
     const bbox = characterWorldBBox(characterObj);
@@ -968,6 +1057,21 @@ export async function runAutoRigPipeline(api) {
 
   // --- imported rig? keep it, skip to Test Rig ---
   const imported = state.character.skinnedMeshes > 0 && state.character.bones.length >= 15;
+
+  // --- bước 'form': phát hiện dạng cơ thể + lựa chọn hiệu lực ---
+  // Rig import thì giữ nguyên xương (kể cả quadruped) — chỉ từ chối khi
+  // cần tạo rig mới mà chưa có module thú.
+  const detection = detectCharacterForm(api);
+  const formInfo = resolveFormChoice(api, detection);
+  state.bodyForm = detection;
+  if (formInfo.kind === 'quadruped' && !imported && !getBodyForm('quadruped')) {
+    rec('form', 'Dạng cơ thể', 'fail', 'Phát hiện thú 4 chân — chưa có module thú đăng ký qua registerBodyForm(). Dùng AI Rig ở trang Basic AI (tự nhận diện 4 chân) hoặc đăng ký module thú (js/rig-quadruped.js).');
+    report.reason = 'quadruped-no-module';
+    return report;
+  }
+  rec('form', 'Dạng cơ thể', 'ok', formStepDetail(detection, formInfo) + (imported ? ' Giữ xương import.' : ''));
+  await yieldUI();
+
   let joints = null;
   let rig = null;
   let keptRig = false;
@@ -990,11 +1094,11 @@ export async function runAutoRigPipeline(api) {
   } else {
     // --- neck check + auto-fix (full positions, see runBindOnly) ---
     const neckPos = state.character.positionsFull || state.character.positions;
-    let neck = checkNeckHeadGeometry(neckPos, state.character.height);
+    let neck = checkNeckHeadGeometry(neckPos, state.character.height, formInfo.proportions);
     state.neckCheck = neck;
     if (!neck.usable) {
       rec('neck', 'Kiểm tra cổ/đầu', 'run', 'Cổ chưa có hình học — đang tự sửa cổ…');
-      const res = computeNeckAutofix(neckPos, state.character.height, { check: neck, hasRig: false });
+      const res = computeNeckAutofix(neckPos, state.character.height, { check: neck, hasRig: false, bodyForm: detection, proportions: formInfo.proportions });
       if (!res.ok) {
         if (canRigWithoutNeckFix(res)) {
           // Fallback (not a fake fix): upright biped whose added neck
@@ -1013,7 +1117,7 @@ export async function runAutoRigPipeline(api) {
         // Re-check the UPDATED positions (apply appends the fix verts to
         // state.character.positions(Full); the local neckPos is pre-fix and
         // would always fail here).
-        neck = checkNeckHeadGeometry(state.character.positionsFull || state.character.positions, state.character.height);
+        neck = checkNeckHeadGeometry(state.character.positionsFull || state.character.positions, state.character.height, formInfo.proportions);
         state.neckCheck = neck;
         if (!neck.usable) {
           rec('neck', 'Kiểm tra cổ/đầu', 'fail', 'Đã sửa nhưng vẫn chưa đủ đỉnh.');
@@ -1032,7 +1136,7 @@ export async function runAutoRigPipeline(api) {
     const meshes0 = collectCharacterMeshes(characterObj);
     const allPos = [];
     for (const m of meshes0) for (let i = 0; i < m.vertCount; i++) allPos.push([m.world[i * 3], m.world[i * 3 + 1], m.world[i * 3 + 2]]);
-    const rig0 = generateRig(api.profileId, state.character.height);
+    const rig0 = buildRigForForm(api, formInfo, state.character.height);
     const bbox0 = characterWorldBBox(characterObj);
     rigOffset = [bbox0.center[0], bbox0.min[1], bbox0.center[2]];
     const worldJoints0 = rig0.joints.map((j) => ({ ...j, position: [j.position[0] + rigOffset[0], j.position[1] + rigOffset[1], j.position[2] + rigOffset[2]] }));
@@ -1086,7 +1190,15 @@ export async function runAutoRigPipeline(api) {
     await yieldUI();
 
     // --- verify: skin follows bones ---
-    const armBone = state.mapping?.map?.upperArmR || 'UpperArm_R';
+    // BOSS1-SMOKE-FIX 2026-12-01: state.mapping may still be the STALE map
+    // from file load (imported bone names, e.g. 'UpperArmR') while the
+    // skeleton just bound uses the GENERATED names (e.g. 'UpperArm_R',
+    // or 'RightArm' on basic35) — reading the stale map made verify throw
+    // "bone UpperArmR not found" on a good bind. Map the FRESH generated
+    // joints first; only fall back to the older map / hardcoded name.
+    const armBone = (state.generatedRig
+      ? autoMap(state.generatedRig.joints.map((j) => j.name)).map.upperArmR
+      : state.mapping?.map?.upperArmR) || 'UpperArm_R';
     let verifyRes;
     try {
       verifyRes = measureBoneRotation(characterObj, armBone, 'x', 30);
@@ -1094,8 +1206,13 @@ export async function runAutoRigPipeline(api) {
       verifyRes = { maxDisp: 0, meanDisp: 0, affected: 0, sampled: 0, bone: armBone, error: e.message };
     }
     const verifyOk = verifyRes.maxDisp > 0.01;
+    // BOSS1-SMOKE-FIX 2026-12-01: when the measurement itself errored
+    // (verifyRes.error), say so — never conclude "DA KHÔNG DÍNH XƯƠNG"
+    // from a failed measurement.
     rec('verify', 'Kiểm chứng da dính xương', verifyOk ? 'ok' : 'fail',
-      `Xoay xương ${verifyRes.bone || armBone} 30°: đỉnh mesh dịch tối đa ${verifyRes.maxDisp.toFixed(3)} m, trung bình ${verifyRes.meanDisp.toFixed(4)} m, ${verifyRes.affected}/${verifyRes.sampled} đỉnh bị ảnh hưởng — ${verifyOk ? 'da dính xương, cử động được' : 'DA KHÔNG DÍNH XƯƠNG'}.`);
+      verifyRes.error
+        ? `Kiểm chứng da lỗi: ${verifyRes.error} — chưa kết luận được da có dính xương hay không (lỗi ở phép đo, không phải ở da).`
+        : `Xoay xương ${verifyRes.bone || armBone} 30°: đỉnh mesh dịch tối đa ${verifyRes.maxDisp.toFixed(3)} m, trung bình ${verifyRes.meanDisp.toFixed(4)} m, ${verifyRes.affected}/${verifyRes.sampled} đỉnh bị ảnh hưởng — ${verifyOk ? 'da dính xương, cử động được' : 'DA KHÔNG DÍNH XƯƠNG'}.`);
     report.verify = verifyRes;
     if (!verifyOk) { report.reason = 'skin-not-following'; return report; }
     await yieldUI();
@@ -1186,9 +1303,18 @@ export async function runAutoRigPipeline(api) {
   }
 
   // --- mapping 23 roles ---
+  // BOSS1-SMOKE-FIX 2026-12-01: NEVER map over state.character.bones here
+  // for a kept imported rig. "Tạo bộ xương & Skin" (app.js onGenerateRig)
+  // replaces state.character.bones with the GENERATED names
+  // ('UpperArm_R') while the live THREE skeleton is still the IMPORTED one
+  // ('UpperArmR') — mapping over the stale list made smoke look up a bone
+  // that does not exist ("bone UpperArm_R not found", UI showed '?').
+  // The imported branch collected the TRUE bound names in `joints`
+  // (from the live skeleton); map over those. state.character.bones is
+  // repaired to the same true list just below.
   const bones = state.generatedRig
     ? state.generatedRig.joints.map((j) => j.name)
-    : state.character.bones;
+    : (joints && joints.length ? joints.map((j) => j.name) : state.character.bones);
   const mapping = autoMap(bones);
   state.mapping = mapping;
   state.mappingComplete = mapping.ready;
@@ -1203,14 +1329,30 @@ export async function runAutoRigPipeline(api) {
   let smoke = { maxDisp: 0, meanDisp: 0, affected: 0, sampled: 0, bone: null, peak: 0 };
   try {
     const clip = getClip('basic-states-12', 'basic_wave');
+    if (!clip) throw new Error('Không tìm thấy clip basic_wave trong pack basic-states-12 — kiểm thử Wave không chạy được.');
     const procClip = generateProceduralClip(clip);
     smoke = measurePlaybackDisplacement(characterObj, procClip, mapping.map);
   } catch (e) {
     smoke = { ...smoke, error: e.message };
   }
-  const smokeOk = smoke.maxDisp > 0.01;
-  rec('smoke', 'Phát thử clip', smokeOk ? 'ok' : 'fail',
-    `Clip Wave: xương ${smoke.bone || '?'} xoay tới ${smoke.peak ? smoke.peak.toFixed(0) : '?'}° — đỉnh mesh dịch tối đa ${smoke.maxDisp.toFixed(3)} m, ${smoke.affected}/${smoke.sampled} đỉnh cử động — ${smokeOk ? 'da cử động theo xương' : 'mesh không cử động'}.`);
+  // BOSS1-SMOKE-FIX 2026-12-01: the step NEVER prints '?' and NEVER
+  // concludes "mesh không cử động" when the measurement itself errored.
+  // - smoke.error (thrown inside the try above) -> status 'fail' with the
+  //   REAL error message, explicitly "not a verdict on the rig".
+  // - no rotation track at all (bone null, peak 0, no error) -> 'skip',
+  //   stated plainly, not a skin failure.
+  // - measured -> real bone name + peak + displacement, no fallbacks.
+  if (smoke.error) {
+    rec('smoke', 'Phát thử clip', 'fail',
+      `Kiểm thử Wave lỗi: ${smoke.error} — chưa kết luận được da có cử động hay không (lỗi ở phép kiểm, không phải ở rig).`);
+  } else if (!smoke.bone || !smoke.peak) {
+    rec('smoke', 'Phát thử clip', 'skip',
+      'Clip Wave không có track xoay để đo — bỏ qua kiểm thử, không phải lỗi da.');
+  } else {
+    const smokeOk = smoke.maxDisp > 0.01;
+    rec('smoke', 'Phát thử clip', smokeOk ? 'ok' : 'fail',
+      `Clip Wave: xương ${smoke.bone} xoay tới ${smoke.peak.toFixed(0)}° — đỉnh mesh dịch tối đa ${smoke.maxDisp.toFixed(3)} m, ${smoke.affected}/${smoke.sampled} đỉnh cử động — ${smokeOk ? 'da cử động theo xương' : 'mesh không cử động'}.`);
+  }
   report.smoke = smoke;
   await yieldUI();
 

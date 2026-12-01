@@ -20,6 +20,18 @@
 //   height, feetMinY — if absent, computed from the positions bbox
 //   neckVertsNear / headVertsNear — optional; computed inline (same
 //                candidates/radius as js/rig.js checkNeckHeadGeometry) if absent
+//   proportions  — optional; kết quả measureBodyProportions (js/rig.js).
+//                Khi có: neck/head counts đo trên trục cổ/đầu THẬT
+//                (neckCheckAxis) thay vì trục chuẩn — đầu chibi to, gù,
+//                cổ dài không bị đo sai trục.
+//   bodyForm     — optional; 'digitigrade' | 'floating' | kết quả
+//                detectBodyForm. digitigrade: chiều gập gối ĐẢO (knee-bend
+//                +90° → −90°, squat calves +60° → −60°) vì khớp gối chim
+//                gập ngược chiều người; floating: feetMinY = null (không
+//                trừ điểm oan) và các pose chân là not-applicable.
+//                Không truyền proportions/bodyForm thì hàm TỰ ĐO từ
+//                positions (ensureFormProps) — trang nào chưa nối vẫn
+//                chấm theo dạng thật; truyền tường minh để ghim dạng.
 //   mapping      {roleId: boneName|null} (js/mapping.js autoMap map) —
 //                optional; pose roles resolve through it first, then by name
 //   poseSampleCap / stretchSampleCap — sample caps (defaults 4000 / 12000)
@@ -27,7 +39,9 @@
 // Output: the object js/testrig.js scoreTestRig(m) takes (8 tests, score
 // unchanged — pose checks are reported separately and NOT added to the
 // score, so the existing calibration is untouched), plus:
-//   poseChecks {passed, total: 14, results: [{id,label,passed,p95,max,reason}]}
+//   poseChecks {passed, total: 14 (ít hơn với dạng không chân — các pose
+//   chân là not-applicable, passed: null, không tính vào total),
+//   results: [{id,label,passed,p95,max,reason,signFlipped?}]}
 //   stretchEdge {p95,max,n} | null, skinSource, unmeasured: [labels]
 //
 // Measurement methods (all on real data):
@@ -52,7 +66,7 @@
 // passed poses than the real tool (85 vs 68, poseChecks vs real 2/14).
 // That is an honest measurement of a different skin, not a forced match —
 // see docs/PHASES.md Phase 6 and docs/TOOLS-ROUND4-H2H5.md.
-import { skinWeights as nearestBoneSkinWeights } from './rig.js';
+import { skinWeights as nearestBoneSkinWeights, neckCheckAxis, measureBodyProportions, detectBodyForm } from './rig.js';
 
 // ---------- pose thresholds (H5) ----------
 // A pose passes when its neighbor-instability stays within these bounds:
@@ -300,6 +314,18 @@ const SYMMETRY_PAIRS = [
   ['UpperArm_L', 'ForeArm_L', 'UpperArm_R', 'ForeArm_R'],
   ['Thigh_L', 'Calf_L', 'Thigh_R', 'Calf_R'],
   ['Calf_L', 'Foot_L', 'Calf_R', 'Foot_R'],
+  // BOSS1-TESTRIG65-FIX 2026-12-01: Blender conventions. boss1's rig is
+  // mirror-symmetric (thigh 0.2202/0.2202 m, calf 0.1458/0.1458 m, upper
+  // arm 0.2730/0.2730 m) but symmetryDiff returned null — no pair matched
+  // its names — and scoreTestRig scored that null as 0/10. The GLB stores
+  // dotted names (UpperArm.L); the browser's THREE skeleton carries the
+  // dotless form (UpperArmL); cover both so the pair is found either way.
+  ['UpperArm.L', 'LowerArm.L', 'UpperArm.R', 'LowerArm.R'],
+  ['UpperLeg.L', 'LowerLeg.L', 'UpperLeg.R', 'LowerLeg.R'],
+  ['LowerLeg.L', 'Foot.L', 'LowerLeg.R', 'Foot.R'],
+  ['UpperArmL', 'LowerArmL', 'UpperArmR', 'LowerArmR'],
+  ['UpperLegL', 'LowerLegL', 'UpperLegR', 'LowerLegR'],
+  ['LowerLegL', 'FootL', 'LowerLegR', 'FootR'],
 ];
 export function symmetryDiff(jointPosByName) {
   const byStripped = new Map();
@@ -404,9 +430,72 @@ export function jointsInsideFrac(positions, indices, jointPositions) {
   return { frac: inside / names.length, inside, total: names.length, unmeasured: false, reason: null };
 }
 
+// ---------- per-form helpers (multiform fairness) ----------
+// ---------- tự đo dạng khi caller không truyền ----------
+// Mọi caller hiện có (js/app.js collectTestRigInput, testrig-3dlabtools-
+// page.js) đều KHÔNG truyền proportions/bodyForm nên Test Rig chấm bằng
+// điểm chuẩn (trang Test Rig tự thừa nhận). Thay vì sửa từng caller,
+// measureTestRig TỰ ĐO dạng từ positions khi chưa có (1 chỗ sửa, mọi
+// trang hưởng): trục cổ/đầu thật, đảo chiều gập gối digitigrade,
+// floating không chân. Caller đã truyền proportions/bodyForm thì giữ
+// nguyên (không đo lại). Không đo được (< 60 verts) thì giữ hành vi cũ.
+// Sync/async dùng chung helper này nên 2 bản vẫn cho số giống hệt nhau.
+function ensureFormProps(input) {
+  if (!input) return input;
+  if ((input.proportions && input.proportions.measured) || input.bodyForm) return input;
+  const positions = input.positions || [];
+  if (positions.length < 180) return input;
+  try {
+    const triples = [];
+    for (let i = 0; i + 2 < positions.length; i += 3) triples.push([positions[i], positions[i + 1], positions[i + 2]]);
+    const props = measureBodyProportions(triples);
+    if (!props || !props.measured) return input;
+    const det = detectBodyForm(triples);
+    return { ...input, proportions: props, bodyForm: det || undefined };
+  } catch (e) { return input; }
+}
+
+// Xem ghi chú input ở đầu file: proportions/bodyForm chỉ thay đổi 3 thứ
+// (trục cổ/đầu thật, đảo chiều gập gối digitigrade, floating không chân);
+// ngưỡng POSE_P95_MAX / POSE_MAX_MAX và 8-test score KHÔNG đổi.
+const LEG_ROLES = ['thighL', 'thighR', 'calfL', 'calfR', 'footL', 'footR'];
+function formProps(input) {
+  if (!input) return null;
+  if (input.proportions && input.proportions.measured) return input.proportions;
+  if (input.bodyForm && typeof input.bodyForm === 'object' && input.bodyForm.proportions) return input.bodyForm.proportions;
+  return null;
+}
+function formOf(input) {
+  if (!input) return null;
+  const bf = input.bodyForm;
+  if (typeof bf === 'string') return bf;
+  if (bf && typeof bf === 'object') return bf.variantId || bf.form || null;
+  return null;
+}
+function isDigitigrade(input) {
+  const p = formProps(input);
+  if (p && (p.digitigradeScore ?? 0) >= 0.5) return true;
+  if (p && p.flags && p.flags.digitigrade) return true;
+  return formOf(input) === 'digitigrade';
+}
+function isFloating(input) {
+  return formOf(input) === 'floating';
+}
+function poseRotsForForm(pose, input) {
+  if (!isDigitigrade(input)) return pose.rots;
+  return pose.rots.map((r) => ((r.role === 'calfL' || r.role === 'calfR')
+    ? { ...r, angleDeg: -r.angleDeg } : r));
+}
+function calfFlipped(pose, input) {
+  return isDigitigrade(input) && pose.rots.some((r) => r.role === 'calfL' || r.role === 'calfR');
+}
+
 // ---------- neck/head surrounding geometry ----------
 // Same candidates + radius (0.05 m) as js/rig.js checkNeckHeadGeometry,
 // counted directly on the flat positions array.
+// proportions (khi có): điểm kiểm tra dịch theo trục cổ/đầu THẬT
+// (neckCheckAxis) — đầu chibi to / gù / cổ dài không bị đo sai trục.
+// Không có proportions = các điểm chuẩn cũ, bit-identical.
 function countVertsNearFlat(positions, point, radius = 0.05) {
   const r2 = radius * radius;
   let n = 0;
@@ -416,12 +505,16 @@ function countVertsNearFlat(positions, point, radius = 0.05) {
   }
   return n;
 }
-export function neckHeadCounts(positions, height) {
-  const neckPts = [[0, 0.80*height, 0], [0, 0.78*height, 0], [0, 0.82*height, 0]];
-  const headPts = [[0, 0.90*height, 0], [0, 0.88*height, 0], [0, 0.92*height, 0]];
+export function neckHeadCounts(positions, height, proportions = null) {
+  const axis = neckCheckAxis(proportions);
+  // Điểm cổ ở z = neckZ (nửa đường đầu→thân), điểm đầu ở z = headZ;
+  // bán kính cổ 0.05×H (trụ cổ mỏng), bán kính đầu = headR (vỏ cầu
+  // rỗng — điểm ở tâm đầu cách mặt vỏ một bán kính, 0.05H không chạm).
+  const neckPts = axis.neck.map((f) => [axis.x * height, f * height, (axis.neckZ ?? axis.z) * height]);
+  const headPts = axis.head.map((f) => [axis.x * height, f * height, axis.z * height]);
   return {
-    neckVertsNear: Math.max(...neckPts.map((pt) => countVertsNearFlat(positions, pt))),
-    headVertsNear: Math.max(...headPts.map((pt) => countVertsNearFlat(positions, pt))),
+    neckVertsNear: Math.max(...neckPts.map((pt) => countVertsNearFlat(positions, pt, 0.05 * height))),
+    headVertsNear: Math.max(...headPts.map((pt) => countVertsNearFlat(positions, pt, (axis.headR ?? 0.08) * height))),
   };
 }
 
@@ -432,6 +525,7 @@ export function neckHeadCounts(positions, height) {
 // null and are listed in `unmeasured` (the UI shows them as "ước tính" /
 // "không đo được" instead of a fake number).
 export function measureTestRig(input) {
+  input = ensureFormProps(input);
   const positions = input.positions || [];
   const n = Math.floor(positions.length / 3);
   const indices = input.indices || null;
@@ -449,7 +543,12 @@ export function measureTestRig(input) {
     if (positions[i + 1] > maxY) maxY = positions[i + 1];
   }
   const height = input.height != null ? input.height : (isFinite(maxY) ? maxY - minY : 1);
-  const feetMinY = input.feetMinY != null ? input.feetMinY : (isFinite(minY) ? minY : null);
+  // Dạng bay không chân: feetMinY = null (không trừ điểm oan ở test
+  // chân chạm đất — scoreTestRig cho 10/10 khi không đo được).
+  const floating = isFloating(input);
+  const feetMinY = floating ? null
+    : input.feetMinY != null ? input.feetMinY : (isFinite(minY) ? minY : null);
+  if (floating) unmeasured.push('feet-ground (floating form — no legs)');
 
   // ---- skin weights: real attributes, else nearest-bone, else none ----
   let weightFor = null;
@@ -512,7 +611,7 @@ export function measureTestRig(input) {
   // ---- neck/head geometry ----
   const nh = (input.neckVertsNear != null && input.headVertsNear != null)
     ? { neckVertsNear: input.neckVertsNear, headVertsNear: input.headVertsNear }
-    : neckHeadCounts(positions, height);
+    : neckHeadCounts(positions, height, formProps(input));
 
   // ---- main stretch (extreme pose; neighbor numbers feed the score) ----
   // Needs real weights: with no skin at all LBS is the identity, which
@@ -533,20 +632,24 @@ export function measureTestRig(input) {
   // ---- H5: 14 pose checks (reported separately, NOT added to the score) ----
   const poseSamplesCache = weightFor ? buildSamples(positions, weightFor, input.poseSampleCap || 4000) : [];
   const poseResults = POSES.map((pose) => {
+    if (floating && pose.rots.some((r) => LEG_ROLES.includes(r.role))) {
+      return { id: pose.id, label: pose.label, passed: null, p95: null, max: null, reason: 'not-applicable (floating form — no legs)' };
+    }
     if (!skinSource) {
       return { id: pose.id, label: pose.label, passed: false, p95: null, max: null, reason: 'no skin weights' };
     }
-    const { poseJoints, missingRole } = poseJointsFromRoles(pose.rots, jointPositions, mapping);
+    const { poseJoints, missingRole } = poseJointsFromRoles(poseRotsForForm(pose, input), jointPositions, mapping);
     if (!poseJoints) {
       return { id: pose.id, label: pose.label, passed: false, p95: null, max: null, reason: `missing bone for role ${missingRole}` };
     }
     const r = neighborRatiosGrid(poseSamplesCache, poseSamples(poseSamplesCache, poseJoints));
     const passed = r.p95 != null && r.p95 <= POSE_P95_MAX && r.max != null && r.max <= POSE_MAX_MAX;
-    return { id: pose.id, label: pose.label, passed, p95: r.p95, max: r.max, reason: null };
+    return { id: pose.id, label: pose.label, passed, p95: r.p95, max: r.max, reason: null,
+      ...(calfFlipped(pose, input) ? { signFlipped: true } : {}) };
   });
   const poseChecks = {
-    passed: poseResults.filter((r) => r.passed).length,
-    total: POSES.length,
+    passed: poseResults.filter((r) => r.passed === true).length,
+    total: poseResults.filter((r) => r.passed !== null).length,
     results: poseResults,
   };
 
@@ -571,6 +674,7 @@ export function measureTestRig(input) {
 // Progress units (total 23): skin 4, joints-inside 2, symmetry+neck 1,
 // extreme stretch 2, poses 1 each x 14. onProgress(done, total, label).
 export async function measureTestRigAsync(input, { onProgress = null, signal = null, yieldFn = null } = {}) {
+  input = ensureFormProps(input);
   const yieldStep = yieldFn || (() => new Promise((r) => setTimeout(r, 0)));
   const total = 23;
   let done = 0;
@@ -592,7 +696,10 @@ export async function measureTestRigAsync(input, { onProgress = null, signal = n
     if (positions[i + 1] > maxY) maxY = positions[i + 1];
   }
   const height = input.height != null ? input.height : (isFinite(maxY) ? maxY - minY : 1);
-  const feetMinY = input.feetMinY != null ? input.feetMinY : (isFinite(minY) ? minY : null);
+  const floating = isFloating(input);
+  const feetMinY = floating ? null
+    : input.feetMinY != null ? input.feetMinY : (isFinite(minY) ? minY : null);
+  if (floating) unmeasured.push('feet-ground (floating form — no legs)');
 
   // ---- skin weights (same 3 branches as the sync version) ----
   checkCancel();
@@ -664,7 +771,7 @@ export async function measureTestRigAsync(input, { onProgress = null, signal = n
   if (sym == null) unmeasured.push('symmetry (no left/right bone pair found)');
   const nh = (input.neckVertsNear != null && input.headVertsNear != null)
     ? { neckVertsNear: input.neckVertsNear, headVertsNear: input.headVertsNear }
-    : neckHeadCounts(positions, height);
+    : neckHeadCounts(positions, height, formProps(input));
   done += 1;
   report('Đã đo đối xứng + cổ/đầu');
   await yieldStep();
@@ -696,24 +803,27 @@ export async function measureTestRigAsync(input, { onProgress = null, signal = n
     const pose = POSES[pi];
     report(`Đang đo tư thế ${pi + 1}/14: ${pose.label}`);
     await yieldStep();
-    if (!skinSource) {
+    if (floating && pose.rots.some((r) => LEG_ROLES.includes(r.role))) {
+      poseResults.push({ id: pose.id, label: pose.label, passed: null, p95: null, max: null, reason: 'not-applicable (floating form — no legs)' });
+    } else if (!skinSource) {
       poseResults.push({ id: pose.id, label: pose.label, passed: false, p95: null, max: null, reason: 'no skin weights' });
     } else {
-      const { poseJoints, missingRole } = poseJointsFromRoles(pose.rots, jointPositions, mapping);
+      const { poseJoints, missingRole } = poseJointsFromRoles(poseRotsForForm(pose, input), jointPositions, mapping);
       if (!poseJoints) {
         poseResults.push({ id: pose.id, label: pose.label, passed: false, p95: null, max: null, reason: `missing bone for role ${missingRole}` });
       } else {
         const r = neighborRatiosGrid(poseSamplesCache, poseSamples(poseSamplesCache, poseJoints));
         const passed = r.p95 != null && r.p95 <= POSE_P95_MAX && r.max != null && r.max <= POSE_MAX_MAX;
-        poseResults.push({ id: pose.id, label: pose.label, passed, p95: r.p95, max: r.max, reason: null });
+        poseResults.push({ id: pose.id, label: pose.label, passed, p95: r.p95, max: r.max, reason: null,
+          ...(calfFlipped(pose, input) ? { signFlipped: true } : {}) });
       }
     }
     done += 1;
     report(`Đã đo tư thế ${pi + 1}/14: ${pose.label}`);
   }
   const poseChecks = {
-    passed: poseResults.filter((r) => r.passed).length,
-    total: POSES.length,
+    passed: poseResults.filter((r) => r.passed === true).length,
+    total: poseResults.filter((r) => r.passed !== null).length,
     results: poseResults,
   };
 

@@ -49,8 +49,12 @@
 // - Elbow/knee/hand/foot bones have no key in the 7-key model, so their
 //   motion is not played (same as procedural clips, which never move them).
 //   The limitation is stated in UI + docs; a later phase may add full-chain
-//   playback. The original parsed tracks are NOT kept in the record — the
-//   converted tracks are the clip.
+//   playback. The converted tracks ARE the clip — BUT the original parsed
+//   channels are also kept on the record as `sourceChannels` (bone, type,
+//   keyframes, amplitude, converted/dropped + reason) and counted as
+//   `sourceChannelCount`, so the UI shows the true channel count (boss1
+//   Walk: 66 channels, not the 10 converted tracks) and no dropped
+//   channel is ever silent again. See docs/BOSS1-WALK-TRACK-COUNT.md.
 // - The Hips position track becomes a 'hips' y-translation track (unit 'm',
 //   values relative to the rest Y) — the viewer only applies 'm' to
 //   position.y, and the exporter skips 'm' tracks (same as procedural).
@@ -61,7 +65,7 @@
 //   automatic REVIEW for kind — coverage / High-warning rules apply).
 import { ROLES, autoMap } from './mapping.js';
 import {
-  quatMultiply, quatInverse, quatToEulerXYZ, resampleTrackValues,
+  quatMultiply, quatInverse, quatNormalize, quatToEulerXYZ, resampleTrackValues,
 } from './clip-tracks.js';
 
 export const KEY_TO_ROLE = {
@@ -75,6 +79,17 @@ export const ROLE_TO_KEY = {
 // Spine-chain roles, in parent -> child order. Their rotations are composed
 // into the single 'spine' playback key.
 export const SPINE_CHAIN_ROLES = ['spine', 'spine2', 'chest', 'upperChest'];
+
+// Roles whose quaternion tracks reach the 7-key playback output: the six
+// single-bone keys (hips/armL/armR/legL/legR/head) + the spine chain
+// (composed into one 'spine' key). Any other role (neck, shoulder, foreArm,
+// hand, calf, foot, toe) has no playback key by design — its tracks are
+// listed in `sourceChannels` as dropped/'no-playback-key' with their
+// amplitude, never silently lost.
+export const PLAYBACK_ROLES = new Set([
+  'hips', 'spine', 'spine2', 'chest', 'upperChest',
+  'upperArmL', 'upperArmR', 'thighL', 'thighR', 'head',
+]);
 
 const IDENTITY_QUAT = [0, 0, 0, 1];
 const ROUND = (v, d = 3) => Math.round(v * 10 ** d) / 10 ** d;
@@ -103,7 +118,34 @@ export function sourceBoneToRole(boneName) {
     bestIdx = idx;
     best = r.id;
   }
-  return best;
+  if (best) return best;
+  // Fallback (BOSS1-WALK-FIX): Blender/Rigify dot names ('UpperArm.L',
+  // 'LowerLeg.R', 'Shoulder.L'). Exact aliases are Mixamo/Standard64 style
+  // ('LeftArm', 'upper_arm.L'), so a Blender export matched NOTHING and
+  // boss1 Walk lost 28 deg of arm swing + 44 deg of thigh swing at import
+  // (22 bones -> only 5 roles -> 10 converted tracks). Normalising
+  // (lowercase, separators stripped) matches 'UpperArm.L' to alias
+  // 'upper_arm.L', 'Shoulder.L' to 'shoulder.L', 'Foot.L' to 'foot.L';
+  // the two Rigify prefixes below cover names with no alias at all
+  // ('UpperLeg.L' IS the thigh, 'LowerLeg.L' the calf). Exact matches
+  // above always win, so Mixamo behaviour is unchanged. NOTE (cập nhật
+  // 2026-12-01, sau fix builder 1): autoMap() trong js/mapping.js giờ cũng
+  // chuẩn hóa tên 2 tầng (exact trước, normalizeBoneName sau) + alias
+  // Blender, nên `sourceMapping` không còn under-report Blender skeletons
+  // (boss1 strict 21/23) — fallback ở đây giữ lại cho nhất quán.
+  const norm = (s) => String(s).replace(/^mixamorig:?/, '').toLowerCase().replace(/[^a-z0-9]/g, '');
+  const nBase = norm(base);
+  let nBest = null, nBestIdx = Infinity;
+  for (const r of ROLES) {
+    const idx = r.aliases.map((a) => norm(a)).indexOf(nBase);
+    if (idx < 0 || idx >= nBestIdx) continue;
+    nBestIdx = idx;
+    nBest = r.id;
+  }
+  if (nBest) return nBest;
+  const m = /^(upperleg|lowerleg)([lr])$/.exec(nBase);
+  if (m) return (m[1] === 'upperleg' ? 'thigh' : 'calf') + (m[2] === 'l' ? 'L' : 'R');
+  return null;
 }
 
 function lookupRest(restPose, boneName) {
@@ -142,6 +184,37 @@ function relativeEulerTracks(track, rest, t0) {
     xs.push(ROUND(ex)); ys.push(ROUND(ey)); zs.push(ROUND(ez));
   }
   return { times, xs, ys, zs };
+}
+
+// Amplitude of one source channel, measured against its FIRST keyframe:
+// rotation -> max angular deviation in degrees; translation -> max
+// displacement in mm; scale -> max |s - 1| (unitless). Used for the
+// `sourceChannels` listing so a dropped channel's real motion is visible.
+function trackAmplitude(t) {
+  if (t.property === 'quaternion' && t.values.length >= 4) {
+    const q0 = quatNormalize([t.values[0], t.values[1], t.values[2], t.values[3]]);
+    let max = 0;
+    for (let i = 0; i + 3 < t.values.length; i += 4) {
+      const q = quatNormalize([t.values[i], t.values[i + 1], t.values[i + 2], t.values[i + 3]]);
+      const d = Math.min(1, Math.abs(q[0] * q0[0] + q[1] * q0[1] + q[2] * q0[2] + q[3] * q0[3]));
+      max = Math.max(max, (2 * Math.acos(d) * 180) / Math.PI);
+    }
+    return { value: ROUND(max, 1), unit: 'deg' };
+  }
+  if (t.property === 'position' && t.values.length >= 3) {
+    const p0 = [t.values[0], t.values[1], t.values[2]];
+    let max = 0;
+    for (let i = 0; i + 2 < t.values.length; i += 3) {
+      max = Math.max(max, Math.hypot(t.values[i] - p0[0], t.values[i + 1] - p0[1], t.values[i + 2] - p0[2]));
+    }
+    return { value: ROUND(max * 1000, 1), unit: 'mm' };
+  }
+  if (t.property === 'scale' && t.values.length) {
+    let max = 0;
+    for (const v of t.values) max = Math.max(max, Math.abs(v - 1));
+    return { value: ROUND(max, 3), unit: '' };
+  }
+  return { value: null, unit: '' };
 }
 
 function pushAxisTracks(out, key, rel) {
@@ -225,6 +298,30 @@ function convertAnimation(anim, ai, ctx) {
   const { fileName, restPose, sourceBones, sourceMapping, targetMapping, usedIds, boneToRole } = ctx;
   const warnings = [];
   const tracks = mergeDuplicateBoneTracks(normalizeTracks(anim), warnings);
+  // Source-channel inventory (BOSS1-WALK-FIX): one record per channel in
+  // the file, BEFORE conversion — bone, type, keyframes, amplitude, and
+  // whether it reached the converted tracks + why not. The converted
+  // tracks below are unchanged; this only records what conversion did
+  // with every input channel.
+  const channelInfo = new Map();
+  for (const t of tracks) {
+    const amp = trackAmplitude(t);
+    channelInfo.set(t, {
+      bone: t.nodeName,
+      type: t.property === 'quaternion' ? 'rotation'
+        : t.property === 'position' ? 'translation'
+        : t.property === 'scale' ? 'scale' : t.property,
+      keyframes: t.times.length,
+      amplitude: amp.value,
+      amplitudeUnit: amp.unit,
+      status: 'dropped',
+      reason: 'unmapped-bone',
+    });
+  }
+  const setStatus = (t, status, reason) => {
+    const c = channelInfo.get(t);
+    if (c) { c.status = status; c.reason = reason; }
+  };
   const fileBase = fileName.replace(/\.(fbx|glb|gltf|bvh)$/i, '');
   const animName = (anim.name && String(anim.name).trim()) || `${fileBase} #${ai + 1}`;
   let baseId = `mocap-${slugify(fileBase)}-${slugify(animName)}`;
@@ -241,14 +338,17 @@ function convertAnimation(anim, ai, ctx) {
     trackBones.add(t.nodeName);
     const role = boneToRole(t.nodeName);
     if (t.property === 'quaternion') {
-      if (!role) { ignoredTracks++; continue; }
-      if (t.values.length % 4 !== 0) { ignoredTracks++; continue; }
+      if (!role) { ignoredTracks++; setStatus(t, 'dropped', 'unmapped-bone'); continue; }
+      if (t.values.length % 4 !== 0) { ignoredTracks++; setStatus(t, 'dropped', 'invalid-track'); continue; }
       if (t.times.length < 2) {
         ignoredTracks++;
+        setStatus(t, 'dropped', 'track-single-keyframe');
         warnings.push({ code: 'track-single-keyframe', detail: t.nodeName });
         continue;
       }
       usedTracks++;
+      setStatus(t, PLAYBACK_ROLES.has(role) ? 'converted' : 'dropped',
+        PLAYBACK_ROLES.has(role) ? 'playback-key' : 'no-playback-key');
       maxFrames = Math.max(maxFrames, t.times.length);
       const span = t.times[t.times.length - 1] - t.times[0];
       if (span > 0 && (!densest || (t.times.length - 1) / span > densest.rate)) {
@@ -259,10 +359,15 @@ function convertAnimation(anim, ai, ctx) {
     } else if (t.property === 'position') {
       if (role === 'hips' && !posTrack) {
         posTrack = t; posBone = t.nodeName; usedTracks++;
+        setStatus(t, 'converted', 'playback-key');
         maxFrames = Math.max(maxFrames, t.times.length);
-      } else ignoredTracks++;
+      } else {
+        ignoredTracks++;
+        setStatus(t, 'dropped', role === 'hips' ? 'duplicate-hips-position' : 'only-hips-position-played');
+      }
     } else {
       ignoredTracks++; // scale tracks and anything else: not animated here
+      setStatus(t, 'dropped', t.property === 'scale' ? 'scale-not-animated' : 'unsupported-property');
     }
   }
   if (!tracks.length) warnings.push({ code: 'no-tracks', detail: animName });
@@ -300,6 +405,11 @@ function convertAnimation(anim, ai, ctx) {
     if (!list.length) continue;
     if (list.length > 1) {
       warnings.push({ code: 'duplicate-role-bone', detail: `${role}: ${list.map((x) => x.bone).join(', ')} — used ${list[0].bone}` });
+      // Only the first bone's track reaches playback; the rest are dropped.
+      for (const extra of list.slice(1)) {
+        const tr = tracks.find((x) => x.nodeName === extra.bone && x.property === 'quaternion');
+        if (tr) setStatus(tr, 'dropped', 'duplicate-role-bone');
+      }
     }
     const tr = list[0];
     pushAxisTracks(outTracks, key, relativeEulerTracks(tr, restQuat(restPose, tr.bone, warnings), t0));
@@ -385,10 +495,15 @@ function convertAnimation(anim, ai, ctx) {
     unmappedSourceBones,
     rootMotion, rootMotionDisp,
     tracks: outTracks,
+    // True channel count of the file (BOSS1-WALK-FIX): the UI counts THIS,
+    // not the converted tracks. `sourceChannels` lists every input channel
+    // with its amplitude + converted/dropped status (see channelInfo above).
+    sourceChannelCount: tracks.length,
+    sourceChannels: tracks.map((t) => channelInfo.get(t)),
     targetBones,
     mappable: outTracks.length > 0,
     warnings,
-    stats: { sourceTracks: tracks.length, usedTracks, ignoredTracks, keyframes: maxFrames },
+    stats: { sourceTracks: tracks.length, usedTracks, ignoredTracks, keyframes: maxFrames, convertedTracks: outTracks.length },
   };
 }
 

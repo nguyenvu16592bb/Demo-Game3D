@@ -49,12 +49,19 @@ export function scoreTestRig(m) {
   add('neck-geometry', 'Neck/Head surrounding geometry', 10, neckOk ? 10 : 0, neckOk,
     'Critical', 'Add real solid neck geometry inside the mesh (hidden cylinder) — see docs/PHASES.md Phase 2.');
   // 7. Stretch p95 (max 15)
-  const p95 = m.stretchP95 == null ? 1 : m.stretchP95;
+  // BOSS1-TESTRIG65-FIX 2026-12-01: unmeasured stretch scores 0, NOT perfect.
+  // null used to default to 1.0 (perfect): on boss1 at mapping 5/23 the
+  // extreme pose cannot resolve upperArmL, so stretch was unmeasured and the
+  // rig got 30 free points (88; 58 with this fix alone, 68 with the
+  // symmetry fix in testrig-measure.js included) — the whole 88->65 drop.
+  // Unmeasured must fail, like weights/joints-inside/symmetry already do
+  // when null. (feet-ground null->10 stays: deliberate for floating forms.)
+  const p95 = m.stretchP95 == null ? Infinity : m.stretchP95;
   const p95Score = p95 <= 1.5 ? 15 : p95 <= 3 ? 15 * (3 - p95) / 1.5 : 0;
   add('stretch-p95', 'Pose deformation stretch (p95)', 15, p95Score, p95 <= 1.5,
     p95 > 3 ? 'High' : 'Medium', 'A few vertices stretch hard — check skin weights near the neck/core and helmet/horns.');
   // 8. Stretch max (max 15)
-  const mx = m.stretchMax == null ? 1 : m.stretchMax;
+  const mx = m.stretchMax == null ? Infinity : m.stretchMax;
   const mxScore = mx <= 2 ? 15 : mx <= 10 ? 15 * (10 - mx) / 8 : mx <= 50 ? 5 * (50 - mx) / 40 : 0;
   add('stretch-max', 'Pose deformation stretch (max)', 15, mxScore, mx <= 2,
     mx > 10 ? 'High' : 'Low', 'Isolated vertices stretch — usually added neck/core verts or props weighted to the wrong bone.');

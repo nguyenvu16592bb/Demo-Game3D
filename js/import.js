@@ -2,12 +2,33 @@
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { FBXLoader } from 'three/addons/loaders/FBXLoader.js';
+// BOSS1-DECODER-FIX (lỗi 12): GLB nén meshopt/Draco nhập thất bại vì GLTFLoader
+// trần không có decoder nào ("setMeshoptDecoder must be called before loading
+// compressed files"). MeshoptDecoder là module JS cùng bundle three; DRACOLoader
+// tải wasm/js từ CDN three 0.160.0 (cùng version với import map của các trang).
+// KTX2 texture: CHƯA hỗ trợ (không gắn KTX2Loader) — file dùng KTX2 vẫn lỗi.
+import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
+import { DRACOLoader } from 'three/addons/loaders/DRACOLoader.js';
+
+// GLTFLoader dùng chung, cấu hình decoder MỘT lần trước mọi lần parse.
+// (Không tạo loader mới mỗi lần nhập: DRACOLoader tạo worker pool riêng.)
+let _gltfLoader = null;
+export function getConfiguredGLTFLoader() {
+  if (_gltfLoader) return _gltfLoader;
+  const loader = new GLTFLoader();
+  loader.setMeshoptDecoder(MeshoptDecoder);
+  const draco = new DRACOLoader();
+  draco.setDecoderPath('https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/libs/draco/');
+  loader.setDRACOLoader(draco);
+  _gltfLoader = loader;
+  return loader;
+}
 
 export async function loadCharacterFile(file) {
   const buf = await file.arrayBuffer();
   let obj, animations = [];
   if (/\.glb$/i.test(file.name) || /\.gltf$/i.test(file.name)) {
-    const res = await new GLTFLoader().parseAsync(buf, '');
+    const res = await getConfiguredGLTFLoader().parseAsync(buf, '');
     obj = res.scene;
     animations = res.animations || [];
   } else if (/\.fbx$/i.test(file.name)) {

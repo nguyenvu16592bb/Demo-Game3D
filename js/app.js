@@ -4,12 +4,19 @@ import { PROFILES, generateRig, skinWeights, checkNeckHeadGeometry, parentOf } f
 import { ROLES, autoMap, applyManualFix } from './mapping.js';
 import { PACKS, getPack, getClip, searchClips, generateProceduralClip, clipSeamError, packJointsLabel } from './packs.js';
 import { generateRetarget, applySelected, exportableClips, mergeRetargetResults, batchRetargetSummary } from './retarget.js';
+// BOSS1-REVIEW-SCRUB (lỗi 7 + 9): pure REVIEW-preview + timeline-scrub
+// helpers — the playback mechanism itself (tick / advancePlaybackTime)
+// is error 3's and is reused, never rewritten.
+import { seekTimeFromFrac, sliderValueFromTime, formatTimeLabel, firstReviewClipId, isReviewClip, clipCardStatus, resolvePlayStartTime, bumpPlayGeneration } from './review-scrub.js';
 import { scoreTestRig } from './testrig.js';
 import { measureTestRig, measureTestRigAsync } from './testrig-measure.js';
 import { autoGenRig, measureClipPeak, weightForFromSkin, weightForFromSegments } from './rig-autogen.js';
 import { generateRigAI } from './rig-ai.js';
 import { computeNeckAutofix, canRigWithoutNeckFix } from './neck-autofix.js';
 import { runAutoRigPipeline, runBindOnly, restoreSkinSnapshot, createWeightPaintSession, createJointDragSession, collectCharacterMeshes, characterWorldBBox, recomputeSkinAndRebind, fullRebind, updateBonePositions, applyCalibrateOffset } from './auto-rig.js';
+// BOSS1-ACCURIG-FIX (lỗi 11): nối nút Hủy của thanh tiến độ vào Bone Heat
+// (js/auto-weights.js) — xem ensureProgressBar + onAutoRig/onBindMesh.
+import { requestBoneHeatCancel, clearBoneHeatCancel } from './auto-weights.js';
 import { createAccuRigWizard } from './accurig-wizard.js';
 import { adjustShoulders, canonicalHandJoints, replaceHandJoints, clipUsedBones, maskUnusedBones } from './accurig-core.js';
 import { applyCleanupFilters } from './cleanup-filters.js';
@@ -29,13 +36,23 @@ import { measureWeightsFix } from './autogen-weights.js';
 import { chooseLODLevelAsync, chooseTextureSetting } from './autogen-budget.js';
 import { locomotionParams, generateLocomotionClip, measureFootSlide } from './autogen-locomotion.js';
 import { autoGenFaceAndFingers } from './autogen-face.js';
-import { MASTER_STEPS, DEFORM_STEP, masterSteps, runRigbiendangStep, autoApplyDecision, createMasterPipeline } from './autogen-master.js';
+import { MASTER_STEPS, DEFORM_STEP, masterSteps, runRigbiendangStep, autoApplyDecision, createMasterPipeline, correctedSkinnedMeshCount, rigGateJoints } from './autogen-master.js';
 import { ProgressBar } from './progress-bar.js';
 import { scoreVideoSimilarity, fixRigWithMocap } from './video-similarity.js';
+// BOSS1-AUTOGEN89 (lỗi 9): phát clip trên rig ảo (không THREE bones) —
+// resolve role -> joint ảo + pose overlay; advancePlaybackTime là bước
+// thời gian wall-clock của lỗi 3, dùng lại, không viết lại.
+import { virtualBoneMap, poseVirtualJoints, virtualPlaybackDiag } from './virtual-playback.js';
+import { advancePlaybackTime } from './playback.js';
 import * as THREE from 'three';
 import { t, applyI18n } from './i18n.js';
 import { Viewer } from './viewer.js';
 import { loadCharacterFile } from './import.js';
+// BOSS1-BLEND-FIX (lỗi 5): .blend files cannot be loaded as characters —
+// the browser cannot decode .blend geometry/rig/animation. analyzeBlend
+// reads only what is really measurable (header, block list, ID names) and
+// the UI shows that info plus how to export GLB/FBX from Blender.
+import { analyzeBlend, BLEND_LIMITS } from './blend-import.js';
 import { exportCharacterGLB, buildManifest, downloadJson, downloadBlob } from './export.js';
 // === RIG EXTRA === (Rig nâng cao: IK/FK, 4 chân, chuẩn hoá, Blender, mirror, tư thế, preset, sức khoẻ, lò xo, root motion)
 import { CHAINS, detectChainStyle, applyIKToJoints, fkToIkPose, ikToFkPose } from './rig-ik.js';
@@ -63,7 +80,27 @@ let characterObj = null;      // THREE object
 let lastOverlayJoints = null; // generated-rig joints the overlay was built from (rebuild only on change)
 let procClips = new Map();    // clipId -> procedural clip
 let reviewConfirmed = false;
+// BOSS1-REVIEW-SCRUB (lỗi 7 + 9): scrubbed resume position, set by the
+// #timeline handler when the clip is stopped (viewer.playing is null
+// then, so there is no p.time to hold it) and consumed by previewClip()
+// — Phát resumes FROM the scrubbed position instead of restarting at 0.
+// {clipId, time} | null. Cleared by Stop / Phát lại (both mean "from 0").
+let pendingSeek = null;
+// BOSS1-AUTOGEN89 (lỗi 9): trạng thái phát trên RIG ẢO (generated rig,
+// không có THREE bones nên viewer.play() không có gì để xoay). Giữ riêng
+// khỏi viewer.playing: {clip, joints (tư thế nghỉ), mapping, time, loop,
+// speed, diag, lastPoseMs}. null = không phát ảo. Dừng khi rig đổi
+// (tick kiểm tra joints còn là rig hiện tại không).
+let virtualPlaying = null;
+// True while the user is dragging the timeline (pointer down until
+// release/change): syncTimelineUI() must not fight the drag by
+// overwriting the slider value from p.time mid-drag.
+let timelineScrubbing = false;
 let autoRigRunning = false;  // Auto Rig pipeline in flight (button disabled meanwhile)
+// BOSS1-ACCURIG-FIX (lỗi 11): lần chạy Auto Rig gần nhất có bị hủy giữa
+// chừng không (đọc bởi wizard AccuRIG để báo đúng "Đã hủy" thay vì
+// "Chưa chạy được" khi onAutoRig trả null sau khi hủy).
+let lastAutoRigCancelled = false;
 let bindRunning = false;     // standalone Bind in flight (button disabled meanwhile)
 let bindUndoSnapshot = null; // previous skin captured by the last Bind (1-time Undo)
 let paintSession = null;     // Weight Paint session (created lazily)
@@ -163,6 +200,7 @@ function renderClips() {
     const res = state.retargetResults.find((r) => r.clipId === c.id);
     const card = document.createElement('div');
     card.className = 'clip' + (sel ? ' selected' : '');
+    card.dataset.clipId = c.id; // BOSS1-REVIEW-SCRUB: card status sync ("Đang chạy")
     card.innerHTML = `
       <label><input type="checkbox" ${sel ? 'checked' : ''} data-clip="${c.id}"> ${c.name}</label>
       <span class="dur">${c.duration.toFixed(2)}s · ${c.kind} · ${t(lang(), 'clipProcedural')}</span>
@@ -204,12 +242,118 @@ function boneMapForPlayback() {
     }
   });
   const find = (name) => (name ? (skeletonBones.get(name) || characterObj.getObjectByName(name)) : null);
+  // BOSS1-WALK-FIX: a mapped role can still resolve to null — the role
+  // was left unmapped while the rig HAS the bone under a dotted/cased
+  // variant (boss1 'UpperArm.L' vs 'UpperArm_L'), or the stored name does
+  // not match the live bone name byte-for-byte. A null bone silently
+  // drops every track on that limb (Walk lost 4/5 tracks that way), so
+  // fall back to a normalised-name search over the REAL skeleton bones
+  // (strip non-alphanumerics, lowercase). Mapping data itself is never
+  // touched — this only repairs the playback wiring. Candidates are
+  // ordered most-specific first; direct mapped-name match always wins.
+  const norm = (s) => String(s || '').toLowerCase().replace(/[^a-z0-9]/g, '');
+  const allBones = [...skeletonBones.values()];
+  if (!allBones.length) characterObj.traverse((o) => { if (o.isBone) allBones.push(o); });
+  const normIndex = new Map();
+  for (const b of allBones) { const k = norm(b.name); if (!normIndex.has(k)) normIndex.set(k, b); }
+  const roleCandidates = {
+    hips: ['Hips', 'Pelvis'],
+    spine: ['Spine', 'Spine1'],
+    armL: ['UpperArm.L', 'UpperArmL', 'LeftArm'],
+    armR: ['UpperArm.R', 'UpperArmR', 'RightArm'],
+    foreArmL: ['LowerArm.L', 'LowerArmL', 'LeftForeArm', 'ForeArm.L'],
+    foreArmR: ['LowerArm.R', 'LowerArmR', 'RightForeArm', 'ForeArm.R'],
+    legL: ['UpperLeg.L', 'UpperLegL', 'LeftUpLeg', 'Thigh.L'],
+    legR: ['UpperLeg.R', 'UpperLegR', 'RightUpLeg', 'Thigh.R'],
+    calfL: ['LowerLeg.L', 'LowerLegL', 'LeftLeg', 'Calf.L'],
+    calfR: ['LowerLeg.R', 'LowerLegR', 'RightLeg', 'Calf.R'],
+    handL: ['Hand.L', 'HandL', 'LeftHand'],
+    handR: ['Hand.R', 'HandR', 'RightHand'],
+    shoulderL: ['Shoulder.L', 'ShoulderL', 'LeftShoulder'],
+    shoulderR: ['Shoulder.R', 'ShoulderR', 'RightShoulder'],
+    head: ['Head'],
+  };
+  const findRole = (role, mappedName) => {
+    const direct = find(mappedName);
+    if (direct) return direct;
+    for (const cand of roleCandidates[role] || []) {
+      const hit = normIndex.get(norm(cand));
+      if (hit) return hit;
+    }
+    return null;
+  };
   const m = state.mapping.map;
   return {
-    hips: find(m.hips), spine: find(m.spine),
-    armL: find(m.upperArmL), armR: find(m.upperArmR),
-    legL: find(m.thighL), legR: find(m.thighR), head: find(m.head),
+    hips: findRole('hips', m.hips), spine: findRole('spine', m.spine),
+    armL: findRole('armL', m.upperArmL), armR: findRole('armR', m.upperArmR),
+    foreArmL: findRole('foreArmL', m.foreArmL), foreArmR: findRole('foreArmR', m.foreArmR),
+    legL: findRole('legL', m.thighL), legR: findRole('legR', m.thighR),
+    calfL: findRole('calfL', m.calfL), calfR: findRole('calfR', m.calfR),
+    handL: findRole('handL', m.handL), handR: findRole('handR', m.handR),
+    shoulderL: findRole('shoulderL', m.shoulderL), shoulderR: findRole('shoulderR', m.shoulderR),
+    head: findRole('head', m.head),
   };
+}
+
+// ---------- BOSS1-AUTOGEN89 (lỗi 9): phát clip trên rig ảo ----------
+// Rig ảo không có THREE bones: boneMapForPlayback() trả toàn null, nên
+// Viewer.applyClipPose skip hết track (coverage 0 đã đo trên clip
+// monkform thật: 0/22) dù timeline vẫn chạy. Mesh mesh-only cũng không
+// có skin nên không thể biến dạng — phần nhìn thấy được là overlay rig
+// (dots + segments, viewer.setRigOverlay). Vì vậy phát ảo KHÔNG đi qua
+// viewer.play() (nó dereference .userData/.rotation trên bone — joint ảo
+// là dữ liệu thuần, đưa vào đó sẽ throw) mà tự giữ thời gian + pose
+// overlay theo clip bằng FK có sẵn (poseJointsAtTime). js/viewer.js
+// KHÔNG bị chạm: lệnh skip ở viewer.js:441 giữ nguyên cho đường THREE.
+function poseVirtualOverlayAt(time, force = false) {
+  const vp = virtualPlaying;
+  if (!vp || !viewer || !state.generatedRig) return;
+  const now = (typeof performance !== 'undefined' && performance.now) ? performance.now() : Date.now();
+  // setRigOverlay rebuild toàn bộ InstancedMesh mỗi lần gọi — pose tối đa
+  // ~15 fps cho đỡ churn, vẫn nhìn thấy chuyển động rõ.
+  if (!force && now - (vp.lastPoseMs || 0) < 66) return;
+  vp.lastPoseMs = now;
+  const posed = poseVirtualJoints(vp.joints, vp.clip, vp.mapping, time);
+  viewer.setRigOverlay(posed, state.character ? state.character.height : 1);
+}
+function startVirtualPlayback(procClip, { loop, speed, startAt = 0 }) {
+  stopVirtualPlayback();
+  if (viewer.playing) viewer.stop();
+  const joints = state.generatedRig.joints;
+  const mapping = state.mapping.map;
+  const diag = virtualPlaybackDiag(procClip, joints, mapping);
+  virtualPlaying = {
+    clip: procClip, joints, mapping,
+    time: Math.min(Math.max(startAt || 0, 0), procClip.duration),
+    loop, speed, diag, lastPoseMs: 0,
+  };
+  // Overlay phải đang hiện thì chuyển động mới thấy được (mặc định đã bật
+  // sau "Tạo bộ xương & Skin", nhưng user có thể đã tắt bằng nút Bộ xương).
+  state.rigOverlayOn = true;
+  viewer.setRigOverlayVisible(true);
+  poseVirtualOverlayAt(virtualPlaying.time, true);
+  // Nói rõ giới hạn thật: xương cử động, mesh đứng yên tới khi Bind.
+  toast(t(lang(), 'virtualPlaybackMeshNote'));
+}
+function stopVirtualPlayback() {
+  if (!virtualPlaying) return;
+  virtualPlaying = null;
+  if (viewer && state.generatedRig) {
+    viewer.setRigOverlay(state.generatedRig.joints, state.character ? state.character.height : 1);
+  }
+}
+// Một tick rAF cho phát ảo (nối vào chuỗi viewer.onTick ở init, sau
+// syncTimelineUI): tiến thời gian wall-clock như đường THREE (lỗi 3),
+// pose overlay, hết clip không lặp thì dừng + trả overlay về tư thế nghỉ.
+function tickVirtualPlayback(dt) {
+  const vp = virtualPlaying;
+  if (!vp) return;
+  if (!state.generatedRig || state.generatedRig.joints !== vp.joints) { stopVirtualPlayback(); return; }
+  const next = advancePlaybackTime(
+    { time: vp.time, duration: vp.clip.duration, speed: vp.speed, loop: vp.loop }, dt);
+  vp.time = next.time;
+  if (next.ended) { stopVirtualPlayback(); return; }
+  poseVirtualOverlayAt(vp.time);
 }
 
 function previewClip(packId, clipId) {
@@ -217,6 +361,12 @@ function previewClip(packId, clipId) {
   if (!r) return;
   const { clip: c, procClip: pc } = r;
   state.previewClipId = clipId;
+  // BOSS1-REVIEW-SCRUB (lỗi 7): record whether this preview IS the
+  // retargeted REVIEW playback (source tracks through the current
+  // target bone map — retarget.js returns status only, there is no
+  // baked clip) or an ordinary clip, so the browser re-check can tell
+  // the two apart instead of trusting the button label.
+  state.lastPreview = { clipId, review: isReviewClip(clipId, state.retargetResults), at: Date.now() };
   // Previewing a clip counts as choosing it for the Animation step.
   state.selectedClipIds.add(clipId);
   $('time-label').textContent = `0.00 / ${c.duration.toFixed(2)}s`;
@@ -232,12 +382,142 @@ function previewClip(packId, clipId) {
     // not lift/bounce. zeroHipsBob returns a copy — the clip record itself
     // is never mutated by playing it.
     const playable = c.footLock ? zeroHipsBob(pc) : pc;
-    viewer.play(playable, boneMapForPlayback(), { loop, speed });
+    // BOSS1-AUTOGEN89 (lỗi 9): rig ảo (không THREE bones) thì phát qua
+    // overlay (startVirtualPlayback) thay vì viewer.play() — viewer.play
+    // với bone map toàn null sẽ skip hết track mà không báo gì (coverage
+    // 0/22 đã đo). Chỉ đi đường ảo khi clip thật sự resolve được trên
+    // rig ảo (coverage > 0); clip lạ (vd. quadruped) thì giữ đường THREE
+    // cũ để không hồi quy.
+    const bm = boneMapForPlayback();
+    const hasThreeBones = Object.values(bm).some(Boolean);
+    const startAt = resolvePlayStartTime({ clipId, pendingSeek });
+    if (!hasThreeBones && state.generatedRig && !state.autoRigBound
+      && virtualPlaybackDiag(playable, state.generatedRig.joints, state.mapping.map).coverage > 0) {
+      pendingSeek = null;
+      startVirtualPlayback(playable, { loop, speed, startAt });
+    } else {
+      stopVirtualPlayback();
+      viewer.play(playable, bm, { loop, speed });
+      // BOSS1-REVIEW-SCRUB (lỗi 9): resume from the scrubbed position
+      // when the user dragged the timeline before pressing Phát — 0 when
+      // there is no pending seek for this clip (fresh play restarts at 0).
+      // viewer.play() already resumes from a seek stored inside the
+      // viewer (same clip id); this covers the seek made before ANY play,
+      // when the viewer had no lastPlayed to remember it.
+      if (startAt > 0) viewer.seekTo(startAt);
+      pendingSeek = null;
+    }
   } else {
     toast(t(lang(), 'previewNeedsMapping'));
   }
   renderSteps();
   renderClips();
+}
+
+// BOSS1-REVIEW-SCRUB (lỗi 7): the REVIEW dialog's preview button.
+// generateRetarget() returns status only, so the "retargeted clip" is
+// the source clip's tracks played through the CURRENT target bone map
+// — exactly what previewClip() does. The dialog is modal, so it must
+// CLOSE first (otherwise the viewport behind it stays covered and the
+// user cannot see the mesh); the user gets back to Accept via Apply
+// Selected, which re-opens the dialog while reviewConfirmed is false.
+function onPreviewReview() {
+  const clipId = firstReviewClipId(state.retargetResults);
+  if (!clipId) { toast(t(lang(), 'reviewNoReview')); return; }
+  $('review-dialog').close();
+  state.reviewPreviewedClipId = clipId;
+  // The clip may live in a pack other than the currently selected one
+  // (user switched packs after Generate); find its pack so resolveClip
+  // does not look it up in the wrong pack.
+  let packId = state.selectedPackId;
+  for (const p of PACKS) { if (getClip(p.id, clipId)) { packId = p.id; break; } }
+  previewClip(packId, clipId);
+}
+
+// BOSS1-REVIEW-SCRUB (lỗi 9): timeline + card-status sync.
+// syncTimelineUI() runs EVERY rAF tick (viewer.onTick chain, installed
+// in init — chained after the deform guard's handler, never replacing
+// it) so the knob moves with p.time even when the 100 ms interval is
+// throttled; the interval below keeps calling it as a fallback. While
+// the user drags the slider (timelineScrubbing) the slider value is
+// left alone — overwriting it from p.time mid-drag is what made the
+// knob fight the drag — but the label still follows the scrub.
+function syncTimelineUI() {
+  const tl = $('timeline'), label = $('time-label');
+  if (!tl || !label || !viewer) return;
+  const p = viewer.playing;
+  if (p) {
+    label.textContent = formatTimeLabel(p.time, p.clip.duration);
+    if (!timelineScrubbing) tl.value = String(sliderValueFromTime(p.time, p.clip.duration));
+    return;
+  }
+  // BOSS1-AUTOGEN89 (lỗi 9): timeline cũng chạy theo phát ảo.
+  if (virtualPlaying) {
+    label.textContent = formatTimeLabel(virtualPlaying.time, virtualPlaying.clip.duration);
+    if (!timelineScrubbing) tl.value = String(sliderValueFromTime(virtualPlaying.time, virtualPlaying.clip.duration));
+    return;
+  }
+  if (pendingSeek && state.previewClipId === pendingSeek.clipId) {
+    const r = resolveClip(null, state.previewClipId);
+    if (r) {
+      label.textContent = formatTimeLabel(pendingSeek.time, r.clip.duration);
+      if (!timelineScrubbing) tl.value = String(sliderValueFromTime(pendingSeek.time, r.clip.duration));
+    }
+  }
+}
+
+// Card status: the playing clip's ".res" reads "Đang chạy"
+// (i18n clipPlaying); every other card keeps its retarget status (or
+// "Chưa chạy"). Called from the 100 ms interval, not every frame —
+// text churn every frame is pointless. renderClips() rebuilds the
+// cards from the retarget status, so this re-applies after each render.
+function syncClipCardStatus() {
+  const p = viewer ? viewer.playing : null;
+  // BOSS1-AUTOGEN89 (lỗi 9): thẻ clip đang phát ảo cũng đọc "Đang chạy".
+  const playingId = p ? (state.previewClipId || p.clip.id)
+    : virtualPlaying ? (state.previewClipId || virtualPlaying.clip.id) : null;
+  document.querySelectorAll('.clip').forEach((card) => {
+    const res = card.querySelector('.res');
+    const id = card.dataset ? card.dataset.clipId : null;
+    if (!res || !id) return;
+    const r = state.retargetResults.find((x) => x.clipId === id);
+    const st = clipCardStatus({ clipId: id, playingClipId: playingId, isPlaying: !!(p || virtualPlaying), result: r });
+    res.textContent = st === 'playing' ? t(lang(), 'clipPlaying') : st === 'notRun' ? t(lang(), 'notRun') : st;
+  });
+}
+
+// BOSS1-REVIEW-SCRUB (lỗi 9): the ONE scrub entry point — slider
+// input/change and the Home/End keys all come here. frac is the
+// slider fraction (0..1). SEEK IS REAL: viewer.seekTo(t) sets p.time
+// (or the stopped resume point) AND poses the mesh at frame t
+// immediately, so label + pose change whether playing or stopped;
+// the label is updated here too, not left to the next tick.
+function scrubToTimeline(frac) {
+  const r = resolveClip(null, state.previewClipId);
+  const dur = (r && r.clip && r.clip.duration)
+    || (viewer && viewer.playing && viewer.playing.clip.duration)
+    || (virtualPlaying && virtualPlaying.clip.duration) || 0;
+  if (!(dur > 0)) return;
+  const t = seekTimeFromFrac(frac, dur);
+  // BOSS1-AUTOGEN89 (lỗi 9): tua khi đang phát ảo thì pose overlay tại
+  // frame đó (không qua viewer.seekTo — viewer không có phát ảo để tua).
+  if (virtualPlaying) {
+    virtualPlaying.time = t;
+    poseVirtualOverlayAt(t, true);
+    pendingSeek = { clipId: state.previewClipId, time: t };
+    const label = $('time-label');
+    if (label) label.textContent = formatTimeLabel(t, dur);
+    syncClipCardStatus();
+    return;
+  }
+  const applied = viewer ? viewer.seekTo(t) : null;
+  // seekTo() returns null only when nothing has ever played (no
+  // lastPlayed to pose from); keep the seek pending in app state so
+  // the next Phát still resumes from it.
+  pendingSeek = { clipId: state.previewClipId, time: applied == null ? t : applied };
+  const label = $('time-label');
+  if (label) label.textContent = formatTimeLabel(pendingSeek.time, dur);
+  syncClipCardStatus();
 }
 
 // ---------- mocap library ("Mocap của tôi", session-only) ----------
@@ -277,6 +557,7 @@ function renderMocapLibrary() {
     const res = state.retargetResults.find((r) => r.clipId === c.id);
     const card = document.createElement('div');
     card.className = 'clip' + (sel ? ' selected' : '') + (c.mappable ? '' : ' disabled');
+    card.dataset.clipId = c.id; // BOSS1-REVIEW-SCRUB: card status sync ("Đang chạy")
     // File-derived names go through textContent (never innerHTML).
     const label = document.createElement('label');
     const cb = document.createElement('input');
@@ -292,7 +573,7 @@ function renderMocapLibrary() {
     const meta = document.createElement('span');
     meta.className = 'dur';
     meta.textContent = t(lang(), 'mocap.meta', {
-      file: c.sourceFile || '—', duration: c.duration.toFixed(2), tracks: c.tracks.length,
+      file: c.sourceFile || '—', duration: c.duration.toFixed(2), tracks: c.sourceChannelCount ?? c.tracks.length,
       joints: c.sourceJointCount ?? '—', fps: c.fps ?? '—',
     });
     const st = document.createElement('span');
@@ -386,8 +667,17 @@ function renderMocapLibrary() {
     // `.length` of undefined (the crash that surfaced once targetBones
     // was fixed: the render assumed every library clip is an importMocap
     // record).
-    const mappedRoles = c.mappedRoles || [];
-    const unmappedRoles = c.unmappedRoles || [];
+    // BOSS1-WALK-FIX: the Map line reads the CURRENT character mapping,
+    // not the import-time snapshot stored on the clip (c.mappedRoles):
+    // after a manual fix the card must show the new count. Retarget uses
+    // state.mapping for every clip, so the card shows its coverage.
+    // No mapping yet -> fall back to the stored import-time values.
+    const mappedRoles = state.mapping
+      ? ROLES.filter((r) => state.mapping.map[r.id]).map((r) => r.id)
+      : (c.mappedRoles || []);
+    const unmappedRoles = state.mapping
+      ? ROLES.filter((r) => !state.mapping.map[r.id]).map((r) => r.id)
+      : (c.unmappedRoles || []);
     mapLine.textContent = t(lang(), 'mocap.mapped', {
       mapped: mappedRoles.length, roles: mappedRoles.join(', ') || '—',
     }) + (unmappedRoles.length ? ` · ${t(lang(), 'mocap.unmapped', { roles: unmappedRoles.join(', ') })}` : '');
@@ -443,6 +733,59 @@ function renderMocapLibrary() {
     // Inline clip editor (M2), shown under the card being edited.
     if (editingMocapId === c.id) list.appendChild(buildMocapEditor(c));
   }
+  renderTrackTable();
+}
+
+// ---------- BOSS1-WALK-FIX: track table of the selected mocap clip ----------
+// Shows EVERY source channel of the clip (not just the converted 7-key
+// tracks): bone, type, keyframes, amplitude, converted/dropped + reason.
+// Only the selected mocap clip (previewed, or the single checked one);
+// hidden otherwise. Called from renderMocapLibrary(), which renderClips()
+// runs after every selection/preview change — no other hook needed.
+// Pure DOM (textContent only — bone names come from files); no layout
+// change elsewhere. The table lives in #track-table-wrap (main column,
+// tools/animation.html) with its own horizontal scroll, so it cannot
+// overflow or cover buttons at 390/768/1280/1919px.
+function renderTrackTable() {
+  const wrap = $('track-table-wrap');
+  if (!wrap) return;
+  const clipId = state.previewClipId
+    || (state.selectedClipIds.size === 1 ? [...state.selectedClipIds][0] : null);
+  const c = clipId ? state.mocapClips.find((x) => x.id === clipId) : null;
+  const rows = c && Array.isArray(c.sourceChannels) ? c.sourceChannels : null;
+  if (!c || !rows || !rows.length) { wrap.hidden = true; return; }
+  const L = lang();
+  $('track-table-title').textContent = t(L, 'mocap.trackTable.title', {
+    name: c.name, n: c.sourceChannelCount ?? rows.length, converted: c.tracks.length,
+  });
+  const body = $('track-table-body');
+  body.innerHTML = '';
+  for (const ch of rows) {
+    const tr = document.createElement('tr');
+    const bone = document.createElement('td');
+    bone.textContent = String(ch.bone).replace(/^mixamorig:?/, '');
+    const type = document.createElement('td');
+    const typeKey = `mocap.trackTable.${ch.type}`;
+    const typeLabel = t(L, typeKey);
+    type.textContent = typeLabel === typeKey ? String(ch.type) : typeLabel;
+    const keys = document.createElement('td');
+    keys.textContent = String(ch.keyframes);
+    const amp = document.createElement('td');
+    amp.textContent = ch.amplitude == null ? '—'
+      : (ch.amplitudeUnit ? `${ch.amplitude}${ch.amplitudeUnit}` : String(ch.amplitude));
+    const st = document.createElement('td');
+    if (ch.status === 'converted') {
+      st.textContent = t(L, 'mocap.trackTable.converted');
+    } else {
+      const reasonKey = `mocap.trackTable.r.${ch.reason || 'unmapped-bone'}`;
+      const reasonLabel = t(L, reasonKey);
+      st.textContent = t(L, 'mocap.trackTable.dropped')
+        + (reasonLabel === reasonKey ? '' : ` (${reasonLabel})`);
+    }
+    tr.append(bone, type, keys, amp, st);
+    body.appendChild(tr);
+  }
+  wrap.hidden = false;
 }
 
 // M6 results panel for one video/camera mocap clip (rendered under its
@@ -805,8 +1148,19 @@ async function onMocapImport(files) {
   const batch = list.length > 1;
   let batchClips = 0;
   const batchFailed = [];
-  for (const file of list) {
+  // BOSS1-FBX-FIX (lỗi 7): same synchronous-parse progress bar as the
+  // character import — one bar for the whole batch, real fraction
+  // (files done / files total), label = file being read. See onImportFile.
+  const bar = ensureProgressBar('fbx-mocap-import', $('btn-mocap-import'), { cancellable: false });
+  bar.start(list.length, t(lang(), 'fbx.mocapProgress', { file: (list[0] && list[0].name) || '' }));
+  await new Promise((r) => setTimeout(r, 30)); // let the bar paint
+  for (let fi = 0; fi < list.length; fi++) {
+    const file = list[fi];
+    bar.setProgress(fi, list.length, t(lang(), 'fbx.mocapProgress', { file: file.name }));
     try {
+      // BOSS1-BLEND-FIX: a .blend carries no importable mocap animation —
+      // show the info panel instead of failing in loadCharacterFile.
+      if (isBlendFile(file)) { await onBlendFile(file); continue; }
       let parsed, fuzzy = [];
       if (/\.bvh$/i.test(file.name)) {
         const bvh = parseBVH(await file.text(), file.name);
@@ -816,7 +1170,12 @@ async function onMocapImport(files) {
         const { object, stats, animations } = await loadCharacterFile(file);
         if (!animations.length) {
           if (batch) { batchFailed.push(file.name); continue; }
-          toast(t(lang(), 'mocap.noAnim', { file: file.name }));
+          // BOSS1-FBX-FIX (lỗi 7): a character FBX (mesh + skeleton, no
+          // motion) is the common case here — measured on 9 of 15 swept
+          // files. Say it is a character file and point at a motion file
+          // instead of the bare "no animations" line.
+          if (/\.fbx$/i.test(file.name)) toast(t(lang(), 'fbx.mocapNoAnim', { file: file.name }));
+          else toast(t(lang(), 'mocap.noAnim', { file: file.name }));
           continue;
         }
         const restPose = {};
@@ -855,6 +1214,13 @@ async function onMocapImport(files) {
         if (res.failed.length) batchFailed.push(`${file.name} (${res.failed.map((f) => f.name).join(', ')})`);
       } else if (res.failed.length) {
         toast(t(lang(), 'mocap.importPartial', { n: res.imported, file: file.name, failed: res.failed.map((f) => f.name).join(', ') }));
+      } else if (res.clips.length && res.clips.every((c) => (c.tracks || []).length <= 1)) {
+        // BOSS1-FBX-FIX (lỗi 7): a 1-keyframe "animation" (measured on the
+        // Mixamo 7700 file: 1 clip "mixamo.com", 35 source channels, 1
+        // track) is a static bind pose, not motion — "Đã nhập 1 clip"
+        // alone misleads the user into thinking the FBX import is broken
+        // when the clip plays nothing.
+        toast(t(lang(), 'fbx.mocapStatic', { n: res.imported, file: file.name }));
       } else {
         toast(t(lang(), 'mocap.importOk', { n: res.imported, file: file.name }));
       }
@@ -869,6 +1235,7 @@ async function onMocapImport(files) {
       ? t(lang(), 'mocap.batchPartial', { n: batchClips, f: list.length, e: batchFailed.length, names: batchFailed.join('; ') })
       : t(lang(), 'mocap.batchOk', { n: batchClips, f: list.length }));
   }
+  bar.complete();
   renderSteps(); renderClips();
 }
 
@@ -1408,6 +1775,9 @@ async function onVideomocapAutogen() {
   if (cancelBtn) cancelBtn.hidden = false;
   syncVideomocapAutogenButton();
   let lastSimilarityFull = null;
+  // BOSS1-AUTOGEN89 (lỗi 8): bước đang chạy khi lỗi ném — để câu lỗi ghi
+  // rõ bước (vd. "ở bước Kiểm tra biến dạng") thay vì chỉ "Auto Gen lỗi".
+  let lastAutogenStep = null;
   try {
     const { clip, receipt } = await runVideoMocapAutoGen({
       source,
@@ -1423,6 +1793,7 @@ async function onVideomocapAutogen() {
       checkSimilarity: (pc) => { const r = checkSimilarityForAutogen(pc); lastSimilarityFull = r; return r; },
       signal: controller.signal,
     }, (s) => {
+      lastAutogenStep = s;
       updateVideomocapAutogenBar(s);
       if (s.id === 'extract' && s.detail && s.detail.frac != null) {
         // Live extraction detail (%, ETA, model/delegate) on the camera
@@ -1487,8 +1858,16 @@ async function onVideomocapAutogen() {
       toast(t(lang(), 'mocap.noPoseFrames'));
     } else {
       const msg = err && err.code ? videoErrorText(err) : (err ? err.message : '');
-      if (statusEl) statusEl.textContent = t(lang(), 'videomocapAutogen.failed', { reason: msg });
-      toast(t(lang(), 'videomocapAutogen.failed', { reason: msg }));
+      // BOSS1-AUTOGEN89 (lỗi 8): lỗi hiện ĐẦY ĐỦ message + bước đang chạy
+      // ("Auto Gen lỗi ở bước Kiểm tra biến dạng: Cannot read properties
+      // of null (reading 'map')"). Dòng status là <p> thường (không cắt
+      // ellipsis như .apb-label) và toast cũng wrap — message không còn
+      // bị cắt ở "Cannot read properties...".
+      const failText = lastAutogenStep
+        ? t(lang(), 'videomocapAutogen.failedStep', { step: t(lang(), `videomocapAutogen.stepName.${lastAutogenStep.id}`), reason: msg })
+        : t(lang(), 'videomocapAutogen.failed', { reason: msg });
+      if (statusEl) statusEl.textContent = failText;
+      toast(failText);
     }
   } finally {
     videoAutogenRunning = false;
@@ -1677,11 +2056,25 @@ function renderInspector() {
       <p class="muted">${t(lang(), 'validationTechNote')}</p>`;
   } else {
     const tr = state.testRig;
+    // BOSS1-WALK-FIX: a pose-check failure caused only by a bone missing
+    // at Test Rig time follows the CURRENT mapping, not the snapshot
+    // from when the test ran — a role fixed manually afterwards is no
+    // longer missing. Render-time only (state.poseChecks untouched);
+    // the measured score/issues line above stays as measured.
+    const poseMissingRole = (r) => {
+      const m = /^missing bone for role (\w+)$/.exec(r.reason || '');
+      return m ? m[1] : null;
+    };
+    const poseStillFailing = state.poseChecks
+      ? state.poseChecks.results.filter((r) => !r.passed
+        && !(state.mapping && state.mapping.map[poseMissingRole(r)]))
+      : [];
+    const posePassedNow = state.poseChecks ? state.poseChecks.total - poseStillFailing.length : 0;
     v.innerHTML = `<h3>${t(lang(), 'validationHeading', { score: tr.score, result: tr.passed ? 'PASS' : 'FAIL' })}</h3>
       <p>${t(lang(), 'validationIssuesLine', { n: tr.issueCount, c: tr.severity.Critical, h: tr.severity.High, m: tr.severity.Medium, l: tr.severity.Low })}</p>
       <ul>${tr.tests.map((x) => `<li>${x.passed ? '✓' : '✗'} ${x.label}: ${x.points}/${x.max}${x.passed ? '' : ` — ${x.fix}`}</li>`).join('')}</ul>
-      ${state.poseChecks ? `<p>${t(lang(), 'poseCheck', { p: state.poseChecks.passed, t: state.poseChecks.total })}</p>
-      <ul>${state.poseChecks.results.filter((r) => !r.passed).map((r) => `<li>✗ ${r.label}: p95=${r.p95 == null ? '—' : r.p95.toFixed(2)} max=${r.max == null ? '—' : r.max.toFixed(2)}${r.reason ? ` — ${r.reason}` : ''}</li>`).join('') || `<li>${t(lang(), 'poseAllPass')}</li>`}</ul>` : ''}
+      ${state.poseChecks ? `<p>${t(lang(), 'poseCheck', { p: posePassedNow, t: state.poseChecks.total })}</p>
+      <ul>${poseStillFailing.map((r) => `<li>✗ ${r.label}: p95=${r.p95 == null ? '—' : r.p95.toFixed(2)} max=${r.max == null ? '—' : r.max.toFixed(2)}${r.reason ? ` — ${r.reason}` : ''}</li>`).join('') || `<li>${t(lang(), 'poseAllPass')}</li>`}</ul>` : ''}
       ${state.testRigUnmeasured && state.testRigUnmeasured.length ? `<p class="muted">${t(lang(), 'testRigUnmeasured', { list: state.testRigUnmeasured.join('; ') })}</p>` : `<p class="muted">${t(lang(), 'testRigMeasuredAll', { skinNote: state.testRigSkinSource === 'nearest-bone' ? t(lang(), 'skinNearestBone') : '' })}</p>`}
       ${state.rigAccepted
         ? `<p>${t(lang(), 'rigAcceptedNote', { score: tr.score })}</p>`
@@ -1717,7 +2110,9 @@ function renderMapping() {
       if (!sel.value) return;
       state.mapping = applyManualFix(state.mapping, sel.dataset.role, sel.value);
       state.mappingComplete = state.mapping.ready;
-      renderInspector(); renderSteps();
+      // BOSS1-WALK-FIX: refresh the clip library too — its Map line reads
+      // the current mapping, so it must re-render after a manual fix.
+      renderInspector(); renderSteps(); renderMocapLibrary();
     };
   });
   const w = $('mapping-warnings');
@@ -1849,8 +2244,142 @@ async function onExportSingleClip(clipId) {
 
 // ---------- phase actions ----------
 // Phase 1 — Import
-async function onImportFile(file) {
+
+// ---------- .blend import (BOSS1-BLEND-FIX, lỗi 5) ----------
+// A .blend file is NEVER sent to loadCharacterFile (which rejects any
+// non-GLB/FBX file): every import entry point routes
+// .blend here first. The panel shows only what analyzeBlend really
+// measured, states the browser limit plainly, and links the two Blender
+// export scripts already in the repo (scripts/export_blend_to_glb.py and
+// scripts/export_blend_to_fbx.py). No character, rig or clip state changes:
+// importing a .blend never loads or replaces anything.
+const isBlendFile = (file) => /\.blend$/i.test(file.name || '');
+
+function blendEl(tag, text, className) {
+  const el = document.createElement(tag);
+  if (text !== undefined && text !== null) el.textContent = text;
+  if (className) el.className = className;
+  return el;
+}
+
+function renderBlendPanel(file, report) {
+  const L = lang();
+  const panel = $('blend-info-panel');
+  if (!panel) return;
+  panel.replaceChildren();
+  panel.hidden = false;
+  window.__demo3dBlendReport = report; // debug/test hook (browser tests read it)
+  panel.appendChild(blendEl('h2', t(L, 'blend.panelTitle')));
+  if (!report.ok) {
+    // ZSTD_COMPRESSED gets its own full explanation; other failures use
+    // the generic invalid-file line with the parser's message.
+    panel.appendChild(blendEl('p', report.code === 'ZSTD_COMPRESSED'
+      ? t(L, 'blend.zstd')
+      : t(L, 'blend.invalid', { msg: report.error || report.code }), 'blend-limit'));
+    const close = blendEl('button', t(L, 'close'));
+    close.onclick = () => { panel.hidden = true; };
+    panel.appendChild(close);
+    panel.scrollIntoView({ block: 'nearest' });
+    return;
+  }
+  const h = report.header;
+  const dl = document.createElement('dl');
+  const row = (labelKey, value) => {
+    dl.appendChild(blendEl('dt', t(L, labelKey)));
+    dl.appendChild(blendEl('dd', value));
+  };
+  const mb = (report.fileSize / 1048576).toFixed(2);
+  row('blend.file', `${file.name} (${report.fileSize.toLocaleString()} B · ${mb} MB)`);
+  row('blend.blenderVersion', h.versionLabel);
+  row('blend.format', h.formatVersion === 1 ? t(L, 'blend.formatV1') : t(L, 'blend.formatV0'));
+  row('blend.compressed', report.compressed ? t(L, 'blend.compressedGzip') : t(L, 'blend.compressedNone'));
+  const counts = report.counts || {};
+  const interesting = ['OB', 'ME', 'AR', 'AC', 'DATA', 'DNA1', 'ENDB'];
+  const otherTotal = Object.entries(counts)
+    .filter(([k]) => !interesting.includes(k))
+    .reduce((n, [, v]) => n + v, 0);
+  row('blend.blocks', `${report.totalBlocks.toLocaleString()}`
+    + ` (OB ${counts.OB || 0} · ME ${counts.ME || 0} · AR ${counts.AR || 0} · AC ${counts.AC || 0}`
+    + ` · DATA ${(counts.DATA || 0).toLocaleString()} · DNA1 ${counts.DNA1 || 0} · ENDB ${counts.ENDB || 0}`
+    + (otherTotal ? ` · +${otherTotal.toLocaleString()} ${t(L, 'blend.otherBlocks')}` : '') + ')');
+  const names = report.names || {};
+  const nameList = (arr) => (arr && arr.length ? arr.join(', ') : t(L, 'blend.noNames'));
+  row('blend.objects', nameList(names.objectNames));
+  row('blend.meshes', nameList(names.meshNames));
+  row('blend.armatures', nameList(names.armatureNames));
+  row('blend.actions', nameList(names.actionNames));
+  row('blend.sdnaStructs', names.sdnaFound
+    ? String(names.structCount)
+    : t(L, 'blend.noNames'));
+  panel.appendChild(dl);
+  panel.appendChild(blendEl('p', `${t(L, 'blend.readable')}: ${report.readable.join(', ')}`));
+  panel.appendChild(blendEl('p', `${t(L, 'blend.unreadable')}: ${[...BLEND_LIMITS].join(', ')}`));
+  panel.appendChild(blendEl('p', t(L, 'blend.limitNotice'), 'blend-limit'));
+  panel.appendChild(blendEl('p', t(L, 'blend.bonesUnknown')));
+  if (report.warnings && report.warnings.length) {
+    panel.appendChild(blendEl('p', `${t(L, 'blend.warnings')}:`));
+    const ul = document.createElement('ul');
+    for (const w of report.warnings) ul.appendChild(blendEl('li', w));
+    panel.appendChild(ul);
+  }
+  panel.appendChild(blendEl('p', t(L, 'blend.stepsTitle')));
+  const ol = document.createElement('ol');
+  for (const key of ['blend.step1', 'blend.step2', 'blend.step3', 'blend.step4']) {
+    ol.appendChild(blendEl('li', t(L, key)));
+  }
+  panel.appendChild(ol);
+  const actions = document.createElement('div');
+  actions.className = 'blend-actions';
+  const glbLink = document.createElement('a');
+  glbLink.href = '../scripts/export_blend_to_glb.py';
+  glbLink.setAttribute('download', 'export_blend_to_glb.py');
+  glbLink.textContent = t(L, 'blend.downloadGlb');
+  actions.appendChild(glbLink);
+  const fbxLink = document.createElement('a');
+  fbxLink.href = '../scripts/export_blend_to_fbx.py';
+  fbxLink.setAttribute('download', 'export_blend_to_fbx.py');
+  fbxLink.textContent = t(L, 'blend.downloadFbx');
+  actions.appendChild(fbxLink);
+  const close = blendEl('button', t(L, 'close'));
+  close.onclick = () => { panel.hidden = true; };
+  actions.appendChild(close);
+  panel.appendChild(actions);
+  panel.scrollIntoView({ block: 'nearest' });
+}
+
+async function onBlendFile(file) {
   try {
+    const buf = new Uint8Array(await file.arrayBuffer());
+    const report = await analyzeBlend(buf);
+    renderBlendPanel(file, report);
+    if (report.ok) {
+      toast(t(lang(), 'blend.toastOk', { name: file.name, version: report.header.versionLabel }));
+    } else if (report.code === 'ZSTD_COMPRESSED') {
+      toast(t(lang(), 'blend.zstd'));
+    } else {
+      toast(t(lang(), 'blend.invalid', { msg: report.error || report.code }));
+    }
+  } catch (e) {
+    toast(t(lang(), 'importFailed', { msg: e.message }));
+  }
+}
+
+async function onImportFile(file) {
+  // BOSS1-FBX-FIX (lỗi 7): FBXLoader.parse is SYNCHRONOUS and takes 6–15 s
+  // for a 4–7 MB FBX (measured headless 2026-12-01; main thread frozen up
+  // to ~48 s incl. first render, with zero feedback before this fix — the
+  // page looked dead, which is what "fbx không hoạt động" meant on the
+  // phone). Show the shared progress bar FIRST and yield so it paints
+  // before the freeze: it shows the step + elapsed time (no fabricated %)
+  // and finishes with the real duration. No Cancel button: a synchronous
+  // parse cannot be interrupted (that would need a Worker).
+  const bar = ensureProgressBar('fbx-import', $('btn-import'), { cancellable: false });
+  bar.start(1, t(lang(), 'fbx.importProgress', { file: file.name }));
+  await new Promise((r) => setTimeout(r, 30)); // let the bar paint
+  try {
+    // BOSS1-BLEND-FIX: .blend never reaches loadCharacterFile (it would
+    // only reject it) — it gets the info panel.
+    if (isBlendFile(file)) { await onBlendFile(file); return; }
     const { object, stats } = await loadCharacterFile(file);
     if (state.character) toast(t(lang(), 'importResets'));
     resetForNewCharacter(state);
@@ -1858,6 +2387,21 @@ async function onImportFile(file) {
     characterObj = object;
     state.character = stats;
     viewer.setObject(object);
+    // BOSS1-FBX-FIX (lỗi 7): a mesh-only FBX (0 bones — measured on the
+    // Mixamo 7300 files nhanvat2/nhanvat3/thandieu/coco + the
+    // AutoRigPro-Mixamo variant: the FILE contains no skeleton at all,
+    // the loader did not lose it) used to fall through to the neck check,
+    // which blamed "Neck has no surrounding geometry". Say plainly the
+    // file has no bones and point at Auto Rig / a rigged file instead.
+    // The mesh itself stays visible in the viewport (setObject ran above).
+    if (stats.jointCount === 0 && stats.meshes > 0) {
+      state.rigUsable = false;
+      state.rigStatus = 'NOT_LOADED';
+      toast(t(lang(), 'fbx.meshOnly', { file: file.name }));
+      renderAll();
+      bar.complete();
+      return;
+    }
     // Phase 2 — inspect rig
     // Neck check on FULL positions (the ~4000-vert sample falsely refuses
   // sparse crowns: nhanvat3_1 measured 13/1024 hidden-test failures
@@ -1880,7 +2424,9 @@ async function onImportFile(file) {
     state.mappingComplete = state.mapping.ready;
     renderAll();
     syncRigExtraButtons(); // === RIG EXTRA === enable/disable the quadruped button for the new character
+    bar.complete();
   } catch (e) {
+    bar.fail(e.message);
     toast(t(lang(), 'importFailed', { msg: e.message }));
   }
 }
@@ -1897,7 +2443,14 @@ async function onImportFile(file) {
 // different skeleton is a bigger architecture change, stated honestly in
 // the status line instead of faked.
 async function onImportTargetFile(file) {
+  // BOSS1-FBX-FIX (lỗi 7): same synchronous-parse progress bar as the main
+  // import (see onImportFile): the bar paints before the freeze.
+  const bar = ensureProgressBar('fbx-import-target', $('btn-import-target'), { cancellable: false });
+  bar.start(1, t(lang(), 'fbx.importProgress', { file: file.name }));
+  await new Promise((r) => setTimeout(r, 30)); // let the bar paint
   try {
+    // BOSS1-BLEND-FIX: same .blend routing as the main import.
+    if (isBlendFile(file)) { await onBlendFile(file); bar.complete(); return; }
     const { stats } = await loadCharacterFile(file);
     const mapping = autoMap(stats.bones);
     state.targetCharacter = {
@@ -1911,9 +2464,14 @@ async function onImportTargetFile(file) {
       el.className = 'status ok';
       el.textContent = t(lang(), 'targetStatusLine', { name: stats.name, joints: stats.jointCount, pct: Math.round(mapping.coverage * 100) });
     }
-    toast(t(lang(), 'targetImportedToast', { name: stats.name, joints: stats.jointCount, pct: Math.round(mapping.coverage * 100) }));
+    // BOSS1-FBX-FIX (lỗi 7): a mesh-only FBX has 0 joints — say so plainly
+    // instead of the misleading "0 joints, 0%" success toast.
+    if (stats.jointCount === 0 && stats.meshes > 0) toast(t(lang(), 'fbx.meshOnly', { file: file.name }));
+    else toast(t(lang(), 'targetImportedToast', { name: stats.name, joints: stats.jointCount, pct: Math.round(mapping.coverage * 100) }));
     renderAll();
+    bar.complete();
   } catch (e) {
+    bar.fail(e.message);
     toast(t(lang(), 'importFailed', { msg: e.message }));
   }
 }
@@ -2551,13 +3109,24 @@ function pbTexts() {
     remaining: (d) => t(lang(), 'pbRemaining', { dur: d }),
   };
 }
-function ensureProgressBar(key, anchorEl) {
+function ensureProgressBar(key, anchorEl, opts = {}) {
   if (progressBars[key]) return progressBars[key];
   const wrap = document.createElement('div');
   wrap.style.display = 'none';
   if (anchorEl && anchorEl.parentElement) anchorEl.insertAdjacentElement('afterend', wrap);
   else document.body.appendChild(wrap);
-  const bar = new ProgressBar(wrap, { cancellable: true, label: '', texts: pbTexts() });
+  // BOSS1-FBX-FIX (lỗi 7): FBX import is a synchronous parse that cannot be
+  // interrupted, so its bar is created with { cancellable: false } — a
+  // Cancel button that does nothing would be a lie. Default (no opts)
+  // keeps the old cancellable:true behaviour for every other caller.
+  // BOSS1-ACCURIG-FIX (lỗi 11): onCancel nối vào Bone Heat — trước đây
+  // nút Hủy chỉ đổi nhãn thanh, pipeline vẫn chạy ngầm tiếp. Giờ bấm Hủy
+  // đặt cờ hủy (js/auto-weights.js requestBoneHeatCancel); chunk Bone
+  // Heat tiếp theo throw BoneHeatCancelled và pipeline dừng thật. Các bar
+  // không chạy Bone Heat (Test Rig, Auto Gen…) bấm Hủy cũng đặt cờ nhưng
+  // không có Bone Heat nào đang chạy để dừng — cờ cũ được xóa khi lần chạy
+  // Bone Heat sau bắt đầu (onAutoRig/onBindMesh) hoặc hết hạn sau 5 phút.
+  const bar = new ProgressBar(wrap, { cancellable: opts.cancellable !== false, label: '', texts: pbTexts(), onCancel: () => requestBoneHeatCancel() });
   progressBars[key] = bar;
   return bar;
 }
@@ -2725,6 +3294,21 @@ function masterApi(bar, steps) {
     },
     async runAutoRig() {
       frac('rig', 0, t(lang(), 'autoRigBtn'));
+      // BOSS1-AUTOGEN-FIX (lỗi 10): đối chiếu "rig import" với scene thật
+      // TRƯỚC khi pipeline đọc state.character.skinnedMeshes — xem
+      // correctedSkinnedMeshCount (js/autogen-master.js). Không sửa thì
+      // file mesh-only vừa bấm "Tạo bộ xương & Skin" (skinnedMeshes ép
+      // = 1, bones = 64 tên ảo) bị pipeline xếp nhầm là "rig import":
+      // nó xóa state.generatedRig, báo 64 xương ảo, Test Rig đo 0 khớp,
+      // rồi bước 'autogen' dừng với agsNoRig. Sửa số về 0 thì pipeline
+      // đi nhánh generate + bind rig thật, bước 'autogen' nhận ra rig.
+      // File rig sẵn (scene có skeleton thật) không đổi gì.
+      if (state.character) {
+        const fixed = correctedSkinnedMeshCount(state, characterObj);
+        if (fixed !== (state.character.skinnedMeshes || 0)) {
+          state.character = { ...state.character, skinnedMeshes: fixed };
+        }
+      }
       const report = await runAutoRigPipeline(autoRigApi());
       if (!report || !report.ok) return { ok: false, reason: report?.reason || 'Auto Rig failed' };
       return { ok: true, joints: report.bones, testRigScore: state.testRig?.score ?? null };
@@ -2743,7 +3327,12 @@ function masterApi(bar, steps) {
     },
     async autoGenRefit() {
       const input = collectTestRigInput();
-      const joints = currentRigJoints();
+      // BOSS1-AUTOGEN-FIX (lỗi 10): cổng "có rig" dùng chung rigGateJoints
+      // (js/autogen-master.js) — cùng thứ tự như currentRigJoints trước
+      // đây (generatedRig trước, skeleton thật trong scene sau). Không
+      // đổi ngữ nghĩa cổng, chỉ để Node test được đúng hàm trình duyệt
+      // dùng; rig đã tạo ở bước 1 (64 xương, Test Rig < 70) qua được đây.
+      const joints = rigGateJoints(state.generatedRig, characterObj);
       if (!joints || !joints.length) return { ok: false, reason: t(lang(), 'agsNoRig') };
       const res = await autoGenRigChunked(input, joints, {
         onRound: (done, total, roundRes) => frac('autogen', done / total,
@@ -2853,9 +3442,13 @@ function agsMasterReport(pipeline, result) {
     if (id === 'autogen') detail = d.after ? `${d.before?.score ?? '?'} → ${d.after.score}/100` : (d.reason || t(lang(), 'agsAutogenSkipped'));
     if (id === 'mapping') detail = d.skipped ? t(lang(), 'agsMappingSkipped') : `${Math.round((d.beforeCoverage || 0) * 100)}% → ${Math.round((d.afterCoverage || 0) * 100)}%`;
     if (id === 'retarget') detail = d.clipName ? `“${d.clipName}” — ${d.status}` : '';
-    if (id === 'apply') detail = d.autoApplied || '';
+    // BOSS1-AUTOGEN-APPLY (lỗi 14): an awaiting-accept apply stop shows
+    // the full BLOCKED error(s) — the step is paused for an explicit
+    // user accept, not failed; hiding the reason would re-create the
+    // "1 error(s) — ..." dead end.
+    if (id === 'apply') detail = d.autoApplied || (d.errors ? d.errors.join('; ') : '');
     if (id === 'export') detail = d.bytes ? `${d.bytes.toLocaleString()} B` : '';
-    const mark = s === 'done' ? '✓' : s === 'failed' ? '✗' : s === 'skipped' ? '—' : s === 'running' ? '…' : '·';
+    const mark = s === 'done' ? '✓' : s === 'failed' ? '✗' : s === 'awaiting-accept' ? '◷' : s === 'skipped' ? '—' : s === 'running' ? '…' : '·';
     return [`${i + 1}. ${agsStepLabel(id)}`, `${mark} ${agsEsc(detail)}${s === 'failed' && d.error ? ` — ${agsEsc(d.error)}` : ''}`];
   });
   let head = '';
@@ -2879,6 +3472,10 @@ async function onAgsMaster() {
   agsMasterController = new AbortController();
   bar.onCancel = () => agsMasterController.abort();
   $('btn-ags-retry').hidden = true;
+  // BOSS1-AUTOGEN-APPLY (lỗi 14): the in-flow accept choice belongs to
+  // one stopped run only — never carry it into a fresh run.
+  $('btn-ags-accept').hidden = true;
+  $('ags-accept-note').hidden = true;
   agsMasterFailedStep = null;
   // Bước deform đi ĐẦU khi công tắc Rigbiendang bật (8 bước thay vì 7).
   const includeDeform = !!state.rigbiendangInAutoGen;
@@ -2890,11 +3487,7 @@ async function onAgsMaster() {
   const result = await pipeline.runAll();
   if (result.ok) bar.complete();
   else if (result.cancelled) bar.cancel();
-  else {
-    bar.fail(`${agsStepLabel(result.failedStep)}: ${result.error || ''}`);
-    agsMasterFailedStep = result.failedStep;
-    $('btn-ags-retry').hidden = false;
-  }
+  else agsShowFail(pipeline, result, bar);
   agsMasterReport(pipeline, result);
   agsMasterRunning = false;
   renderAll();
@@ -2908,6 +3501,10 @@ async function onAgsRetry() {
   agsMasterController = new AbortController();
   bar.onCancel = () => agsMasterController.abort();
   $('btn-ags-retry').hidden = true;
+  // BOSS1-AUTOGEN-APPLY (lỗi 14): see onAgsMaster — a retry starts clean;
+  // the accept choice comes back only if this retry stops BLOCKED again.
+  $('btn-ags-accept').hidden = true;
+  $('ags-accept-note').hidden = true;
   const failedStep = agsMasterFailedStep;
   agsMasterFailedStep = null;
   // Retry chạy lại đúng danh sách bước của lần chạy gốc (kể cả deform).
@@ -2917,14 +3514,52 @@ async function onAgsRetry() {
   const result = await agsMasterPipeline.retryFrom(failedStep);
   if (result.ok) bar.complete();
   else if (result.cancelled) bar.cancel();
-  else {
-    bar.fail(`${agsStepLabel(result.failedStep)}: ${result.error || ''}`);
-    agsMasterFailedStep = result.failedStep;
-    $('btn-ags-retry').hidden = false;
-  }
+  else agsShowFail(agsMasterPipeline, result, bar);
   agsMasterReport(agsMasterPipeline, result);
   agsMasterRunning = false;
   renderAll();
+}
+
+// BOSS1-AUTOGEN-APPLY (lỗi 14) — shared stop handling for master + retry.
+// A BLOCKED-only stop (Test Rig < 70, skeleton not accepted yet) shows the
+// in-flow accept path RIGHT HERE in the Auto Gen panel: the standalone
+// "Vẫn chấp nhận bộ xương" button lives in the Rig tab and the pipeline's
+// own Test Rig / refit steps reset rigAccepted, so asking the user to go
+// find that button was a dead end. Any other stop hides the accept UI.
+function agsShowFail(pipeline, result, bar) {
+  bar.fail(`${agsStepLabel(result.failedStep)}: ${result.error || ''}`);
+  agsMasterFailedStep = result.failedStep;
+  $('btn-ags-retry').hidden = false;
+  const acceptBtn = $('btn-ags-accept');
+  const acceptNote = $('ags-accept-note');
+  if (!acceptBtn || !acceptNote) return;
+  if (result.needsAccept) {
+    const score = pipeline?.state?.stepDetail?.apply?.testRigScore ?? state.testRig?.score ?? null;
+    acceptBtn.hidden = false;
+    acceptNote.hidden = false;
+    acceptNote.textContent = t(lang(), 'agsAcceptInFlowNote', { score: score ?? '?' });
+  } else {
+    acceptBtn.hidden = true;
+    acceptNote.hidden = true;
+  }
+}
+
+// BOSS1-AUTOGEN-APPLY (lỗi 14) — in-flow "Vẫn chấp nhận bộ xương".
+// EXPLICIT user accept only: it flips the same rigAccepted flag the
+// standalone button sets (via onAcceptRig — never auto-ticked, never set
+// by the pipeline itself), then resumes from the failed 'apply' step.
+// retryFrom('apply') re-runs retarget first, so the fresh verdict is a
+// REVIEW (accepted skeleton, < 70) that auto-Apply may then apply.
+async function onAgsAccept() {
+  if (!agsMasterPipeline || !agsMasterFailedStep) return;
+  if (agsMasterRunning) { toast(t(lang(), 'rbdAutoGenBusy')); return; }
+  onAcceptRig();
+  if (!state.rigAccepted) return; // onAcceptRig refused (already passed / no Test Rig)
+  const score = agsMasterPipeline.state.stepDetail.apply?.testRigScore ?? state.testRig?.score ?? '?';
+  toast(t(lang(), 'agsAcceptInFlowToast', { score }));
+  $('btn-ags-accept').hidden = true;
+  $('ags-accept-note').hidden = true;
+  await onAgsRetry();
 }
 
 // ---------- Rigbiendang — nút "Rigbiendang" + tích vào Auto Gen + guard phát clip ----------
@@ -4068,6 +4703,11 @@ async function onAutoRig() {
   if (!state.character || !characterObj) { toast(t(lang(), 'importFirst')); return null; }
   if (autoRigRunning) return null;
   autoRigRunning = true;
+  // BOSS1-ACCURIG-FIX (lỗi 11): xóa cờ hủy cũ trước khi chạy — lần bấm
+  // Hủy của lần chạy trước (hoặc lúc không có lần chạy nào) không được
+  // giết lần chạy mới; cờ chỉ có ý nghĩa khi được đặt TRONG lần chạy này.
+  lastAutoRigCancelled = false;
+  clearBoneHeatCancel();
   shoulderBaseJoints = null;
   lastAppliedOffsets = null;
   const btn = $('btn-auto-rig');
@@ -4093,12 +4733,25 @@ async function onAutoRig() {
     // no-op; không truyền message để giữ nguyên nhãn bước lỗi đã ghi.
     if (report && !report.ok) ensureProgressBar('autorig', $('auto-rig-status')).fail();
   } catch (e) {
-    // LỖI "thanh kẹt": trước đây catch chỉ toast — thanh tiến độ + dòng
-    // trạng thái ở lại đúng %/nhãn lúc pipeline chết (nhìn như đang chạy
-    // dở). Fail thanh + ghi rõ lỗi vào dòng trạng thái.
-    ensureProgressBar('autorig', $('auto-rig-status')).fail(e.message || String(e));
-    if (autoRigStatusEl) autoRigStatusEl.textContent = t(lang(), 'genericError', { error: e.message || e });
-    toast(t(lang(), 'autoRigError', { error: e.message }));
+    // BOSS1-ACCURIG-FIX (lỗi 11): Hủy thật — Bone Heat bị hủy giữa chừng
+    // (nút Hủy trên thanh) thì bar hiện "Đã hủy" thay vì "lỗi", và dòng
+    // trạng thái + toast nói đã hủy (không phải lỗi chạy). bar.cancel()
+    // gọi lại onCancel nên đặt lại cờ hủy — xóa ngay sau đó để cờ không
+    // rò sang lần chạy sau (lần chạy sau tự xóa cờ khi bắt đầu).
+    if (e && e.name === 'BoneHeatCancelled') {
+      lastAutoRigCancelled = true;
+      ensureProgressBar('autorig', $('auto-rig-status')).cancel();
+      clearBoneHeatCancel();
+      if (autoRigStatusEl) autoRigStatusEl.textContent = t(lang(), 'agsCancelled');
+      toast(t(lang(), 'agsCancelled'));
+    } else {
+      // LỖI "thanh kẹt": trước đây catch chỉ toast — thanh tiến độ + dòng
+      // trạng thái ở lại đúng %/nhãn lúc pipeline chết (nhìn như đang chạy
+      // dở). Fail thanh + ghi rõ lỗi vào dòng trạng thái.
+      ensureProgressBar('autorig', $('auto-rig-status')).fail(e.message || String(e));
+      if (autoRigStatusEl) autoRigStatusEl.textContent = t(lang(), 'genericError', { error: e.message || e });
+      toast(t(lang(), 'autoRigError', { error: e.message }));
+    }
   } finally {
     autoRigRunning = false;
     btn.disabled = false;
@@ -4118,6 +4771,8 @@ async function onBindMesh() {
   if (!state.character || !characterObj) { toast(t(lang(), 'importFirst')); return null; }
   if (bindRunning) return null;
   bindRunning = true;
+  // BOSS1-ACCURIG-FIX (lỗi 11): như onAutoRig — xóa cờ hủy cũ khi bắt đầu.
+  clearBoneHeatCancel();
   const btn = $('btn-bind-mesh');
   btn.disabled = true;
   // Progress-bar retrofit: start the bar before the bind runs.
@@ -4170,11 +4825,20 @@ async function onBindMesh() {
     // fail nào thì thanh kẹt — fail tường minh, đã fail thì là no-op.
     if (report && !report.ok) ensureProgressBar('bind', $('bind-status')).fail();
   } catch (e) {
-    // Như onAutoRig: catch chỉ toast sẽ để thanh + dòng trạng thái kẹt ở
-    // %/nhãn lúc chết — fail thanh + ghi rõ lỗi.
-    ensureProgressBar('bind', $('bind-status')).fail(e.message || String(e));
-    if (bindStatusEl) bindStatusEl.textContent = t(lang(), 'genericError', { error: e.message || e });
-    toast(t(lang(), 'bindError', { error: e.message }));
+    // BOSS1-ACCURIG-FIX (lỗi 11): Hủy thật (như onAutoRig) — xem ghi chú
+    // ở catch của onAutoRig về bar.cancel() + xóa cờ ngay sau đó.
+    if (e && e.name === 'BoneHeatCancelled') {
+      ensureProgressBar('bind', $('bind-status')).cancel();
+      clearBoneHeatCancel();
+      if (bindStatusEl) bindStatusEl.textContent = t(lang(), 'agsCancelled');
+      toast(t(lang(), 'agsCancelled'));
+    } else {
+      // Như onAutoRig: catch chỉ toast sẽ để thanh + dòng trạng thái kẹt ở
+      // %/nhãn lúc chết — fail thanh + ghi rõ lỗi.
+      ensureProgressBar('bind', $('bind-status')).fail(e.message || String(e));
+      if (bindStatusEl) bindStatusEl.textContent = t(lang(), 'genericError', { error: e.message || e });
+      toast(t(lang(), 'bindError', { error: e.message }));
+    }
   } finally {
     bindRunning = false;
     btn.disabled = false;
@@ -4354,6 +5018,9 @@ async function applyFingerCount(side, n) {
 function previewPose(poseId) {
   if (!characterObj) return;
   viewer.stop();
+  // BOSS1-AUTOGEN89 (lỗi 9): dừng cả phát ảo, không để overlay nhảy múa
+  // trong lúc xem tư thế tĩnh.
+  stopVirtualPlayback();
   let skel = null;
   characterObj.traverse((o) => { if (!skel && o.isSkinnedMesh && o.skeleton) skel = o.skeleton; });
   if (!skel) { toast(t(lang(), 'weightPaintNeedRig')); return; }
@@ -4480,6 +5147,9 @@ function accurigApi() {
     get characterObj() { return characterObj; },
     get viewer() { return viewer; },
     runPipeline: () => onAutoRig(),
+    // BOSS1-ACCURIG-FIX (lỗi 11): wizard đọc để phân biệt "bị hủy giữa
+    // chừng" với "chưa chạy được" khi runPipeline() trả null.
+    wasCancelled: () => lastAutoRigCancelled,
     recomputeSkinAndRebind: () => recomputeSkinAndRebind({ state, characterObj }),
     enableDrag: (joints) => { const s = ensureDragSession(); s.enable(joints); viewer.setRigOverlay(joints, state.character.height); },
     disableDrag: () => { if (dragSession) dragSession.disable(); syncRigOverlay(); },
@@ -5040,13 +5710,21 @@ function init() {
   mountRigbiendang();
   $('file-input').addEventListener('change', (e) => { const f = e.target.files[0]; if (f) onImportFile(f); });
   $('btn-import').onclick = () => $('file-input').click();
+  // BOSS1-BLEND-FIX: dedicated .blend button + its own hidden input
+  // (the main #file-input also accepts .blend and routes it the same way).
+  $('btn-import-blend').onclick = () => $('blend-file-input').click();
+  $('blend-file-input').addEventListener('change', (e) => {
+    const f = e.target.files[0];
+    if (f) onBlendFile(f);
+    e.target.value = ''; // allow re-reading the same file
+  });
   // Target character: its OWN hidden input (never the main #file-input) +
   // a status line next to the button. Importing a target must not swap
   // the main character (the old wiring did exactly that).
   const targetInput = document.createElement('input');
   targetInput.type = 'file';
   targetInput.id = 'target-file-input';
-  targetInput.accept = '.glb,.gltf,.fbx';
+  targetInput.accept = '.glb,.gltf,.fbx,.blend';
   targetInput.hidden = true;
   document.body.appendChild(targetInput);
   targetInput.addEventListener('change', (e) => { const f = e.target.files[0]; if (f) onImportTargetFile(f); e.target.value = ''; });
@@ -5107,7 +5785,11 @@ function init() {
   $('btn-import-retarget-glb').onclick = () => $('retarget-glb-input').click();
   $('retarget-glb-input').addEventListener('change', (e) => {
     const f = e.target.files[0];
-    if (f) onMocapImport([f]);
+    // BOSS1-BLEND-FIX: a .blend cannot be a retargeted GLB — info panel.
+    if (f) {
+      if (isBlendFile(f)) onBlendFile(f);
+      else onMocapImport([f]);
+    }
     e.target.value = ''; // allow re-importing the same file
   });
   $('btn-what').onclick = () => $('what-box').classList.toggle('open');
@@ -5171,6 +5853,9 @@ function init() {
   // === AUTO-GEN SUITE === (one-click automations)
   $('btn-ags-master').onclick = onAgsMaster;
   $('btn-ags-retry').onclick = onAgsRetry;
+  // BOSS1-AUTOGEN-APPLY (lỗi 14): in-flow accept, shown only on a
+  // BLOCKED-only apply stop (see agsShowFail).
+  $('btn-ags-accept').onclick = onAgsAccept;
   $('btn-ags-profile').onclick = onAgsProfile;
   $('btn-ags-mapping').onclick = onAgsMapping;
   $('btn-ags-weights').onclick = onAgsWeights;
@@ -5224,6 +5909,9 @@ function init() {
   $('btn-export-manifest').onclick = onExportManifest;
   $('btn-confirm-review').onclick = () => { reviewConfirmed = true; $('review-dialog').close(); onApplySelected(); };
   $('btn-cancel-review').onclick = () => $('review-dialog').close();
+  // BOSS1-REVIEW-SCRUB (lỗi 7): preview the REVIEW clip on the target
+  // mesh BEFORE Accept — the dialog has no other way to watch it.
+  $('btn-preview-review').onclick = onPreviewReview;
   // Viewport toolbar
   $('tb-reset').onclick = () => viewer.resetCamera();
   $('tb-fit').onclick = () => viewer.fitModel();
@@ -5250,12 +5938,26 @@ function init() {
     if (state.previewClipId) previewClip(state.selectedPackId, state.previewClipId);
     else toast(t(lang(), 'pickClipFirst'));
   };
-  $('btn-stop').onclick = () => viewer.stop();
-  $('btn-replay').onclick = () => {
-    if (state.previewClipId) { viewer.stop(); previewClip(state.selectedPackId, state.previewClipId); }
+  // BOSS1-REVIEW-SCRUB (lỗi 9): Stop / Phát lại mean "from 0" — a
+  // pending scrub must not survive them into the next play.
+  $('btn-stop').onclick = () => {
+    // BOSS1-AUTOGEN89 (lỗi 9): Stop cũng dừng phát ảo + trả overlay về nghỉ.
+    pendingSeek = null; viewer.stop(); stopVirtualPlayback();
+    // BOSS1-REVIEW-SCRUB (lỗi 9, builder 8 tiếp nối): flip the card to
+    // its retarget status NOW, not on the next 100 ms interval tick
+    // (timers throttle ~19x headless — the old probe still read
+    // "Đang chạy" 500 ms after Stop); and bump the play generation so
+    // repairPlaybackWithEngine() (deform guard) cannot resurrect this
+    // clip after the user stopped it — its replay gate only replays
+    // when the generation is unchanged since the repair started.
+    viewer._rbdPlayGen = bumpPlayGeneration(viewer._rbdPlayGen);
+    syncClipCardStatus();
   };
-  $('speed-select').onchange = (e) => { if (viewer.playing) viewer.playing.speed = parseFloat(e.target.value); };
-  $('opt-loop').onchange = (e) => { if (viewer.playing) viewer.playing.loop = e.target.checked; };
+  $('btn-replay').onclick = () => {
+    if (state.previewClipId) { pendingSeek = null; viewer.stop(); previewClip(state.selectedPackId, state.previewClipId); }
+  };
+  $('speed-select').onchange = (e) => { if (viewer.playing) viewer.playing.speed = parseFloat(e.target.value); if (virtualPlaying) virtualPlaying.speed = parseFloat(e.target.value); };
+  $('opt-loop').onchange = (e) => { if (viewer.playing) viewer.playing.loop = e.target.checked; if (virtualPlaying) virtualPlaying.loop = e.target.checked; };
   // Inspector tabs
   document.querySelectorAll('.insp-tab').forEach((tab) => {
     tab.onclick = () => {
@@ -5266,16 +5968,60 @@ function init() {
     };
   });
   // Timeline readout
+  // BOSS1-WALK-FIX: playback diagnostics line next to the time label —
+  // real fps + tick count + track coverage (played/total, skipped) — so
+  // the user can see on the phone whether the loop runs at real speed
+  // and whether any track is dropped. Created once, beside #time-label.
+  let pbDiagEl = null;
+  // BOSS1-REVIEW-SCRUB (lỗi 9): sync the timeline EVERY rAF tick, not
+  // only on the 100 ms interval — the interval alone left the knob
+  // frozen when timers throttled. Chained AFTER the deform guard's
+  // onTick (installed at installPlaybackDeformGuard), never replacing
+  // it: the previous handler still runs first.
+  const prevOnTick = viewer.onTick;
+  viewer.onTick = (dt) => {
+    if (typeof prevOnTick === 'function') prevOnTick(dt);
+    syncTimelineUI();
+    // BOSS1-AUTOGEN89 (lỗi 9): tick phát ảo — tiến thời gian + pose overlay.
+    tickVirtualPlayback(dt);
+  };
   setInterval(() => {
     const p = viewer.playing;
-    if (!p) return;
-    const c = p.clip;
-    $('time-label').textContent = `${p.time.toFixed(2)} / ${c.duration.toFixed(2)}s`;
-    $('timeline').value = Math.round((p.time / c.duration) * 100);
+    syncTimelineUI();
+    syncClipCardStatus();
+    // BOSS1-AUTOGEN89 (lỗi 9): dòng chẩn đoán cũng đọc diag của phát ảo.
+    if (!p && !virtualPlaying) return;
+    const c = p ? p.clip : virtualPlaying.clip;
+    if (!pbDiagEl) {
+      pbDiagEl = document.createElement('span');
+      pbDiagEl.id = 'playback-diag';
+      pbDiagEl.className = 'status';
+      const tl = $('time-label');
+      if (tl && tl.parentNode) tl.parentNode.insertBefore(pbDiagEl, tl.nextSibling);
+    }
+    if (pbDiagEl) {
+      // BOSS1-AUTOGEN89 (lỗi 9): phát ảo đọc diag ảo (coverage rig ảo).
+      const d = (p ? p.diag : virtualPlaying.diag) || { played: 0, total: 0, skipped: 0 };
+      pbDiagEl.textContent = t(lang(), 'pbDiag', { fps: Math.round(viewer.fps || 0), tick: viewer.tickCount || 0, played: d.played, total: d.total, skipped: d.skipped });
+    }
   }, 100);
-  $('timeline').oninput = (e) => {
-    if (viewer.playing) viewer.playing.time = (e.target.value / 100) * viewer.playing.clip.duration;
-  };
+  // BOSS1-REVIEW-SCRUB (lỗi 9): REAL seek. The old handler only set
+  // viewer.playing.time while playing and updated nothing else, so a
+  // stopped scrub changed the slider value alone. input = live drag
+  // (pose + label follow immediately); change = commit on release /
+  // keyboard; Home/End jump to the ends (range inputs do not reliably
+  // fire input for Home in every browser, so handle the keys here).
+  const tlEl = $('timeline');
+  tlEl.addEventListener('pointerdown', () => { timelineScrubbing = true; });
+  const endScrub = () => { timelineScrubbing = false; syncTimelineUI(); };
+  tlEl.addEventListener('pointerup', endScrub);
+  tlEl.addEventListener('blur', endScrub);
+  tlEl.addEventListener('input', (e) => { timelineScrubbing = true; scrubToTimeline((e.target.valueAsNumber ?? Number(e.target.value)) / 100); });
+  tlEl.addEventListener('change', (e) => { scrubToTimeline((e.target.valueAsNumber ?? Number(e.target.value)) / 100); endScrub(); });
+  tlEl.addEventListener('keydown', (e) => {
+    if (e.key === 'Home') { e.preventDefault(); timelineScrubbing = true; scrubToTimeline(0); endScrub(); }
+    else if (e.key === 'End') { e.preventDefault(); timelineScrubbing = true; scrubToTimeline(1); endScrub(); }
+  });
   applyI18n(state.lang);
   renderAll();
 }

@@ -12,22 +12,22 @@ export const ROLES = [
   { id: 'upperChest', label: 'UpperChest', aliases: ['UpperChest', 'spine_04', 'spine.003', 'CC_Base_UpperChest'] },
   { id: 'neck', label: 'Neck', aliases: ['Neck', 'Neck01', 'neck_01', 'neck', 'CC_Base_Neck'] },
   { id: 'head', label: 'Head', aliases: ['Head', 'head', 'CC_Base_Head'] },
-  { id: 'shoulderL', label: 'Shoulder L', aliases: ['LeftShoulder', 'Clavicle_L', 'clavicle_l', 'shoulder.L', 'CC_Base_L_Clavicle'] },
-  { id: 'shoulderR', label: 'Shoulder R', aliases: ['RightShoulder', 'Clavicle_R', 'clavicle_r', 'shoulder.R', 'CC_Base_R_Clavicle'] },
-  { id: 'upperArmL', label: 'UpperArm L', aliases: ['LeftArm', 'UpperArm_L', 'upperarm_l', 'shoulder_L', 'upper_arm.L', 'CC_Base_L_Upperarm'] },
-  { id: 'upperArmR', label: 'UpperArm R', aliases: ['RightArm', 'UpperArm_R', 'upperarm_r', 'shoulder_R', 'upper_arm.R', 'CC_Base_R_Upperarm'] },
-  { id: 'foreArmL', label: 'ForeArm L', aliases: ['LeftForeArm', 'ForeArm_L', 'lowerarm_l', 'forearm_l', 'elbow_L', 'forearm.L', 'CC_Base_L_Forearm'] },
-  { id: 'foreArmR', label: 'ForeArm R', aliases: ['RightForeArm', 'ForeArm_R', 'lowerarm_r', 'forearm_r', 'elbow_R', 'forearm.R', 'CC_Base_R_Forearm'] },
-  { id: 'handL', label: 'Hand L', aliases: ['LeftHand', 'Hand_L', 'hand_l', 'hand_L', 'hand.L', 'CC_Base_L_Hand'] },
-  { id: 'handR', label: 'Hand R', aliases: ['RightHand', 'Hand_R', 'hand_r', 'hand_R', 'hand.R', 'CC_Base_R_Hand'] },
-  { id: 'thighL', label: 'Thigh L', aliases: ['LeftUpLeg', 'Thigh_L', 'thigh_l', 'hip_L', 'thigh.L', 'CC_Base_L_Thigh'] },
-  { id: 'thighR', label: 'Thigh R', aliases: ['RightUpLeg', 'Thigh_R', 'thigh_r', 'hip_R', 'thigh.R', 'CC_Base_R_Thigh'] },
-  { id: 'calfL', label: 'Calf L', aliases: ['LeftLeg', 'Calf_L', 'calf_l', 'knee_L', 'shin.L', 'CC_Base_L_Calf'] },
-  { id: 'calfR', label: 'Calf R', aliases: ['RightLeg', 'Calf_R', 'calf_r', 'knee_R', 'shin.R', 'CC_Base_R_Calf'] },
-  { id: 'footL', label: 'Foot L', aliases: ['LeftFoot', 'Foot_L', 'foot_l', 'foot_L', 'foot.L', 'CC_Base_L_Foot'] },
-  { id: 'footR', label: 'Foot R', aliases: ['RightFoot', 'Foot_R', 'foot_r', 'foot_R', 'foot.R', 'CC_Base_R_Foot'] },
-  { id: 'toeL', label: 'Toe L', aliases: ['LeftToeBase', 'Toe_L', 'toe_l', 'toe.L', 'toe0_L', 'CC_Base_L_ToeBase'] },
-  { id: 'toeR', label: 'Toe R', aliases: ['RightToeBase', 'Toe_R', 'toe_r', 'toe.R', 'toe0_R', 'CC_Base_R_ToeBase'] },
+  { id: 'shoulderL', label: 'Shoulder L', aliases: ['LeftShoulder', 'Clavicle_L', 'clavicle_l', 'shoulder.L', 'Shoulder.L', 'ShoulderL', 'CC_Base_L_Clavicle'] },
+  { id: 'shoulderR', label: 'Shoulder R', aliases: ['RightShoulder', 'Clavicle_R', 'clavicle_r', 'shoulder.R', 'Shoulder.R', 'ShoulderR', 'CC_Base_R_Clavicle'] },
+  { id: 'upperArmL', label: 'UpperArm L', aliases: ['LeftArm', 'UpperArm_L', 'upperarm_l', 'shoulder_L', 'upper_arm.L', 'UpperArm.L', 'UpperArmL', 'CC_Base_L_Upperarm'] },
+  { id: 'upperArmR', label: 'UpperArm R', aliases: ['RightArm', 'UpperArm_R', 'upperarm_r', 'shoulder_R', 'upper_arm.R', 'UpperArm.R', 'UpperArmR', 'CC_Base_R_Upperarm'] },
+  { id: 'foreArmL', label: 'ForeArm L', aliases: ['LeftForeArm', 'ForeArm_L', 'lowerarm_l', 'forearm_l', 'elbow_L', 'forearm.L', 'LowerArm.L', 'LowerArmL', 'CC_Base_L_Forearm'] },
+  { id: 'foreArmR', label: 'ForeArm R', aliases: ['RightForeArm', 'ForeArm_R', 'lowerarm_r', 'forearm_r', 'elbow_R', 'forearm.R', 'LowerArm.R', 'LowerArmR', 'CC_Base_R_Forearm'] },
+  { id: 'handL', label: 'Hand L', aliases: ['LeftHand', 'Hand_L', 'hand_l', 'hand_L', 'hand.L', 'Hand.L', 'HandL', 'CC_Base_L_Hand'] },
+  { id: 'handR', label: 'Hand R', aliases: ['RightHand', 'Hand_R', 'hand_r', 'hand_R', 'hand.R', 'Hand.R', 'HandR', 'CC_Base_R_Hand'] },
+  { id: 'thighL', label: 'Thigh L', aliases: ['LeftUpLeg', 'Thigh_L', 'thigh_l', 'hip_L', 'thigh.L', 'UpperLeg.L', 'UpperLegL', 'CC_Base_L_Thigh'] },
+  { id: 'thighR', label: 'Thigh R', aliases: ['RightUpLeg', 'Thigh_R', 'thigh_r', 'hip_R', 'thigh.R', 'UpperLeg.R', 'UpperLegR', 'CC_Base_R_Thigh'] },
+  { id: 'calfL', label: 'Calf L', aliases: ['LeftLeg', 'Calf_L', 'calf_l', 'knee_L', 'shin.L', 'LowerLeg.L', 'LowerLegL', 'CC_Base_L_Calf'] },
+  { id: 'calfR', label: 'Calf R', aliases: ['RightLeg', 'Calf_R', 'calf_r', 'knee_R', 'shin.R', 'LowerLeg.R', 'LowerLegR', 'CC_Base_R_Calf'] },
+  { id: 'footL', label: 'Foot L', aliases: ['LeftFoot', 'Foot_L', 'foot_l', 'foot_L', 'foot.L', 'Foot.L', 'FootL', 'CC_Base_L_Foot'] },
+  { id: 'footR', label: 'Foot R', aliases: ['RightFoot', 'Foot_R', 'foot_r', 'foot_R', 'foot.R', 'Foot.R', 'FootR', 'CC_Base_R_Foot'] },
+  { id: 'toeL', label: 'Toe L', aliases: ['LeftToeBase', 'Toe_L', 'toe_l', 'toe.L', 'Toe.L', 'ToeL', 'toe0_L', 'CC_Base_L_ToeBase'] },
+  { id: 'toeR', label: 'Toe R', aliases: ['RightToeBase', 'Toe_R', 'toe_r', 'toe.R', 'Toe.R', 'ToeR', 'toe0_R', 'CC_Base_R_ToeBase'] },
 ];
 
 function stripPrefix(name) {
@@ -38,23 +38,61 @@ function stripPrefix(name) {
   return name.replace(/^Model(?=mixamorig:?)/, '').replace(/^mixamorig:?/, '');
 }
 
-// Auto-map: exact alias match (after stripping mixamorig: prefix).
-// Case-SENSITIVE on purpose: 'Toe_L' and 'ball_l' are DIFFERENT bones on
-// a standard64/ARP rig — matching case-insensitively makes the toe role
-// ambiguous (2 candidates) and drops it. Puppet's lowercase names
-// ('spine1', 'neck', 'hand_L'…) are listed as their own aliases below.
+// BOSS1-WALK-FIX 2026-12-01 — chuẩn hóa tên xương CHỈ LÚC SO KHỚP:
+// bỏ khoảng trắng, dấu chấm, gạch dưới, gạch nối, không phân biệt
+// hoa/thường ("Shoulder L" / "Shoulder.L" / "ShoulderL" / "shoulder_l"
+// đều -> "shoulderl"). Không đổi tên vai trò, API/export hay chữ ký hàm.
+// An toàn với bẫy case-sensitive cũ: 'Toe_L' -> 'toel' còn 'ball_l' ->
+// 'balll' (khác khóa), nên 2 xương khác nhau không bị nhập nhằng; nếu
+// chuẩn hóa xong mà >1 xương KHÁC NHAU cùng khớp 1 vai trò thì cơ chế
+// ambiguous cũ vẫn giữ (trả null + warning, chờ gán tay).
+export function normalizeBoneName(name) {
+  return stripPrefix(String(name)).toLowerCase().replace(/[\s._-]+/g, '');
+}
+
+// Chỉ mục xương theo khóa cho trước: khóa -> TẤT CẢ xương gốc cùng về
+// 1 khóa (giữ đủ ứng viên để phát hiện ambiguous, không mất xương nào).
+function buildBoneIndex(boneNames, keyFn) {
+  const index = new Map();
+  for (const b of boneNames) {
+    const key = keyFn(b);
+    if (!index.has(key)) index.set(key, []);
+    if (!index.get(key).includes(b)) index.get(key).push(b);
+  }
+  return index;
+}
+
+// Ứng viên của 1 vai trò — SO KHỚP 2 TẦNG (BOSS1-WALK-FIX):
+// (1) exact trước: stripPrefix, giữ nguyên hành vi cũ (test cũ assert
+// Mixamo 21 strict 19/23, Standard 64 strict 23/23);
+// (2) chuẩn hóa chỉ là fallback khi exact không có kết quả.
+// Lý do phải 2 tầng: alias cũ 'shoulder_L' của vai trò upperArmL mà
+// chuẩn hóa ngay sẽ va với xương 'Shoulder.L' thật của rig Blender
+// (2 ứng viên -> ambiguous, mất tay); exact trước thì 'UpperArm.L'
+// khớp đúng 1 xương, còn 'shoulder_L' không khớp 'Shoulder.L'.
+function roleCandidates(role, exactIndex, normIndex) {
+  const exact = [...new Set(role.aliases.flatMap((a) => exactIndex.get(stripPrefix(a)) || []))];
+  if (exact.length) return exact;
+  return [...new Set(role.aliases.flatMap((a) => normIndex.get(normalizeBoneName(a)) || []))];
+}
+
+// Auto-map: alias match sau khi chuẩn hóa tên (xem normalizeBoneName).
+// 'Toe_L' và 'ball_l' vẫn là 2 xương KHÁC NHAU trên rig standard64/ARP:
+// chuẩn hóa cho 'toel' vs 'balll' (khác khóa) nên vai trò toe không bị
+// nhập nhằng; chỉ khi 2 xương khác nhau thật sự cùng chuẩn hóa về 1 khóa
+// thì vai trò đó mới ambiguous (giữ nguyên cơ chế cũ). Tên Puppet
+// viết thường ('spine1', 'neck', 'hand_L'…) vẫn nằm trong alias riêng.
 // Returns {map: {roleId: bone|null}, coverage, mapped, warnings[]}
 // A role with >1 candidate is AMBIGUOUS: not counted as cleanly mapped until
 // the user picks one manually (applyManualFix).
 export function autoMap(boneNames) {
-  const byName = new Map(boneNames.map((b) => [stripPrefix(b), b]));
+  const exactIndex = buildBoneIndex(boneNames, stripPrefix);
+  const normIndex = buildBoneIndex(boneNames, normalizeBoneName);
   const map = {};
   const warnings = [];
   let mapped = 0;
   for (const role of ROLES) {
-    const candidates = role.aliases.filter((a) => byName.has(stripPrefix(a)));
-    // de-duplicate (same bone via several aliases counts once)
-    const unique = [...new Set(candidates.map((a) => byName.get(stripPrefix(a))))];
+    const unique = roleCandidates(role, exactIndex, normIndex);
     if (unique.length === 0) {
       map[role.id] = null;
       warnings.push({ role: role.id, level: role.id === 'chest' ? 'High' : 'Medium',
@@ -113,14 +151,17 @@ export const ROLE_FALLBACKS = {
 // fallbacks 23/23 (spine->Spine, chest->Spine1, upperChest->Spine2, shared).
 export function autoMapWithFallbacks(boneNames) {
   const strict = autoMap(boneNames);
-  const byName = new Map(boneNames.map((b) => [stripPrefix(b), b]));
+  const exactIndex = buildBoneIndex(boneNames, stripPrefix);
+  const normIndex = buildBoneIndex(boneNames, normalizeBoneName);
   const map = { ...strict.map };
   const shared = {};
   let mapped = strict.mapped;
   for (const role of ROLES) {
     if (map[role.id]) continue;
     const fb = (ROLE_FALLBACKS[role.id] || [])
-      .map((a) => byName.get(stripPrefix(a)))
+      .flatMap((a) => exactIndex.get(stripPrefix(a)) || [])
+      .concat((ROLE_FALLBACKS[role.id] || [])
+        .flatMap((a) => normIndex.get(normalizeBoneName(a)) || []))
       .find(Boolean);
     if (fb) { map[role.id] = fb; shared[role.id] = fb; mapped++; }
   }
@@ -137,14 +178,15 @@ export function autoMapWithFallbacks(boneNames) {
 }
 
 // --- Map strict dùng chung cho bảng vai trò bất kỳ (quad/monster) ---
+// So khớp qua tên đã chuẩn hóa (normalizeBoneName) như autoMap.
 function strictMapRoles(roles, boneNames) {
-  const byName = new Map(boneNames.map((b) => [stripPrefix(b), b]));
+  const exactIndex = buildBoneIndex(boneNames, stripPrefix);
+  const normIndex = buildBoneIndex(boneNames, normalizeBoneName);
   const map = {};
   const warnings = [];
   let mapped = 0;
   for (const role of roles) {
-    const candidates = role.aliases.filter((a) => byName.has(stripPrefix(a)));
-    const unique = [...new Set(candidates.map((a) => byName.get(stripPrefix(a))))];
+    const unique = roleCandidates(role, exactIndex, normIndex);
     if (unique.length === 0) {
       map[role.id] = null;
       warnings.push({ role: role.id, level: 'Medium', text: `${role.label} missing — no bone matches this role.` });

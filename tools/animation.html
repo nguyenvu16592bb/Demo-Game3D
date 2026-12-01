@@ -11,6 +11,18 @@
 .rigbiendang-note { font-size: 12px; color: var(--muted, #888); margin-left: 6px; }
 .rigbiendang-autogen { display: block; margin-top: 4px; font-size: 13px; }
 .rigbiendang-report { margin-top: 6px; font-size: 13px; white-space: pre-wrap; overflow-wrap: anywhere; }
+/* BOSS1-WALK-FIX: track table (renderTrackTable) — scoped to #track-table only. */
+#track-table th, #track-table td { border-bottom: 1px solid var(--border, #ddd); padding: 3px 6px; text-align: left; white-space: nowrap; }
+#track-table th { font-weight: 700; }
+/* BOSS1-BLEND-FIX: .blend info panel (renderBlendPanel in js/app.js) — scoped to #blend-info-panel only. */
+#blend-info-panel { margin: 10px 12px 0; padding: 10px 12px; border: 1px solid var(--border, #ddd); border-radius: 8px; background: var(--panel, #fff); font-size: 13px; overflow-wrap: anywhere; word-break: break-word; }
+#blend-info-panel h2 { margin: 0 0 6px; font-size: 15px; }
+#blend-info-panel dl { display: grid; grid-template-columns: auto 1fr; gap: 2px 10px; margin: 6px 0; }
+#blend-info-panel dt { font-weight: 700; }
+#blend-info-panel dd { margin: 0; }
+#blend-info-panel ul, #blend-info-panel ol { margin: 4px 0 4px 18px; padding: 0; }
+#blend-info-panel .blend-limit { font-weight: 700; }
+#blend-info-panel .blend-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px; }
 </style>
 <script type="importmap">
 { "imports": {
@@ -27,14 +39,19 @@
   <span id="char-status" class="status bad" data-i18n="notLoaded">Character not loaded</span>
   <button id="btn-import" class="primary" data-i18n="importCharacter">Nhập nhân vật</button>
   <button id="btn-import-target" data-i18n="importTarget">Nhập nhân vật mục tiêu</button>
+  <!-- BOSS1-BLEND-FIX: .blend import — reads only the header/block list/ID names (see js/blend-import.js); geometry/rig/animation still need a GLB/FBX export from Blender. -->
+  <button id="btn-import-blend" data-i18n="blend.importBtn">Nhập .blend (xem thông tin)</button>
   <button id="btn-lang">VI / EN</button>
   <button id="btn-signin" data-i18n="signIn">Đăng nhập</button>
-  <input type="file" id="file-input" accept=".glb,.gltf,.fbx" hidden>
+  <input type="file" id="file-input" accept=".glb,.gltf,.fbx,.blend" hidden>
+  <input type="file" id="blend-file-input" accept=".blend" hidden>
   <div id="what-box">
     <p data-i18n="animWhat1">Tải lên một nhân vật GLB, kiểm tra xem bộ xương có thể dùng được hay không, chọn hoạt ảnh và xem trước kết quả. Bạn có thể tải xuống tệp GLB đã được áp dụng hoạt ảnh.</p>
     <p class="muted" data-i18n="animWhat2">Mọi thứ chạy cục bộ trong trình duyệt. Không có tệp nào được tải lên. Clip trong bản clone này là procedural (tự sinh), không phải file FBX gốc của 3DLabTools.</p>
   </div>
 </header>
+<!-- BOSS1-BLEND-FIX: panel rendered by renderBlendPanel (js/app.js) after a .blend file is read. Hidden until then. -->
+<section id="blend-info-panel" class="blend-panel" hidden aria-live="polite"></section>
 <div class="layout anim-layout">
   <nav class="side">
     <a href="3d-viewer.html" data-rail="3D" title="Trình xem 3D"><span data-i18n="navViewerFull">Trình xem 3D</span> <span class="tag">Viewer</span></a>
@@ -60,13 +77,13 @@
       <input id="anim-resource-slug" data-i18n-ph="animResourceSlugPh" placeholder="Animation Resource slug" style="width:100%;margin-bottom:6px">
       <button id="btn-open-resource" type="submit" disabled style="width:100%" data-i18n="animOpenResource">Mở nguồn hoạt ảnh</button>
     </form>
-    <input type="file" id="retarget-glb-input" accept=".glb,.gltf" hidden>
+    <input type="file" id="retarget-glb-input" accept=".glb,.gltf,.fbx,.blend" hidden>
     <button id="btn-import-retarget-glb" style="width:100%;margin-top:6px" data-i18n="animImportRetargetGlb">Nhập GLB hoạt ảnh đã retarget</button>
     <p class="muted" data-i18n="animFormatsNote">GLB · FBX · Local files stay in your browser.</p>
     <h2 style="margin-top:14px" data-i18n="mocap.title">Mocap của tôi</h2>
     <p class="muted" data-i18n="mocap.sessionNote">Clip nhập chỉ sống trong phiên làm việc này — tải lại trang là mất. Không lưu vào máy hay tài khoản.</p>
     <button id="btn-mocap-import" class="primary" style="width:100%" data-i18n="mocap.importBtn">Nhập mocap (FBX/GLB/BVH)</button>
-    <input type="file" id="mocap-file-input" accept=".fbx,.glb,.bvh" multiple hidden>
+    <input type="file" id="mocap-file-input" accept=".fbx,.glb,.bvh,.blend" multiple hidden>
     <button id="btn-mocap-camera" style="width:100%;margin-top:6px" data-i18n="mocap.cameraBtn">Quay bằng camera (MediaPipe)</button>
     <button id="btn-mocap-video" style="width:100%;margin-top:6px" data-i18n="mocap.videoBtn">Mocap từ video (MediaPipe)</button>
     <input type="file" id="mocap-video-input" accept="video/*" multiple hidden>
@@ -155,6 +172,26 @@
         <button id="btn-deselect" data-i18n="deselect">Bỏ chọn</button>
       </div>
       <div id="clip-cards"></div>
+      <!-- BOSS1-WALK-FIX: track table of the selected mocap clip (lỗi 2).
+           Filled by renderTrackTable() in js/app.js; hidden until a mocap
+           clip with source channels is selected. The inner div scrolls
+           horizontally so the table never overflows at 390px. -->
+      <div id="track-table-wrap" hidden style="margin-top:10px">
+        <h3 id="track-table-title" style="margin:4px 0"></h3>
+        <div style="overflow-x:auto">
+          <table id="track-table" style="border-collapse:collapse;font-size:12px;width:100%;min-width:520px">
+            <thead><tr>
+              <th data-i18n="mocap.trackTable.bone">Xương</th>
+              <th data-i18n="mocap.trackTable.type">Loại</th>
+              <th data-i18n="mocap.trackTable.keys">Keyframe</th>
+              <th data-i18n="mocap.trackTable.amp">Biên độ</th>
+              <th data-i18n="mocap.trackTable.status">Trạng thái</th>
+            </tr></thead>
+            <tbody id="track-table-body"></tbody>
+          </table>
+        </div>
+        <p class="muted" style="margin:4px 0;font-size:12px" data-i18n="mocap.trackTable.note">“Đã phát” = channel đã convert sang track phát 7-key; “Không phát” vẫn được liệt kê đầy đủ để không mất dấu dữ liệu gốc.</p>
+      </div>
       <div id="quad-guard-msg" hidden style="margin:8px 0;padding:8px 10px;border:1px solid #b00;border-radius:6px;background:#fee;color:#800;font-size:13px"></div>
       <p class="muted" style="margin:4px 0;font-size:12px">Gói Quadruped chỉ phát trên rig thú 4 chân; gói Other Monster Forms chỉ phát trên đúng dạng quái của nó (cánh / 4 tay / nhân mã / rắn / nhện / ma); clip người 2 chân bị chặn trên rig thú (và ngược lại) — cổng chặn chạy ở nút Phát, không áp track sai lên mesh.</p>
     </div>
@@ -178,6 +215,9 @@
       <button id="btn-export-glb" class="primary" disabled data-i18n="animExportGlb">Tải GLB đã áp dụng hoạt ảnh</button>
       <button id="btn-export-manifest" disabled data-i18n="exportManifest">Tải manifest JSON</button>
     </div>
+    <!-- BOSS1-FBX-FIX (lỗi 7): state plainly, next to the export buttons
+         (the same sentence used to live only in the cleanup box below). -->
+    <p class="muted" style="margin:4px 0 0" data-i18n="fbx.exportNote">Trình duyệt không xuất FBX trực tiếp — xuất GLB + script Blender.</p>
     <div id="cleanup-box" style="margin-top:8px">
       <h4 style="margin:4px 0" data-i18n="cleanupTitle">Cleanup clip (kiểu Rokoko Studio)</h4>
       <label style="display:block;margin-bottom:4px"><span data-i18n="cleanupClip">Clip</span>
@@ -302,6 +342,9 @@
         <div id="ags-progress-slot" style="margin-top:6px"></div>
         <p id="ags-status" class="muted" style="margin:4px 0 0"></p>
         <button id="btn-ags-retry" hidden style="width:100%;margin-top:4px" data-i18n="agsRetryBtn">Làm lại bước lỗi</button>
+        <!-- BOSS1-AUTOGEN-APPLY (lỗi 14): đường "Vẫn chấp nhận" trong luồng Auto Gen — chỉ hiện khi pipeline dừng ở bước Tự Apply vì Test Rig < 70 và skeleton chưa được chấp nhận (BLOCKED). Bấm là user chấp nhận rõ ràng với điểm < 70; không tự tick lén. -->
+        <button id="btn-ags-accept" hidden style="width:100%;margin-top:4px" data-i18n="agsAcceptInFlowBtn">Vẫn chấp nhận bộ xương — tiếp tục với điểm này</button>
+        <p id="ags-accept-note" class="muted" hidden style="margin:4px 0 0"></p>
         <div id="ags-report" style="margin-top:6px"></div>
       </div>
       <!-- === RIGBIENDANG === (nút "Rigbiendang": tự phát hiện + tự sửa biến dạng, js/rigbiendang.js mount vào #rigbiendang-box lúc trang chạy; xem js/app.js mountRigbiendang) -->
@@ -441,6 +484,7 @@
   <h3 data-i18n="animReviewTitle">Confirm retarget review</h3>
   <p data-i18n="animReviewBody">Kết quả REVIEW cần bạn xem thực tế toàn bộ clip trên mesh đích (foot contact, tư thế kết thúc, shoulder distortion) rồi mới Accept &amp; Apply. Kết quả FAIL không được đưa vào export.</p>
   <div class="actions">
+    <button id="btn-preview-review" data-i18n="reviewPreviewBtn">▶ Xem trước clip REVIEW</button>
     <button id="btn-confirm-review" class="primary" data-i18n="animReviewConfirm">Đã xem — Accept &amp; Apply</button>
     <button id="btn-cancel-review" data-i18n="cancel">Hủy</button>
   </div>
@@ -513,7 +557,16 @@ function measureModelBox(viewer) {
   const model = viewer.model;
   model.updateMatrixWorld(true);
   const box = new THREE.Box3().setFromObject(model);
-  const bbox = { min: [box.min.x, box.min.y, box.min.z], max: [box.max.x, box.max.y, box.max.z] };
+  // LỖI 13 (2026-12-01): the bbox MUST carry `size` — js/rig.js
+  // detectBodyForm reads bb.size[1] (the bboxOfPositions shape). A
+  // {min,max}-only bbox made it throw TypeError on EVERY play, so the
+  // guard silently fell back to the bbox-ratio detector and the builder
+  // detector never ran (boss1 measured 'human' by fallback; the detector
+  // itself says 'monster-biped' / rock-armored). Verdicts for boss1 /
+  // soidown are unchanged (both detectors agree there) — this restores
+  // the full detector for rigs where they would disagree.
+  const bbox = { min: [box.min.x, box.min.y, box.min.z], max: [box.max.x, box.max.y, box.max.z],
+    size: [box.max.x - box.min.x, box.max.y - box.min.y, box.max.z - box.min.z] };
   const positions = [];
   const v = new THREE.Vector3();
   model.traverse((o) => {
@@ -534,19 +587,23 @@ function rigFormOf(viewer) {
   if (!model) return { form: 'unknown', ratio: 0, reason: 'no model loaded', extraForms: [] };
   if (formCache.has(model)) return formCache.get(model);
   const { bbox, positions } = measureModelBox(viewer);
+  // LỖI 13 (2026-12-01): tỉ lệ dài/cao của bbox — cùng công thức với
+  // detectQuadruped (max(sx,sz)/sy) — để banner chặn vẫn hiện tỉ lệ
+  // (trước đây các nhánh detector ghi ratio: 0 nên banner hiện "—").
+  const bboxRatio = Math.max(bbox.size[0], bbox.size[2]) / Math.max(bbox.size[1], 1e-6);
   let res = null;
   if (builderDetect) {
     try {
       // detectBodyForm(positions, opts) — positions FIRST, opts { bbox }.
       const r = builderDetect.fn(positions, { bbox });
       if (r && typeof r === 'object' && typeof r.form === 'string') {
-        res = { form: r.form, ratio: 0, variantId: r.variantId || null,
+        res = { form: r.form, ratio: bboxRatio, variantId: r.variantId || null,
           reason: `builder detector ${builderDetect.name}${r.variantId ? ' (' + r.variantId + ')' : ''}` };
       } else if (r && typeof r === 'object' && typeof r.isQuadruped === 'boolean') {
-        res = { form: r.isQuadruped ? 'quadruped' : 'human', ratio: r.ratio ?? 0,
+        res = { form: r.isQuadruped ? 'quadruped' : 'human', ratio: r.ratio ?? bboxRatio,
           reason: `builder detector ${builderDetect.name}: ${r.reason || ''}` };
       } else if (typeof r === 'string' && (r === 'quadruped' || r === 'human' || r === 'biped' || r === 'monster-biped')) {
-        res = { form: r === 'biped' ? 'human' : r, ratio: 0, reason: `builder detector ${builderDetect.name}` };
+        res = { form: r === 'biped' ? 'human' : r, ratio: bboxRatio, reason: `builder detector ${builderDetect.name}` };
       }
     } catch (e) { /* fall through to the bbox detector */ }
   }

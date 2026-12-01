@@ -5,6 +5,10 @@ import { buildRigOverlayData, OVERLAY_COLORS, jointRadius, boneRadius } from './
 // Viewport scroll + auto-fit (2026-11-30): pure zoom-limit / fit-distance
 // math — no three import, Node-testable (test/test-viewer-scroll-autofit.js).
 import { fitDistanceForSphere, zoomLimitsFor, needsRefit } from './viewer-fit.js';
+// Playback loop (boss1-Walk fix, error 3): wall-clock advance +
+// time-based sampling — pure, Node-tested (test/test-playback-loop.js).
+import { advancePlaybackTime, diagnosePlayback } from './playback.js';
+import { sampleTrackAt } from './clip-tracks.js';
 
 export class Viewer {
   constructor(container) {
@@ -55,6 +59,13 @@ export class Viewer {
     this.clock = new THREE.Clock();
     this.onTick = null; // hook: called every frame for AnimationMixer updates
     this.playing = null; // {clip, boneMap, time, loop, speed}
+    // Playback diagnostics (boss1-Walk fix): real frame rate + tick count,
+    // read by the page diagnostics line. fps is measured over ~0.5 s
+    // windows from performance.now() (never from throttled page timers).
+    this.tickCount = 0;
+    this.fps = 0;
+    this._fpsFrames = 0;
+    this._fpsWindowStart = 0;
     this.resize();
     window.addEventListener('resize', () => this.resize());
     this.renderer.setAnimationLoop(() => this.tick());
@@ -383,8 +394,68 @@ export class Viewer {
       b.userData.baseRot = [b.rotation.x, b.rotation.y, b.rotation.z];
     }
     this.playing = { clip: procClip, boneMap, time: 0, loop, speed };
+    // BOSS1-REVIEW-SCRUB (lỗi 7 + 9): remember this play so seekTo()
+    // can pose the mesh after Stop, and resume from a scrubbed position
+    // (set by seekTo while stopped) instead of always restarting at 0.
+    // Matched by clip id, not object identity: the page's play wrapper
+    // (animation.html quad guard) adapts the clip, so the object seen
+    // here may differ from the one the app scrubbed.
+    this.lastPlayed = { clip: procClip, boneMap, clipId: procClip.id };
+    const pend = this._pendingSeek;
+    if (pend && pend.clipId === procClip.id) {
+      this.playing.time = Math.min(Math.max(pend.time, 0), procClip.duration);
+    }
+    this._pendingSeek = null;
+    this.applyClipPose(procClip, boneMap, this.playing.time);
+    // Playback diagnosis (boss1-Walk fix): which of the clip's tracks
+    // actually reach a bone. Shown in the page diagnostics line; the
+    // viewer itself still skips null-bone tracks, but never silently.
+    this.playing.diag = diagnosePlayback(procClip, boneMap);
   }
-  stop() { this.playing = null; this.resetPose(); }
+  // BOSS1-REVIEW-SCRUB (lỗi 7 + 9): the clip + bone map of the last
+  // play() call, so seekTo() can pose the mesh at a scrubbed time even
+  // after Stop (viewer.playing is null then). Set by play(), never by
+  // tick(); _pendingSeek is the scrubbed resume position for that clip.
+  seekTo(time) {
+    const p = this.playing;
+    if (p) {
+      const t = Math.min(Math.max(Number(time) || 0, 0), p.clip.duration);
+      p.time = t;
+      this.applyClipPose(p.clip, p.boneMap, t);
+      return t;
+    }
+    const lp = this.lastPlayed;
+    if (!lp || !lp.clip) return null;
+    const t = Math.min(Math.max(Number(time) || 0, 0), lp.clip.duration);
+    this._pendingSeek = { clipId: lp.clipId ?? lp.clip.id, time: t };
+    this.applyClipPose(lp.clip, lp.boneMap, t);
+    return t;
+  }
+  // Apply one clip's tracks at one time, without starting playback.
+  // Factored out of tick() (same code, same order) so seekTo() poses
+  // the mesh at the scrubbed frame immediately, paused or playing.
+  applyClipPose(clip, boneMap, time) {
+    if (!clip || !boneMap) return;
+    for (const tr of clip.tracks) {
+      const bone = boneMap[tr.bone];
+      if (!bone) continue;
+      // Time-based sample (boss1-Walk fix, error 3): the old phase index
+      // floor(u * (n-1)) is wrong on non-uniform keyframes (30 instead
+      // of 56.67 at t = 1.0 s on times [0, 0.2, 2.0]).
+      const val = sampleTrackAt(tr, time);
+      if (tr.unit === 'm') bone.position.y = (bone.userData.baseY ?? bone.position.y) + val;
+      // BUGFIX 2026-11-30: track values are DELTAS on the pose at play()
+      // time, not absolute rotations. Absolute assignment overwrote the
+      // non-zero rest rotations of imported (Mixamo) rigs. For generated
+      // rigs baseRot is 0, so behaviour is unchanged.
+      else {
+        const base = bone.userData.baseRot || [0, 0, 0];
+        const ai = tr.axis === 'x' ? 0 : tr.axis === 'y' ? 1 : 2;
+        bone.rotation[tr.axis] = base[ai] + THREE.MathUtils.degToRad(val);
+      }
+    }
+  }
+  stop() { this.playing = null; this._pendingSeek = null; this.resetPose(); }
   resetPose() {
     if (!this.model) return;
     this.model.traverse((o) => {
@@ -404,33 +475,32 @@ export class Viewer {
     });
   }
   tick() {
-    const dt = Math.min(this.clock.getDelta(), 0.1);
+    // Wall-clock delta — deliberately NO 0.1 s clamp (boss1-Walk fix):
+    // min(dt, 0.1) lost wall time on every frame slower than 100 ms
+    // (measured after importing boss1: rAF ~6.5 fps, p90 gap 118 ms,
+    // max 6 s), so the timeline crawled at a fraction of real speed.
+    // A looping clip just wraps to its correct wall position; a
+    // one-shot ends on time. See js/playback.js advancePlaybackTime.
+    const dt = this.clock.getDelta();
+    this.tickCount++;
+    const now = (typeof performance !== 'undefined' && performance.now) ? performance.now() : Date.now();
+    if (!this._fpsWindowStart) this._fpsWindowStart = now;
+    this._fpsFrames++;
+    if (now - this._fpsWindowStart >= 500) {
+      this.fps = (this._fpsFrames * 1000) / (now - this._fpsWindowStart);
+      this._fpsFrames = 0;
+      this._fpsWindowStart = now;
+    }
     this.controls.update();
     this.clampTarget();
     if (this.onTick) this.onTick(dt);
     const p = this.playing;
     if (p) {
-      p.time += dt * p.speed;
-      if (p.time >= p.clip.duration) {
-        if (p.loop) p.time %= p.clip.duration; else { p.time = p.clip.duration; this.playing = null; }
-      }
-      const u = p.time / p.clip.duration;
-      for (const tr of p.clip.tracks) {
-        const bone = p.boneMap[tr.bone];
-        if (!bone) continue;
-        const idx = Math.min(tr.times.length - 1, Math.floor(u * (tr.times.length - 1)));
-        const val = tr.values[idx];
-        if (tr.unit === 'm') bone.position.y = (bone.userData.baseY ?? bone.position.y) + val;
-        // BUGFIX 2026-11-30: track values are DELTAS on the pose at play()
-        // time, not absolute rotations. Absolute assignment overwrote the
-        // non-zero rest rotations of imported (Mixamo) rigs. For generated
-        // rigs baseRot is 0, so behaviour is unchanged.
-        else {
-          const base = bone.userData.baseRot || [0, 0, 0];
-          const ai = tr.axis === 'x' ? 0 : tr.axis === 'y' ? 1 : 2;
-          bone.rotation[tr.axis] = base[ai] + THREE.MathUtils.degToRad(val);
-        }
-      }
+      const next = advancePlaybackTime(
+        { time: p.time, duration: p.clip.duration, speed: p.speed, loop: p.loop }, dt);
+      p.time = next.time;
+      this.applyClipPose(p.clip, p.boneMap, p.time);
+      if (next.ended) this.playing = null;
     }
     this.renderer.render(this.scene, this.camera);
   }
