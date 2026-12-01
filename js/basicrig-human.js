@@ -18,6 +18,7 @@ import { faceBones } from './autogen-face.js';
 import { generateLocomotionClip, measureFootSlide } from './autogen-locomotion.js';
 import { autoMap } from './mapping.js';
 import { normalizeVertexWeights, smoothWeightsOnce } from './basicrig-weights.js';
+import { alignChainToPole, poleDeviationDeg } from './basicrig-ik.js';
 import { neighbourWeightVariance } from './auto-weights.js';
 import { generateProceduralClip } from './packs.js';
 
@@ -576,10 +577,30 @@ export function solveSpineFabrik(joints, target, opts = {}) {
     endError = len(sub(pts[pts.length - 1], target));
     if (endError <= tol) break;
   }
+  // Pole alignment (P5): plain FABRIK keeps whatever bend plane the rest
+  // chain had, so a sideways lean can leave the spine twisted out of the
+  // lean plane. Rotate the middles about the root->end axis so the bend
+  // plane contains the lean direction (opts.pole, or the horizontal
+  // component of root->target by default). The rotation keeps the root
+  // and the end fixed, so endError does not change.
+  let poleBefore = 0, poleAfter = 0;
+  let pole = opts.pole || null;
+  if (!pole) {
+    const lean = [target[0] - root[0], 0, target[2] - root[2]];
+    if (len(lean) > 1e-6) pole = add(root, norm(lean));
+  }
+  let finalPts = pts;
+  if (pole) {
+    poleBefore = poleDeviationDeg(pts, pole);
+    finalPts = alignChainToPole(pts, pole);
+    poleAfter = poleDeviationDeg(finalPts, pole);
+    endError = len(sub(finalPts[finalPts.length - 1], target));
+  }
   const positions = {};
-  chain.forEach((n, i) => { positions[n] = pts[i]; });
+  chain.forEach((n, i) => { positions[n] = finalPts[i]; });
   return { positions, chain, endError, endErrorMm: +(endError * 1000).toFixed(2),
-    iterations: used, converged: endError <= tol };
+    iterations: used, converged: endError <= tol,
+    poleDeviationDeg: +poleAfter.toFixed(2), poleDeviationBeforeDeg: +poleBefore.toFixed(2) };
 }
 
 // Foot roll: heel strike -> flat -> toe push-off (degrees, clamped 0..60).

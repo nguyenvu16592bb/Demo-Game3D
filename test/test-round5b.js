@@ -36,6 +36,7 @@ import {
 import {
   formatBytes as fmtB7, estimateTextureBytes, textureRole, mimeFromBytes, parseImageDimensions, summarizeTextures,
 } from '../js/texture-inspector-app.js';
+import { writeRound5Report } from './test-round5-schema.js';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const NV2 = path.resolve(process.env.HOME, 'workspace/nhanvat23');
@@ -356,12 +357,16 @@ for (const [key, spec] of Object.entries(FILES)) {
   results[key] = { file: spec.path, fileBytes: spec.fileBytes, tris, verts, ...counts, extensionsUsed: listExtensions(p.json).used, treeRoots: tree.roots.length, treeOrphans: tree.orphans.length, drawCalls: stats.drawCalls, estMemBytes: stats.memBytes };
 }
 
-fs.writeFileSync(OUT, JSON.stringify({
-  generatedAt: new Date().toISOString(),
+// Schema chung round5 (test/test-round5-schema.js, round5/v1):
+// { generatedAt, schema, note, pass, fail, results: { <key>: {...so do...} } }.
+// `tools` là trường phụ riêng 5B (danh sách trang tool được kiểm).
+// Ghi qua writer chung để cả 4 harness cùng 1 đường ghi + tự kiểm hình dạng.
+writeRound5Report(OUT, {
   note: 'Phase 5B harness. Read-only test on real nv2 GLBs in ~/workspace/nhanvat23 (no files copied into the repo). The 7 new tools are original designs (no real 3DLabTools UI exists for them — all 20 were "Sắp ra mắt"); approximations are labelled in the UI and docs (draw-call/memory estimates, STL volume estimate, texture decompressed-size estimate).',
-  tools: Object.keys(TOOLS),
+  pass, fail,
   results,
-}, null, 2));
+  extra: { tools: Object.keys(TOOLS) },
+});
 console.log(`\nWrote ${OUT}`);
 console.log(`==== ${pass} PASS / ${fail} FAIL ====`);
 if (fail) process.exit(1);

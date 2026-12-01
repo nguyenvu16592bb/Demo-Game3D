@@ -42,7 +42,7 @@
   <button id="btn-import" class="primary" data-i18n="cleanImport">Nhập GLB</button>
   <button id="btn-lang">VI / EN</button>
   <button id="btn-signin" data-i18n="signIn">Đăng nhập</button>
-  <button id="btn-upload" data-i18n="upload">Tải lên</button>
+  <!-- A2-4: nút "Tải lên" (btn-upload) đã bỏ — nó trùng hệt "Nhập GLB" (cùng mở file-picker). -->
   <input type="file" id="file-input" accept=".glb" hidden>
   <div id="what-box">
     <h3 data-i18n="cleanWhatTitle">Mesh Cleaner làm gì — 4 bước</h3>
@@ -52,7 +52,7 @@
       <li data-i18n="cleanWhat3">Áp dụng làm sạch — hàn đỉnh trùng, xóa mặt suy biến/diện tích 0 và đỉnh cô lập, tính lại pháp tuyến. Vật liệu, texture và hoạt ảnh được giữ nguyên; có Undo.</li>
       <li data-i18n="cleanWhat4">Xuất GLB đã làm sạch — tải xuống file đã xuất; nguồn không bao giờ bị ghi đè.</li>
     </ol>
-    <p class="muted" data-i18n="cleanWhatNote">Retopology (QuadriFlow / OpenVDB) chỉ là lựa chọn engine trong giao diện — trình duyệt không chạy các engine đó, nên nút xuất retopology không tạo file thật. Xem kế hoạch làm sạch ở cột phải.</p>
+    <p class="muted" id="what-retopo-note" data-i18n="cleanWhatNote">Retopology: nút “Xuất GLB đã retopology” chạy edge-collapse trong trình duyệt rồi tải file GLB thật (không phải QuadriFlow / OpenVDB thật — hai engine đó không chạy trong trình duyệt). Xem kế hoạch làm sạch ở cột phải.</p>
   </div>
 </header>
 <div class="layout viewer-layout">
@@ -86,7 +86,7 @@
             <option value="browser" selected data-i18n="cleanEngineBrowser">Trình duyệt — Thử nghiệm</option>
           </select>
         </label>
-        <p class="muted" data-i18n="cleanEngineNote">QuadriFlow là ứng viên hình học tốt nhất theo số đo. Các khuyến nghị cần con người xem xét và không chứng nhận độ an toàn khi sản xuất.</p>
+        <p class="muted" id="engine-note" data-i18n="cleanEngineNote">Chưa nhập file — gợi ý engine sẽ tính từ số đo cạnh sắc sau khi nhập (tỉ lệ cạnh sắc có góc dihedral &gt; 30°). QuadriFlow / OpenVDB thật không chạy trong trình duyệt.</p>
         <div class="warn-box" data-i18n="cleanEngineWarn">⚠ Engine thử nghiệm — kiểm tra mất chi tiết, topology và ngoại hình trước khi chấp nhận. Lựa chọn engine chỉ ghi vào kế hoạch; trình duyệt không chạy QuadriFlow / OpenVDB thật.</div>
       </section>
       <section>
@@ -158,6 +158,8 @@
       <button id="btn-export-cleaned" class="primary" disabled data-i18n="cleanExportCleaned">Xuất GLB đã làm sạch</button>
       <button id="btn-export-retopo" disabled data-i18n="cleanExportRetopo">Xuất GLB đã retopology</button>
     </div>
+    <div id="retopo-progress"></div>
+    <div id="retopo-result"><p class="muted">Chưa xuất retopology.</p></div>
     <p class="muted" data-i18n="cleanOutputNote">Tải xuống và Lưu dùng cùng một tệp đã xuất. Nguồn không bao giờ bị ghi đè. Xuất mọi lưới đã làm sạch, không phụ thuộc phạm vi.</p>
     <h2 style="margin-top:14px" data-i18n="cleanPlanTitle">KẾ HOẠCH LÀM SẠCH</h2>
     <div id="clean-plan"><p class="muted" data-i18n="cleanPlanEmpty">KẾ HOẠCH LÀM SẠCH: Hãy nhập một GLB để tạo kế hoạch làm sạch từ hình học đã đo.</p></div>

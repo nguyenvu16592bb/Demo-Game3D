@@ -96,3 +96,123 @@ export function solveLimbIK(joints, target, pole) {
 export function ikEndError(result, target) {
   return len(sub(result.endPos, target));
 }
+
+// ---------- N-bone FABRIK + pole alignment (P5) ----------
+// Angle (degrees) between the chain's bend direction and the pole
+// direction, both projected perpendicular to the root->end axis. 0 = the
+// middle joints bend exactly toward the pole. For a 2-joint chain the
+// bend direction is undefined and the deviation is 0.
+export function poleDeviationDeg(positions, pole) {
+  if (!positions || positions.length < 3 || !pole) return 0;
+  const root = positions[0];
+  const end = positions[positions.length - 1];
+  const axis = norm(sub(end, root));
+  if (len(axis) < 1e-12) return 0;
+  // Bend direction: average of the middle joints' offset from the axis.
+  let bend = [0, 0, 0];
+  let count = 0;
+  for (let i = 1; i < positions.length - 1; i++) {
+    const rel = sub(positions[i], root);
+    const perp = sub(rel, scale(axis, dot(rel, axis)));
+    if (len(perp) > 1e-9) { bend = add(bend, norm(perp)); count++; }
+  }
+  if (!count || len(bend) < 1e-9) return 0;
+  bend = norm(bend);
+  const polePerp = sub(pole, scale(axis, dot(pole, axis)));
+  if (len(polePerp) < 1e-9) return 0;
+  const c = Math.max(-1, Math.min(1, dot(bend, norm(polePerp))));
+  return Math.acos(c) * 180 / Math.PI;
+}
+
+// Rotate the middle joints of a solved chain about the root->end axis so
+// the bend plane aligns with the pole. Rotating about this axis keeps the
+// root AND the end exactly fixed and preserves every segment length, so
+// the FABRIK end error does not change at all — unlike the old "bias the
+// middles toward the pole for the first 2 iterations" trick, which moved
+// the end off the target and fought convergence.
+// Returns a NEW positions array (input untouched).
+export function alignChainToPole(positions, pole) {
+  if (!positions || positions.length < 3 || !pole) return positions ? positions.map((p) => [...p]) : positions;
+  const out = positions.map((p) => [...p]);
+  const root = positions[0];
+  const end = positions[positions.length - 1];
+  const axis = sub(end, root);
+  const axisLen = len(axis);
+  if (axisLen < 1e-12) return out;
+  const u = scale(axis, 1 / axisLen);
+  // Current bend direction (average middle-joint offset from the axis).
+  let bend = [0, 0, 0];
+  let count = 0;
+  for (let i = 1; i < positions.length - 1; i++) {
+    const rel = sub(positions[i], root);
+    const perp = sub(rel, scale(u, dot(rel, u)));
+    if (len(perp) > 1e-9) { bend = add(bend, norm(perp)); count++; }
+  }
+  if (!count || len(bend) < 1e-9) return out;
+  bend = norm(bend);
+  const polePerp = sub(pole, scale(u, dot(pole, u)));
+  if (len(polePerp) < 1e-9) return out;
+  const target = norm(polePerp);
+  // Signed angle from bend to target about the axis (Rodrigues).
+  const c = Math.max(-1, Math.min(1, dot(bend, target)));
+  const s = dot(cross(bend, target), u);
+  const angle = Math.atan2(s, c);
+  if (Math.abs(angle) < 1e-9) return out;
+  const cosA = Math.cos(angle), sinA = Math.sin(angle);
+  for (let i = 1; i < positions.length - 1; i++) {
+    const rel = sub(positions[i], root);
+    const along = scale(u, dot(rel, u));
+    const perp = sub(rel, along);
+    // Rodrigues rotation of perp about u by angle.
+    const rot = add(add(scale(perp, cosA), scale(cross(u, perp), sinA)), scale(u, dot(u, perp) * (1 - cosA)));
+    out[i] = add(add(root, along), rot);
+  }
+  return out;
+}
+
+// General N-bone FABRIK (joints: [root, ..., end], >= 2 points).
+// Same contract as solveThreeBoneIK in basicai-splineik.js, but for any
+// chain length and with an exact pole alignment pass at the end:
+//   1. Plain FABRIK until the end error is <= tolerance (or maxIter).
+//   2. alignChainToPole() — rotates middles about root->end, so the end
+//      error is unchanged while the bend plane points at the pole.
+// Unreachable targets stretch straight (reached: false, error = shortfall).
+// Returns { positions, error, iterations, reached, poleDeviationDeg }.
+export function solveNBoneIK(joints, target, pole = null, opts = {}) {
+  const maxIter = opts.iterations != null ? opts.iterations : 20;
+  const tol = opts.tolerance != null ? opts.tolerance : 0.001; // 1 mm
+  const pts = joints.map((p) => [...p]);
+  const n = pts.length - 1;
+  if (n < 1) return { positions: pts, error: 0, iterations: 0, reached: true, poleDeviationDeg: 0 };
+  const lengths = [];
+  for (let i = 0; i < n; i++) lengths.push(len(sub(pts[i], pts[i + 1])));
+  const totalLen = lengths.reduce((a, b) => a + b, 0);
+  const root = [...pts[0]];
+  const targetDist = len(sub(target, root));
+  if (targetDist >= totalLen) {
+    const dir = norm(sub(target, root));
+    for (let i = 1; i <= n; i++) pts[i] = add(pts[i - 1], scale(dir, lengths[i - 1]));
+    return { positions: pts, error: targetDist - totalLen, iterations: 0,
+      reached: false, poleDeviationDeg: poleDeviationDeg(pts, pole) };
+  }
+  let iterations = 0;
+  let error = len(sub(pts[n], target));
+  for (let it = 0; it < maxIter && error > tol; it++) {
+    iterations = it + 1;
+    pts[n] = [...target];
+    for (let i = n - 1; i >= 0; i--) {
+      const d = norm(sub(pts[i], pts[i + 1]));
+      pts[i] = add(pts[i + 1], scale(d, lengths[i]));
+    }
+    pts[0] = [...root];
+    for (let i = 1; i <= n; i++) {
+      const d = norm(sub(pts[i], pts[i - 1]));
+      pts[i] = add(pts[i - 1], scale(d, lengths[i - 1]));
+    }
+    error = len(sub(pts[n], target));
+  }
+  const aligned = pole ? alignChainToPole(pts, pole) : pts;
+  const endError = len(sub(aligned[n], target));
+  return { positions: aligned, error: endError, iterations,
+    reached: endError <= tol, poleDeviationDeg: poleDeviationDeg(aligned, pole) };
+}

@@ -49,13 +49,14 @@
       <p class="muted" data-i18n="texPanelNote">Đo UV và texture của GLB (tĩnh hoặc đã rig — file rigged chỉ xử lý hình học/UV, không giữ skin/binding), tạo UV còn thiếu, bake bản đồ, thu nhỏ và nén texture rồi xuất.</p>
       <section><h3 style="font-size:12px;color:var(--muted)" data-i18n="texOptTitle">TỐI ƯU TEXTURE</h3>
         <label><span data-i18n="texMaxDim">Kích thước tối đa</span> <select id="sel-maxdim" style="width:100%">
-          <option value="512" selected>512 px</option>
-          <option value="1024">1024 px</option>
+          <option value="512">512 px</option>
+          <option value="1024" selected>1024 px</option>
           <option value="2048" data-i18n="texMaxDimKeep">2048 px (giữ nguyên 1024)</option>
           <option value="4096" data-i18n="texMaxDimNone">Không thu nhỏ</option>
         </select></label><br>
         <label><span data-i18n="texFormat">Định dạng đích</span> <select id="sel-format" style="width:100%">
-          <option value="webp" selected>WebP</option>
+          <option value="original" selected>Giữ định dạng gốc</option>
+          <option value="webp">WebP</option>
           <option value="jpg">JPG</option>
           <option value="png">PNG</option>
         </select></label><br>

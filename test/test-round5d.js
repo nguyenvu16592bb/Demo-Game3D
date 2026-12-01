@@ -29,6 +29,7 @@ import {
   buildValidatorReport, VALIDATOR_NOTE,
 } from '../js/model-validator-app.js';
 import { parseGLB, readAccessor } from './glb-read.js';
+import { writeRound5Report } from './test-round5-schema.js';
 
 const DIR = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.resolve(DIR, '..');
@@ -381,11 +382,14 @@ for (const [key, spec] of Object.entries(FILES)) {
   check('nhanvat2_Rigged.fbx thật: 0 lỗi (chỉ cảnh báo phạm vi header)', v.errors === 0 && v.verdict === 'Cần xem lại');
 }
 
-fs.writeFileSync(OUT, JSON.stringify({
-  generatedAt: new Date().toISOString(),
+// Schema chung round5 (test/test-round5-schema.js, round5/v1):
+// { generatedAt, schema, note, pass, fail, results: { <key>: {...so do...} } }.
+// Ghi qua writer chung để cả 4 harness cùng 1 đường ghi + tự kiểm hình dạng.
+writeRound5Report(OUT, {
   note: 'Phase 5D: Model Validator, Model Metadata, 3D File Validator. Bộ check/metadata là của bản clone (không phải của 3DLabTools gốc — 20 tool gốc đang "Sắp ra mắt"). Sanity trên file nv2 thật trong ~/workspace/nhanvat23, chỉ đọc, không copy vào repo. File rigged (nhanvat2_Rigged.glb) được CHẤP NHẬN với cảnh báo skin/binding (theo quyết định user 2026-11-29), không bị từ chối.',
+  pass, fail,
   results,
-}, null, 2));
+});
 console.log(`\nWrote ${OUT}`);
 console.log(`==== ${pass} PASS / ${fail} FAIL ====`);
 if (fail) process.exit(1);

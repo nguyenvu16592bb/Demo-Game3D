@@ -36,6 +36,8 @@ import {
   analyzeGeometry, buildCleanPlan, componentOfFace, countSafeFixes,
   findProblemEdges, MAX_OVERLAY_PRIMITIVES,
 } from './mesh-geometry.js';
+import { retopologize, measureDeviation, countSharpEdges } from './retopology.js';
+import { wireAutoGenBar, runSteps } from './autogen-progress.js';
 import { t, applyI18n, getLang, setLang, translateCleanPlanRow } from './i18n.js';
 
 const $ = (id) => document.getElementById(id);
@@ -51,6 +53,14 @@ let records = []; // per mesh: { mesh, name, skinned, multiGroup, originalGeo, c
 let view = 'original'; // 'original' | 'cleaned'
 let cleanedApplied = false;
 let overlayBudget = { open: 0, nonman: 0, prob: 0 };
+let engineSuggestion = null; // {sharp, total, ratio, band, surface} — measured (A2-3)
+let retopoResult = null; // {out, dev, ms, targetQuads, surface} after a real export (A2-2)
+let retopoRunning = false;
+let retopoWrap = null; // wireAutoGenBar($('retopo-progress')) — wired once in init
+
+// Bilingual inline strings for NEW dynamic text. (js/i18n.js is out of
+// scope for this round, so new wording lives here, not in the dict.)
+const viEn = (vi, en) => (lang === 'vi' ? vi : en);
 
 function toast(msg) {
   const t = $('toast');
@@ -62,8 +72,31 @@ function toast(msg) {
 const fmt = (n) => (n ?? 0).toLocaleString('en-US');
 
 // --- geometry helpers (kept from v1, extended) -------------------------------
+// A2-1 — non-indexed geometry: one vertex per triangle corner, so a
+// sequential index (0,1,2,…) reproduces the exact same triangles. The old
+// code returned 0 here and the UI reported "0 errors" while nothing was
+// cleaned. Only complete triangles are indexed; a dangling vertex past
+// the last full triangle (count % 3 !== 0) stays unreferenced and is
+// dropped later by compactGeometry as an isolated vertex.
+// Throws only when there is no position attribute at all (or < 3 verts);
+// applyClean() catches it per mesh and reports it instead of a fake 0.
+// NOTE: no welding — duplicate positions are INFO (UV/normal seams,
+// Round 3 rule) and are preserved exactly; cleaning removes degenerate /
+// zero-area faces and isolated verts only.
+function ensureSequentialIndex(geo) {
+  if (geo.index) return false;
+  const pos = geo.attributes.position;
+  if (!pos || pos.count < 3) throw new Error('no-position');
+  const triVerts = Math.floor(pos.count / 3) * 3;
+  const Ctor = triVerts > 65535 ? Uint32Array : Uint16Array;
+  const idx = new Ctor(triVerts);
+  for (let i = 0; i < triVerts; i++) idx[i] = i;
+  geo.setIndex(new THREE.BufferAttribute(idx, 1));
+  return true;
+}
+
 function removeDegenerate(geo) {
-  if (!geo.index) return 0;
+  ensureSequentialIndex(geo);
   const idx = geo.index.array;
   const pos = geo.attributes.position;
   const keep = [];
@@ -87,7 +120,7 @@ function removeDegenerate(geo) {
 // Drop vertices no face references, remapping EVERY attribute so skin
 // weights, UVs, colors and normals survive the compaction.
 function compactGeometry(geo) {
-  if (!geo.index) return 0;
+  ensureSequentialIndex(geo);
   const idx = geo.index.array;
   const n = geo.attributes.position.count;
   const used = new Uint8Array(n);
@@ -119,8 +152,10 @@ function compactGeometry(geo) {
 }
 
 // Drop faces belonging to components with < minTris triangles.
+// (A2-1: works on non-indexed geometry too — a sequential index is built
+// first; componentOfFace itself already accepts a null index.)
 function removeSmallComponents(geo, minTris = 4) {
-  if (!geo.index) return { faces: 0, components: 0 };
+  ensureSequentialIndex(geo);
   const pos = geo.attributes.position.array;
   const idx = geo.index.array;
   const { faceComponent, sizes } = componentOfFace(pos, idx);
@@ -193,6 +228,73 @@ function refreshCleanGate() {
   return safe;
 }
 
+// --- A2-3: engine suggestion from MEASURED sharp-edge ratio -----------------
+// Old text ("QuadriFlow là ứng viên tốt nhất theo số đo") was a hard-coded
+// string with no measurement behind it. Now: count interior edges whose
+// dihedral angle exceeds 30° (countSharpEdges, js/retopology.js — read-only
+// reuse) over every mesh, and suggest from the ratio. Bands calibrated on
+// real files (Node, same function): xamtro 2.68% / coco 4.51% /
+// thandieu 5.21% / nv2 10.05% / nv3 10.45% — so nv2/nv3 (which the old
+// text called "best for QuadriFlow") actually measure hard-surface-leaning.
+// surface: the mode the in-browser edge-collapse export uses.
+const SHARP_ORGANIC_MAX = 0.05; // < 5% sharp edges -> smooth organic surface
+const SHARP_MIXED_MAX = 0.10; // 5–10% -> mixed; >= 10% -> hard-surface-leaning
+function measureEngineSuggestion() {
+  let sharp = 0, total = 0;
+  for (const r of records) {
+    const geo = r.originalGeo;
+    if (!geo?.attributes?.position) continue;
+    const pos = geo.attributes.position.array;
+    const idx = geo.index ? geo.index.array : null;
+    const seq = idx || Uint32Array.from(
+      { length: Math.floor(pos.length / 3) }, (_, i) => i);
+    const s = countSharpEdges(pos, seq, 30);
+    sharp += s.sharp; total += s.total;
+  }
+  if (!total) { engineSuggestion = null; return; }
+  const ratio = sharp / total;
+  const band = ratio < SHARP_ORGANIC_MAX ? 'organic'
+    : ratio < SHARP_MIXED_MAX ? 'mixed' : 'hard';
+  engineSuggestion = { sharp, total, ratio, band, surface: band === 'organic' ? 'organic' : 'hard' };
+}
+
+function engineNoteText() {
+  if (!model) {
+    return t(lang, 'cleanEngineNoFile');
+  }
+  if (!engineSuggestion) {
+    return t(lang, 'cleanEngineNoMeasure');
+  }
+  const pct = (engineSuggestion.ratio * 100).toFixed(2);
+  const base = t(lang, 'cleanEngineMeasured', { sharp: fmt(engineSuggestion.sharp), total: fmt(engineSuggestion.total), pct });
+  if (engineSuggestion.band === 'organic') {
+    return base + t(lang, 'cleanEngineOrganic');
+  }
+  if (engineSuggestion.band === 'mixed') {
+    return base + t(lang, 'cleanEngineMixed');
+  }
+  return base + t(lang, 'cleanEngineHard');
+}
+
+// The what-box note + engine note live in js/i18n.js (cleanWhatRetopoNote /
+// cleanEngine* keys), so the honest wording is applied here, after every
+// applyI18n() call.
+function refreshEngineNote() {
+  const el = $('engine-note');
+  if (el) el.textContent = engineNoteText();
+  const what = $('what-retopo-note');
+  if (what) {
+    what.textContent = t(lang, 'cleanWhatRetopoNote');
+  }
+}
+
+// Target for the retopology export: halve the triangle count
+// (target tris = 2 × target quads), clamped to the retopology tool's range.
+function retopoTargetQuads() {
+  const before = aggregate(records, 'before');
+  return Math.max(100, Math.min(50000, Math.round((before.tris || 0) / 4)));
+}
+
 // --- rendering ---------------------------------------------------------------
 function renderAssetInfo(stats) {
   lastStats = stats;
@@ -244,9 +346,11 @@ function renderResults() {
   }
   const skipped = records.filter((r) => r.skippedReason).map((r) => r.name).join(', ');
   const skippedReason = records.find((r) => r.skippedReason)?.skippedReason;
+  const failed = records.filter((r) => r.cleanError);
   $('clean-results').innerHTML = issueRows({ before, after }) +
     `<p class="muted">${t(lang, 'cleanRemovedSummary', { degen: fmt(before.degenerateFaces + before.zeroAreaFaces - after.degenerateFaces - after.zeroAreaFaces), iso: fmt(before.isolatedVerts - after.isolatedVerts) })} ` +
     `${t(lang, 'cleanDupKept')}</p>` +
+    (failed.length ? `<p class="warn">${t(lang, 'cleanFailedPrefix')}${failed.map((r) => `${r.name} (${r.cleanError === 'no-position' ? t(lang, 'cleanFailedNoPosition') : t(lang, 'cleanFailedUnknown')})`).join(', ')}</p>` : '') +
     (skipped ? `<p class="warn">${t(lang, 'cleanSkipped', { names: skipped, reason: skippedReason ? t(lang, skippedReason === 'skinned' ? 'cleanSkippedSkinned' : 'cleanSkippedMulti') : '' })}</p>` : '') +
     `<p class="muted">${t(lang, 'cleanMaterialsKept')}</p>`;
 }
@@ -267,7 +371,18 @@ function renderPlan() {
       `<span class="${r.fixable ? '' : 'fix-no'}">${r.fixable ? t(lang, 'cleanFixable') : t(lang, 'cleanManual')}</span></div>` +
       `<div class="plan-row" style="border:0;padding-top:0"><span class="muted">${tr.action}</span></div>`;
     }).join('') +
-    `<p class="muted" style="margin-top:8px">${t(lang, 'cleanEnginePlan', { engine })}</p>`;
+    `<p class="muted" style="margin-top:8px">${enginePlanText(engine)}</p>`;
+}
+
+// A2-2/A2-3 — the plan's engine line is now built from the measured
+// suggestion + what the export button really does, instead of the old
+// i18n string that said no retopology file is created here.
+function enginePlanText(engine) {
+  const sel = t(lang, 'cleanEngineSelected', { engine });
+  if (!model || !engineSuggestion) {
+    return sel + t(lang, 'cleanEngineNoMeasureYet');
+  }
+  return sel + engineNoteText() + ' ' + t(lang, 'cleanEngineExportNote', { mode: engineSuggestion.surface === 'hard' ? t(lang, 'cleanEngineExportModeHard') : 'organic', quads: fmt(retopoTargetQuads()) });
 }
 
 function setStep(n, state) {
@@ -388,9 +503,17 @@ async function onImport(file) {
     renderPlan();
     rebuildMarkers();
     applyGeomView();
+    measureEngineSuggestion();
+    refreshEngineNote();
+    renderPlan(); // plan's engine line uses the measured suggestion
+    retopoResult = null;
+    renderRetopoResult();
     $('btn-review').disabled = false;
     $('sel-engine').disabled = false;
-    $('btn-export-retopo').disabled = isAnalyzeOnly();
+    // Retopo export needs at least one eligible (static, single-material)
+    // mesh: skinned meshes are analyze-only (skin would be lost) and
+    // multi-group meshes are excluded from the merge.
+    $('btn-export-retopo').disabled = isAnalyzeOnly() || !records.some((r) => !r.skippedReason);
     $('tb-cleaned').disabled = true;
     $('btn-undo').disabled = true;
     // Round 3 gate: Apply (+ cleaned export) stay disabled in analyze-only
@@ -420,21 +543,31 @@ function applyClean() {
   const doNormals = $('opt-normals').checked;
   const doIsolated = $('opt-isolated').checked;
   const doSmall = $('opt-small').checked;
-  let degen = 0, isoRemoved = 0, smallFaces = 0, smallComps = 0, skipped = 0;
+  let degen = 0, isoRemoved = 0, smallFaces = 0, smallComps = 0, skipped = 0, cleanFailed = 0;
   for (const r of records) {
     if (r.skippedReason) { skipped++; r.after = r.before; continue; }
     // NO WELD (Round 3): duplicate positions are INFO (UV/normal seams)
     // and are preserved — the old mergeVertices step is gone. Only
     // degenerate/zero-area faces, isolated verts and (optionally) small
-    // components are removed.
+    // components are removed. Non-indexed meshes get a sequential index
+    // first (see ensureSequentialIndex) so they are really cleaned.
     const geo = r.originalGeo.clone();
-    degen += removeDegenerate(geo);
-    if (doSmall) {
-      const s = removeSmallComponents(geo, 4);
-      smallFaces += s.faces; smallComps += s.components;
+    try {
+      degen += removeDegenerate(geo);
+      if (doSmall) {
+        const s = removeSmallComponents(geo, 4);
+        smallFaces += s.faces; smallComps += s.components;
+      }
+      if (doIsolated) isoRemoved += compactGeometry(geo);
+      if (doNormals) geo.computeVertexNormals();
+    } catch (err) {
+      // Never report a fake "0 removed": the mesh keeps its original
+      // geometry and the failure is named in the results panel.
+      r.cleanError = err.message === 'no-position' ? 'no-position' : 'clean-failed';
+      r.after = r.before;
+      cleanFailed++;
+      continue;
     }
-    if (doIsolated) isoRemoved += compactGeometry(geo);
-    if (doNormals) geo.computeVertexNormals();
     r.cleanedGeo = geo;
     r.mesh.geometry = geo;
     r.after = analyzeMeshGeometry(geo);
@@ -455,7 +588,7 @@ function applyClean() {
     degen: fmt(degen), iso: fmt(isoRemoved),
     small: doSmall ? t(lang, 'cleanAppliedSmall', { faces: fmt(smallFaces), comps: fmt(smallComps) }) : '',
     skipped: skipped ? t(lang, 'cleanAppliedSkipped', { n: skipped }) : '',
-  }));
+  }) + (cleanFailed ? ` ${t(lang, 'cleanAppliedFailed', { n: cleanFailed })}` : ''));
 }
 
 function undoClean() {
@@ -508,6 +641,159 @@ async function exportCleaned() {
   }
 }
 
+// --- A2-2: real retopology export -------------------------------------------
+// The old handler only re-rendered the plan + a toast and created NO file.
+// Now: merge the eligible static meshes (cleaned geometry when applied),
+// run the REAL in-browser edge-collapse decimation from js/retopology.js
+// (read-only reuse — that file is not modified), measure the shape
+// deviation, and download a real GLB. This is NOT QuadriFlow / OpenVDB:
+// those engines do not run in the browser, and every label says so.
+// Skinned meshes are excluded by the analyze-only gate (skin/animations
+// are not carried over by design); multi-group meshes are excluded because
+// the merge drops material groups. The pipeline runs through
+// js/autogen-progress.js runSteps with a real % bar + a Cancel button that
+// stops between steps; a synchronous step already running (edge-collapse,
+// deviation) finishes first, then the pipeline stops and NO file is
+// downloaded — cancel is honest at the download step, same contract as
+// the FBX pose-editor export.
+function mergeStaticGeometryForRetopo() {
+  model.updateMatrixWorld(true);
+  const positions = [], indices = [];
+  const v = new THREE.Vector3();
+  let meshes = 0;
+  for (const r of records) {
+    if (r.skippedReason) continue;
+    const geo = (cleanedApplied && r.cleanedGeo) ? r.cleanedGeo : r.originalGeo;
+    if (!geo?.attributes?.position) continue;
+    const pos = geo.attributes.position;
+    const off = positions.length / 3;
+    for (let i = 0; i < pos.count; i++) {
+      v.fromBufferAttribute(pos, i).applyMatrix4(r.mesh.matrixWorld);
+      positions.push(v.x, v.y, v.z);
+    }
+    if (geo.index) {
+      for (let i = 0; i < geo.index.count; i++) indices.push(off + geo.index.getX(i));
+    } else {
+      for (let i = 0; i < pos.count; i++) indices.push(off + i);
+    }
+    meshes++;
+  }
+  return { positions: new Float32Array(positions), indices: new Uint32Array(indices), meshes };
+}
+
+function renderRetopoResult() {
+  const el = $('retopo-result');
+  if (!el) return;
+  if (!retopoResult) {
+    el.innerHTML = `<p class="muted">${t(lang, 'cleanRetopoNotYet')}</p>`;
+    return;
+  }
+  const { out, dev, ms, targetQuads, surface, exportedVerts, droppedDeadVerts } = retopoResult;
+  const mm = (v) => (v * 1000).toFixed(3);
+  el.innerHTML =
+    `<p>${t(lang, 'cleanRetopoDoneLine1')}</p>` +
+    `<p class="muted">${t(lang, 'cleanRetopoStatsLine', { inTris: fmt(out.inputTris), tris: fmt(out.tris), quads: fmt(out.quadsApprox), target: fmt(targetQuads), inVerts: fmt(out.inputVerts), verts: fmt(exportedVerts ?? out.verts), dead: droppedDeadVerts ? t(lang, 'cleanRetopoDeadVerts', { n: fmt(droppedDeadVerts) }) : '', collapses: fmt(out.collapses), reached: out.reachedTarget ? t(lang, 'cleanRetopoReachedYes') : t(lang, 'cleanRetopoReachedNo') })}<br>` +
+    `${t(lang, 'cleanRetopoDevLine', { mean: mm(dev.mean), p95: mm(dev.p95), max: mm(dev.max), reverse: mm(dev.reverseMean) })}<br>` +
+    `${t(lang, 'cleanRetopoMetaLine', { mode: surface === 'hard' ? t(lang, 'cleanRetopoModeHard') : 'organic', secs: (ms / 1000).toFixed(1), file: `${fileName}-retopo.glb` })}</p>`;
+}
+
+async function exportRetopo() {
+  if (!model || retopoRunning) return;
+  if (isAnalyzeOnly()) { toast(t(lang, 'cleanAnalyzeOnlyToast')); return; }
+  const merged = mergeStaticGeometryForRetopo();
+  if (!merged.meshes || !merged.indices.length) {
+    toast(t(lang, 'cleanRetopoNoMesh'));
+    return;
+  }
+  const targetQuads = retopoTargetQuads();
+  const surface = engineSuggestion ? engineSuggestion.surface : 'organic';
+  const inputTris = merged.indices.length / 3;
+  let retopoOut = null, retopoDev = null;
+  retopoRunning = true;
+  $('btn-export-retopo').disabled = true;
+  const t0 = performance.now();
+  // start() FIRST: it resets the bar and creates a FRESH AbortController,
+  // so the signal read after it is the current run's (a re-run after a
+  // cancel must never inherit the old abort).
+  retopoWrap.bar.start(4, t(lang, 'cleanRetopoPreparing'));
+  const signal = retopoWrap.signal;
+  const steps = [
+    {
+      label: t(lang, 'cleanRetopoStepMerge'),
+      run: async () => merged,
+    },
+    {
+      label: viEn(`Edge-collapse retopology → ${fmt(targetQuads)} quads (${surface})`, `Edge-collapse retopology → ${fmt(targetQuads)} quads (${surface})`),
+      run: async () => {
+        retopoOut = retopologize(merged.positions, merged.indices, { targetQuads, surface });
+        return retopoOut;
+      },
+    },
+    {
+      label: t(lang, 'cleanRetopoStepDev'),
+      run: async () => {
+        retopoDev = measureDeviation(
+          merged.positions, merged.indices, retopoOut.positions, retopoOut.indices,
+          { maxSamples: 5000 });
+        return retopoDev;
+      },
+    },
+    {
+      label: t(lang, 'cleanRetopoStepExport'),
+      run: async () => {
+        const geo = new THREE.BufferGeometry();
+        geo.setAttribute('position', new THREE.BufferAttribute(retopoOut.positions, 3));
+        geo.setIndex(new THREE.BufferAttribute(retopoOut.indices, 1));
+        // retopologize() keeps every input vertex in the positions array,
+        // including vertices no surviving face references — on a
+        // non-indexed input that is 50,000 dead verts out of 125,000
+        // (test §11b). Drop them before export so the downloaded GLB
+        // carries only referenced vertices (compactGeometry remaps the
+        // index; it is the same helper the Clean step uses).
+        const droppedDeadVerts = compactGeometry(geo);
+        geo.computeVertexNormals();
+        const mesh = new THREE.Mesh(geo, new THREE.MeshStandardMaterial({ color: 0x9aa0ae, metalness: 0.1, roughness: 0.8 }));
+        mesh.name = `${fileName}-retopo`;
+        const group = new THREE.Group();
+        group.add(mesh);
+        const buf = await new GLTFExporter().parseAsync(group, { binary: true });
+        // Cancel pressed during the export step: the file is finished but
+        // must NOT be downloaded — checked here, before creating the link.
+        if (signal.aborted) return null;
+        const blob = new Blob([buf], { type: 'model/gltf-binary' });
+        const a = document.createElement('a');
+        a.href = URL.createObjectURL(blob);
+        a.download = `${fileName}-retopo.glb`;
+        a.click();
+        setTimeout(() => URL.revokeObjectURL(a.href), 5000);
+        return { bytes: buf.byteLength, verts: geo.attributes.position.count, droppedDeadVerts };
+      },
+    },
+  ];
+  const res = await runSteps(steps, { bar: retopoWrap.bar, signal });
+  retopoRunning = false;
+  $('btn-export-retopo').disabled = false;
+  if (res.cancelled) {
+    toast(t(lang, 'cleanRetopoCancelledNoFile'));
+    return;
+  }
+  if (res.error) {
+    toast(t(lang, 'cleanRetopoError', { msg: res.error.message }));
+    return;
+  }
+  if (res.results[3] === null) {
+    // Cancelled inside the export step (after the GLB was built).
+    toast(t(lang, 'cleanRetopoCancelledBuilt'));
+    return;
+  }
+  const ms = performance.now() - t0;
+  retopoResult = { out: retopoOut, dev: retopoDev, ms, targetQuads, surface,
+    exportedVerts: res.results[3].verts, droppedDeadVerts: res.results[3].droppedDeadVerts };
+  retopoWrap.bar.complete(t(lang, 'cleanRetopoDone'));
+  renderRetopoResult();
+  toast(t(lang, 'cleanRetopoExported', { tris: fmt(retopoOut.tris), from: fmt(inputTris), mean: (retopoDev.mean * 1000).toFixed(3), file: `${fileName}-retopo.glb` }));
+}
+
 function reviewComponents() {
   if (!records.length) return;
   const lines = records.map((r) => {
@@ -528,10 +814,14 @@ function reviewComponents() {
 // --- init ----------------------------------------------------------------------
 function init() {
   viewer = new Viewer($('viewport'));
+  retopoWrap = wireAutoGenBar($('retopo-progress'));
   const openFile = () => $('file-input').click();
   $('btn-import').onclick = openFile;
   $('btn-import2').onclick = openFile;
-  $('btn-upload').onclick = openFile;
+  // A2-4: the header "Tải lên" (btn-upload) button is gone — it did exactly
+  // what "Nhập GLB" does (openFile). Same duplicate pattern also exists on
+  // analyzer / retopology / texture / lod / converter / glb-* pages; those
+  // are listed in the P2 report for a later round, NOT changed here.
   $('file-input').addEventListener('change', (e) => { const f = e.target.files[0]; if (f) onImport(f); e.target.value = ''; });
   $('btn-what').onclick = () => $('what-box').classList.toggle('open');
   $('btn-help').onclick = () => $('what-box').classList.toggle('open');
@@ -539,19 +829,17 @@ function init() {
     lang = setLang(lang === 'vi' ? 'en' : 'vi');
     applyI18n(lang);
     $('btn-lang').textContent = lang === 'vi' ? 'VI / EN' : 'EN / VI';
+    refreshEngineNote();
     if (lastStats) renderAssetInfo(lastStats);
     if (records.length) { renderResults(); renderPlan(); }
+    if (retopoResult) renderRetopoResult();
   };
   $('btn-signin').onclick = () => alert(t(lang, 'signinDemo'));
   $('btn-clean').onclick = applyClean;
   $('btn-undo').onclick = undoClean;
   $('btn-review').onclick = reviewComponents;
   $('btn-export-cleaned').onclick = exportCleaned;
-  $('btn-export-retopo').onclick = () => {
-    const engine = $('sel-engine').selectedOptions[0]?.textContent || '';
-    renderPlan();
-    toast(t(lang, 'cleanRetopoToast', { engine }));
-  };
+  $('btn-export-retopo').onclick = exportRetopo;
   $('sel-engine').addEventListener('change', renderPlan);
   // "Xóa mảnh nhỏ" changes the safe-fix count, so the Apply gate and the
   // plan must refresh when it is toggled.
@@ -565,6 +853,7 @@ function init() {
   $('sel-geomview').addEventListener('change', applyGeomView);
   for (const id of ['mk-open', 'mk-nonman', 'mk-prob']) $(id).addEventListener('change', applyMarkerVisibility);
   applyI18n(lang);
+  refreshEngineNote();
   $('btn-lang').textContent = lang === 'vi' ? 'VI / EN' : 'EN / VI';
 }
 document.addEventListener('DOMContentLoaded', init);

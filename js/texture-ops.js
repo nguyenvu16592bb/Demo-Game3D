@@ -359,8 +359,22 @@ export function normalMapFromHeight(height, width, heightPx, strength = 1) {
 }
 
 // ---------- optimization plan ----------
+// A plan step has {id, label, applies}: `applies` is true only when the
+// step would really change something. Steps that would not change anything
+// are still LISTED (so the user sees what was considered) but do not count
+// as work: `hasWork` is false when NO step applies, and the app then shows
+// "Không có gì để tối ưu" and disables Apply — the real site's behaviour
+// (A3-3, 2026-11-30). Before this fix the compress step always had
+// applies: true, so Apply was always offered even for a file that was
+// already at the target size and format.
+//
+// Compress applies when the texture would actually be rewritten: its size
+// changes (resize) OR its format changes. format 'original' means "keep
+// the source format" — with no resize and the source format kept, there is
+// nothing to compress. When the source format is unknown (no dimensions
+// parsed) the step still applies: we cannot prove there is nothing to do.
 export function buildOptimizationPlan(measurement, options = {}) {
-  const { maxDim = 1024, format = 'webp', quality = 0.85, generateUV = true, bakeAO = false, bakeNormal = false } = options;
+  const { maxDim = 1024, format = 'original', quality = 0.85, generateUV = true, bakeAO = false, bakeNormal = false } = options;
   const steps = [];
   const recs = [];
   if (measurement.missingUV) {
@@ -372,14 +386,73 @@ export function buildOptimizationPlan(measurement, options = {}) {
     recs.push(`${measurement.overflowCount} UV nằm ngoài [0,1] — kiểm tra wrap/repeat trước khi xuất.`);
   }
   for (const t of measurement.textures || []) {
+    const srcFormat = (t.format || '').toLowerCase() || null; // e.g. 'jpg' (from parseImageDimensions) or null
+    const targetFormat = format === 'original' ? srcFormat : format;
+    let resized = false;
     if (t.width && t.height) {
       const r = resizeDimensions(t.width, t.height, maxDim);
+      resized = r.changed;
       steps.push({ id: `resize-${t.index}`, label: `Thu nhỏ texture ${t.name}: ${t.width}×${t.height} → ${r.width}×${r.height}`, applies: r.changed });
       if (r.changed) recs.push(`Texture ${t.name} (${t.width}×${t.height}) thu nhỏ còn ${r.width}×${r.height}.`);
     }
-    steps.push({ id: `compress-${t.index}`, label: `Nén texture ${t.name} → ${format.toUpperCase()} (q=${quality})`, applies: true });
+    const formatChanges = srcFormat ? (targetFormat && targetFormat !== srcFormat) : true;
+    const compressApplies = resized || formatChanges;
+    steps.push({ id: `compress-${t.index}`,
+      label: targetFormat ? `Nén texture ${t.name} → ${targetFormat.toUpperCase()} (q=${quality})` : `Nén texture ${t.name} (không rõ định dạng gốc — nén lại theo định dạng đã chọn)`,
+      applies: compressApplies });
+    if (compressApplies && targetFormat && srcFormat && targetFormat !== srcFormat) {
+      recs.push(`Texture ${t.name} chuyển ${srcFormat.toUpperCase()} → ${targetFormat.toUpperCase()}.`);
+    }
   }
   if (bakeAO) steps.push({ id: 'bake-ao', label: 'Bake AO (xấp xỉ — curvature proxy, không ray-trace)', applies: true });
   if (bakeNormal) steps.push({ id: 'bake-normal', label: 'Bake Normal (xấp xỉ — từ pháp tuyến mặt)', applies: true });
-  return { steps, recommendations: recs, format, quality, maxDim };
+  return { steps, recommendations: recs, format, quality, maxDim,
+    hasWork: steps.some((s) => s.applies) };
+}
+
+// ---------- material -> texture-slot map (A3-4) ----------
+// Pure mapping from a glTF JSON document to which SOURCE IMAGE each
+// material slot uses. The browser app uses this to replace textures by
+// SLOT (map / normalMap / roughnessMap / ...) instead of by material index
+// — the old code assigned `usedCanvases[mi % usedCanvases.length]`, so with
+// 2+ materials the second material silently got the first material's
+// texture. Returns [{index, name, slots: {map, normalMap, roughnessMap,
+// metalnessMap, aoMap, emissiveMap}}] with image indices (or null when the
+// slot is unused). metallicRoughnessTexture feeds BOTH roughnessMap and
+// metalnessMap in three.js, so both slots map to the same image index —
+// and the app replaces both from the same resized canvas.
+const GLTF_SLOT_DEFS = [
+  ['map', (m) => m.pbrMetallicRoughness?.baseColorTexture],
+  ['normalMap', (m) => m.normalTexture],
+  ['roughnessMap', (m) => m.pbrMetallicRoughness?.metallicRoughnessTexture],
+  ['metalnessMap', (m) => m.pbrMetallicRoughness?.metallicRoughnessTexture],
+  ['aoMap', (m) => m.occlusionTexture],
+  ['emissiveMap', (m) => m.emissiveTexture],
+];
+export function buildMaterialSlotMap(gltf) {
+  const textures = gltf.textures || [];
+  const out = [];
+  for (let i = 0; i < (gltf.materials || []).length; i++) {
+    const mat = gltf.materials[i] || {};
+    const slots = {};
+    for (const [slot, getTex] of GLTF_SLOT_DEFS) {
+      const texRef = getTex(mat);
+      let imageIndex = null;
+      if (texRef && texRef.index !== undefined && textures[texRef.index] && textures[texRef.index].source !== undefined) {
+        imageIndex = textures[texRef.index].source;
+      }
+      slots[slot] = imageIndex;
+    }
+    out.push({ index: i, name: mat.name || '', slots });
+  }
+  return out;
+}
+// Find the slot-map entry for a THREE material: by glTF material name
+// first (GLTFLoader preserves material names); unnamed/duplicate names
+// fall back to null so the caller can keep its old behaviour for that
+// material instead of guessing a slot.
+export function findSlotMapEntry(slotMap, materialName) {
+  if (!materialName) return null;
+  const hits = slotMap.filter((e) => e.name === materialName);
+  return hits.length === 1 ? hits[0] : null;
 }

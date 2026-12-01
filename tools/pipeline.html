@@ -1,11 +1,83 @@
 <!DOCTYPE html>
 <html lang="vi">
-<head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Asset Pipeline — Demo-Game3D</title><link rel="stylesheet" href="../css/main.css"></head>
-<body><div class="home">
-<div class="logo">Demo<span>-Game3D</span></div>
-<h1>Asset Pipeline <span class="badge">Sẵn sàng (trang gốc)</span></h1>
-<p>Lộ trình có hướng dẫn cho GLB tĩnh: phân tích, làm sạch, retopology, LOD, texture, xuất — không cần nhập lại (TỐI ƯU).</p>
-<p><b>Bản clone này: đang xây dựng — vòng sau.</b> Trang gốc 3DLabTools ghi tool này Sẵn sàng.</p>
-<p><a href="../index.html">← Tất cả công cụ</a> · <a href="3d-viewer.html">Trình xem 3D →</a></p>
-</div></body></html>
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Asset Pipeline — Demo-Game3D</title>
+<link rel="stylesheet" href="../css/main.css">
+<script type="importmap">
+{ "imports": {
+  "three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js",
+  "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/"
+} }
+</script>
+<style>
+#pipe-viewport{height:360px}
+@media (max-width:900px){#pipe-viewport{height:280px}}
+.pipe-step{background:var(--panel);border:1px solid var(--border);border-radius:10px;padding:12px;margin-bottom:10px}
+.pipe-step.done{border-left:4px solid var(--ok)}
+.pipe-step table td,.pipe-step table th{padding:3px 6px;border-bottom:1px solid var(--border)}
+</style>
+</head>
+<body>
+<header class="top">
+  <div class="logo">Demo<span>-Game3D</span></div>
+  <h1>Asset Pipeline</h1>
+  <span id="crumb">Lộ trình có hướng dẫn cho GLB tĩnh — nhập 1 lần, mang theo qua 6 bước</span>
+  <button id="btn-help" title="Trợ giúp">?</button>
+  <button id="btn-what">Công cụ này làm gì</button>
+  <span id="pipe-status" class="status bad">Chưa nhập file</span>
+  <button id="btn-import" class="primary">Nhập GLB</button>
+  <button id="btn-resume">Tiếp tục file đã lưu</button>
+  <button id="btn-clear">Xóa checkpoint</button>
+  <input type="file" id="file-input" accept=".glb" hidden>
+  <div id="what-box">
+    <h3>Asset Pipeline làm gì — 6 bước, nhập 1 lần</h3>
+    <ol>
+      <li><b>Phân tích</b> — đọc GLB: mesh, tam giác, đỉnh, vật liệu, texture, animation, có rig hay không.</li>
+      <li><b>Làm sạch</b> — xóa mặt suy biến, đỉnh thừa (chạy thật trên hình học đã nhập).</li>
+      <li><b>Retopology</b> — giảm tam giác bằng edge-collapse tới tỉ lệ chọn.</li>
+      <li><b>LOD</b> — tạo LOD1 50% / LOD2 25% / LOD3 10%, xem trước từng mức, tải GLB từng mức.</li>
+      <li><b>Texture</b> — liệt kê texture thật, thu nhỏ về kích thước chọn.</li>
+      <li><b>Xuất</b> — xuất GLB cuối cùng + bảng trước/sau.</li>
+    </ol>
+    <p class="muted">File được mang theo giữa các bước trong trang này (lưu checkpoint vào IndexedDB sau mỗi bước xong — tải lại trang vẫn tiếp tục được). Các bước chạy theo thứ tự, nút Chạy có thanh tiến trình % + Hủy thật.</p>
+    <p class="muted"><b>Giới hạn thật:</b> (1) “Retopology” ở đây là edge-collapse decimation của repo (js/lod.js), KHÔNG phải QuadriFlow/OpenVDB — hai engine đó không chạy được trong trình duyệt. (2) Các tool độc lập (Analyzer, LOD, Texture…) KHÔNG đọc checkpoint IndexedDB của trang này — mở tool đó cần nhập lại file; “Mở tool đầy đủ” chỉ là link. (3) Các bước 2–4 chỉ xử lý hình học; file đã rig thì skin được mang theo theo đỉnh nhưng rig không được kiểm chứng ở đây, file xuất là GLB tĩnh theo quy tắc của repo.</p>
+  </div>
+</header>
+<div class="layout viewer-layout">
+  <div class="left-col">
+    <nav class="side">
+      <a href="3d-viewer.html">Trình xem 3D</a>
+      <a href="analyzer.html">Phân tích</a>
+      <a href="mesh-cleaner.html">Làm sạch</a>
+      <a href="retopology.html">Retopology</a>
+      <a href="lod.html">LOD</a>
+      <a href="texture.html">Texture</a>
+      <a href="animation.html">Hoạt ảnh</a>
+      <a href="landscape.html">Cảnh quan</a>
+      <a href="physics.html">Vật lý</a>
+      <a href="pipeline.html" class="active"><span>Pipeline</span> <span class="tag">●</span></a>
+    </nav>
+    <aside id="scene-panel">
+      <h2>XEM TRƯỚC</h2>
+      <div id="pipe-viewport"></div>
+      <h2 style="margin-top:14px">TÙY CHỌN BƯỚC</h2>
+      <label style="display:flex;flex-direction:column;gap:4px">Retopology — giữ lại
+        <select id="sel-retopo-keep"><option value="0.7">70% tam giác</option><option value="0.5" selected>50% tam giác</option><option value="0.3">30% tam giác</option></select>
+      </label>
+      <label style="display:flex;flex-direction:column;gap:4px;margin-top:8px">Texture — kích thước tối đa
+        <select id="sel-tex-size"><option value="256">256 px</option><option value="512">512 px</option><option value="1024" selected>1024 px</option></select>
+      </label>
+      <div id="summary-box" style="margin-top:14px"></div>
+    </aside>
+  </div>
+  <main class="workspace">
+    <div id="step-list"></div>
+    <p class="muted">Giới hạn thật: Retopology là edge-collapse, không phải QuadriFlow. Tool độc lập không đọc checkpoint của trang này — mở tool đó cần nhập lại file. File đã rig: chỉ xử lý hình học.</p>
+    <p><a href="../index.html">← Tất cả công cụ</a> · <a href="3d-viewer.html">Trình xem 3D →</a></p>
+  </main>
+</div>
+<script type="module" src="../js/pipeline-app.js"></script>
+</body>
+</html>

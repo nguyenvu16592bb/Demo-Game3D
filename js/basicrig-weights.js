@@ -102,46 +102,140 @@ export function smoothWeightsOnce(weights, adjacency) {
   return out;
 }
 
+// ---------- P5: per-bone sigma + heat diffusion ----------
+// Per-bone falloff radius: a bone's influence should scale with its own
+// length, not one global sigma — with a single sigma a long thigh bleeds
+// onto the calf while a short finger bone barely reaches its own verts.
+// sigma_b = 0.5 * boneLength, clamped to [0.25x, 2.5x] the base sigma.
+export function sigmaForBone(boneLen, baseSigma) {
+  return Math.max(0.25 * baseSigma, Math.min(2.5 * baseSigma, 0.5 * boneLen));
+}
+function segmentLength(s) {
+  return Math.hypot(s.b[0] - s.a[0], s.b[1] - s.a[1], s.b[2] - s.a[2]);
+}
+
+// Raw Gaussian weights for ONE vertex, with an optional per-bone sigma.
+// Also reports the nearest bone within `pinDist` (for heat-diffusion
+// pinning): pinBone = -1 when no bone is that close.
+// Returns { list, best, bestD, pinBone, fallback } — fallback is true
+// when no bone scored above the 1e-4 cutoff and the vertex was assigned
+// to its single nearest bone at weight 1.
+export function rawWeightsForVertex(v, segments, sigmaAt, pinDist = 0, maxBones = MAX_BONES_PER_VERTEX) {
+  const scored = [];
+  let best = -1, bestD = Infinity, pinBone = -1, pinD = Infinity;
+  for (let si = 0; si < segments.length; si++) {
+    const s = segments[si];
+    const d = distPointSegment(v, s.a, s.b);
+    if (d < bestD) { bestD = d; best = si; }
+    if (pinDist > 0 && d <= pinDist && d < pinD) { pinD = d; pinBone = si; }
+    const sig = sigmaAt(si);
+    const w = Math.exp(-(d * d) / (sig * sig));
+    if (w > 1e-4) scored.push({ bone: si, w });
+  }
+  let list = normalizeVertexWeights(scored, maxBones);
+  let fallback = false;
+  if (!list.length) { list = [{ bone: best, w: 1 }]; fallback = true; }
+  return { list, best, bestD, pinBone, fallback };
+}
+
+// One pinned heat-diffusion step for a single vertex (Jacobi iteration
+// of the Laplace equation with Dirichlet boundary conditions):
+//   - a PINNED vertex (within pinDist of a bone) keeps its fixed weight
+//     [pinBone: 1] — it is a heat source, exactly like Blender's bone
+//     heat seeds; the value never drifts.
+//   - any other vertex takes the (self + neighbours) average, so weights
+//     flow ALONG the mesh surface instead of across empty space. A vertex
+//     on the torso that happens to sit 2 cm from the arm in Euclidean
+//     space gets ~0 arm weight when the two parts are topologically far
+//     apart, where the plain Gaussian falloff would bleed ~30% across.
+// pinned: array of fixed weight lists (or null) per vertex.
+export function diffuseOneVertex(weights, adjacency, v, pinned) {
+  if (pinned && pinned[v]) return pinned[v];
+  return smoothOneVertex(weights, adjacency, v);
+}
+export function diffuseWeightsOnce(weights, adjacency, pinned) {
+  const n = weights.length;
+  const out = new Array(n);
+  for (let v = 0; v < n; v++) out[v] = diffuseOneVertex(weights, adjacency, v, pinned);
+  return out;
+}
+
+// Heat-diffusion automatic weights: Gaussian init (optionally per-bone
+// sigma) + pinned Jacobi diffusion along the mesh graph. Same return
+// shape as boneHeatWeights, plus { perBoneSigma, diffusionPasses,
+// pinnedCount }. With the defaults (perBoneSigma off, 0 diffusion
+// passes) the result is byte-identical to boneHeatWeights.
+export function heatDiffusionWeights(positions, segments, indices = null, opts = {}) {
+  return boneHeatWeights(positions, segments, indices, {
+    ...opts,
+    diffusionPasses: opts.diffusionPasses != null ? opts.diffusionPasses : 4,
+  });
+}
+
+// ---------- Brush falloff (Weight Paint, P5) ----------
+// Falloff of a paint stroke at distance d from the brush centre
+// (radius r). 'smooth' = smoothstep (old default), 'linear' = cone,
+// 'none' = flat, 'gaussian' = exp(-2 (d/r)^2): 1 at the centre, 0.61 at
+// r/2, 0.14 at the edge — the stroke concentrates near the centre
+// instead of painting a hard disc, so repeated strokes blend instead of
+// stacking a plateau.
+export function brushFalloff(d, radius, mode = 'smooth') {
+  if (!(radius > 0) || d > radius) return 0;
+  const u = 1 - d / radius;
+  switch (mode) {
+    case 'none': return 1;
+    case 'linear': return u;
+    case 'gaussian': return Math.exp(-2 * (d / radius) * (d / radius));
+    case 'smooth':
+    default: return u * u * (3 - 2 * u);
+  }
+}
+
 // Main entry: Bone Heat automatic weights.
+// opts: sigma (default 0.08*height), passes (Laplacian, default 3),
+//   perBoneSigma (default false — sigma scales with each bone's length),
+//   diffusionPasses (default 0 — pinned heat-diffusion passes after the
+//   Laplacian smoothing; needs indices), pinDist (default 0.012*height).
 export function boneHeatWeights(positions, segments, indices = null, opts = {}) {
   const verts = toVec3Array(positions);
   const height = opts.height || 1;
   const sigma = opts.sigma != null ? opts.sigma : 0.08 * height;
   const passes = opts.passes != null ? opts.passes : 3;
   const maxBones = opts.maxBones || MAX_BONES_PER_VERTEX;
-  const s2 = sigma * sigma;
+  const perBoneSigma = !!opts.perBoneSigma;
+  const diffusionPasses = opts.diffusionPasses != null ? opts.diffusionPasses : 0;
+  const pinDist = opts.pinDist != null ? opts.pinDist : 0.012 * height;
+  const sigmaAt = perBoneSigma
+    ? (si) => sigmaForBone(segmentLength(segments[si]), sigma)
+    : () => sigma;
   let weights = new Array(verts.length);
   let unweighted = 0;
+  let pinned = null;
+  if (diffusionPasses > 0 && indices) pinned = new Array(verts.length).fill(null);
   for (let vi = 0; vi < verts.length; vi++) {
-    const v = verts[vi];
-    const scored = [];
-    let best = -1, bestD = Infinity;
-    for (let si = 0; si < segments.length; si++) {
-      const s = segments[si];
-      const d = distPointSegment(v, s.a, s.b);
-      if (d < bestD) { bestD = d; best = si; }
-      const w = Math.exp(-(d * d) / s2);
-      if (w > 1e-4) scored.push({ bone: si, w });
-    }
-    let list = normalizeVertexWeights(scored, maxBones);
-    if (!list.length) {
-      // No bone within the falloff: fall back to the single nearest bone.
-      list = [{ bone: best, w: 1 }];
-      unweighted++;
-    }
-    weights[vi] = list;
+    const r = rawWeightsForVertex(verts[vi], segments, sigmaAt, pinned ? pinDist : 0, maxBones);
+    if (r.fallback) unweighted++;
+    if (pinned && r.pinBone >= 0) pinned[vi] = [{ bone: r.pinBone, w: 1 }];
+    weights[vi] = r.list;
   }
   let adjacency = null;
   if (indices && passes > 0) {
     adjacency = buildAdjacency(indices, verts.length);
     for (let p = 0; p < passes; p++) weights = smoothWeightsOnce(weights, adjacency);
   }
+  let pinnedCount = 0;
+  if (pinned) {
+    if (!adjacency) adjacency = buildAdjacency(indices, verts.length);
+    for (let p = 0; p < diffusionPasses; p++) weights = diffuseWeightsOnce(weights, adjacency, pinned);
+    pinnedCount = pinned.reduce((n, e) => n + (e ? 1 : 0), 0);
+  }
   let maxDev = 0;
   for (const w of weights) {
     const sum = w.reduce((s, e) => s + e.w, 0);
     maxDev = Math.max(maxDev, Math.abs(sum - 1));
   }
-  return { weights, unweighted, maxDev, sigma, passes, vertCount: verts.length };
+  return { weights, unweighted, maxDev, sigma, passes, vertCount: verts.length,
+    perBoneSigma, diffusionPasses: pinned ? diffusionPasses : 0, pinnedCount };
 }
 
 // Chunked (async) version of boneHeatWeights — same math, same result.
@@ -149,10 +243,12 @@ export function boneHeatWeights(positions, segments, indices = null, opts = {}) 
 // (setTimeout 0) between them, so the page stays responsive and the Cancel
 // button's click handler can run between batches. opts:
 //   onProgress({ done, total, phase }) — phase is 'start' | 'falloff' |
-//     'smooth' | 'done'; done is monotonic, total = verts + verts*passes.
+//     'smooth' | 'diffuse' | 'done'; done is monotonic,
+//     total = verts + verts*passes + verts*diffusionPasses.
 //   isCancelled() — checked between batches; when true the function returns
 //     { cancelled: true, done, total } and the caller must discard the
 //     partial work (the page applies nothing on cancel).
+//   perBoneSigma, diffusionPasses, pinDist — same as boneHeatWeights.
 // Returns the same shape as boneHeatWeights, plus { cancelled, done, total }.
 const sleep0 = () => new Promise((r) => setTimeout(r, 0));
 export async function boneHeatWeightsChunked(positions, segments, indices = null, opts = {}) {
@@ -161,47 +257,43 @@ export async function boneHeatWeightsChunked(positions, segments, indices = null
   const sigma = opts.sigma != null ? opts.sigma : 0.08 * height;
   const passes = opts.passes != null ? opts.passes : 3;
   const maxBones = opts.maxBones || MAX_BONES_PER_VERTEX;
+  const perBoneSigma = !!opts.perBoneSigma;
+  const diffusionPasses = opts.diffusionPasses != null ? opts.diffusionPasses : 0;
+  const pinDist = opts.pinDist != null ? opts.pinDist : 0.012 * height;
+  const sigmaAt = perBoneSigma
+    ? (si) => sigmaForBone(segmentLength(segments[si]), sigma)
+    : () => sigma;
   const batch = opts.batch || 4000;
   const onProgress = opts.onProgress || null;
   const isCancelled = opts.isCancelled || (() => false);
-  const s2 = sigma * sigma;
   const n = verts.length;
   const smoothTotal = indices && passes > 0 ? n * passes : 0;
-  const total = n + smoothTotal;
+  const diffuseTotal = indices && diffusionPasses > 0 ? n * diffusionPasses : 0;
+  const total = n + smoothTotal + diffuseTotal;
   let done = 0;
   const report = (phase) => { if (onProgress) onProgress({ done, total, phase }); };
   report('start');
   // Phase 1: raw Gaussian falloff, in vertex batches.
   let weights = new Array(n);
   let unweighted = 0;
+  const pinned = diffuseTotal > 0 ? new Array(n).fill(null) : null;
   for (let start = 0; start < n; start += batch) {
     if (isCancelled()) return { cancelled: true, done, total };
     const end = Math.min(n, start + batch);
     for (let vi = start; vi < end; vi++) {
-      const v = verts[vi];
-      const scored = [];
-      let best = -1, bestD = Infinity;
-      for (let si = 0; si < segments.length; si++) {
-        const s = segments[si];
-        const d = distPointSegment(v, s.a, s.b);
-        if (d < bestD) { bestD = d; best = si; }
-        const w = Math.exp(-(d * d) / s2);
-        if (w > 1e-4) scored.push({ bone: si, w });
-      }
-      let list = normalizeVertexWeights(scored, maxBones);
-      if (!list.length) {
-        list = [{ bone: best, w: 1 }];
-        unweighted++;
-      }
-      weights[vi] = list;
+      const r = rawWeightsForVertex(verts[vi], segments, sigmaAt, pinned ? pinDist : 0, maxBones);
+      if (r.fallback) unweighted++;
+      if (pinned && r.pinBone >= 0) pinned[vi] = [{ bone: r.pinBone, w: 1 }];
+      weights[vi] = r.list;
     }
     done = end;
     report('falloff');
     await sleep0();
   }
   // Phase 2: Laplacian smoothing passes, chunked by output vertex range.
+  let adjacency = null;
+  if (indices && (passes > 0 || diffuseTotal > 0)) adjacency = buildAdjacency(indices, n);
   if (indices && passes > 0) {
-    const adjacency = buildAdjacency(indices, n);
     for (let p = 0; p < passes; p++) {
       if (isCancelled()) return { cancelled: true, done, total };
       const out = new Array(n);
@@ -216,13 +308,32 @@ export async function boneHeatWeightsChunked(positions, segments, indices = null
       weights = out;
     }
   }
+  // Phase 3: pinned heat-diffusion passes (same chunking, phase 'diffuse').
+  let pinnedCount = 0;
+  if (pinned) {
+    for (let p = 0; p < diffusionPasses; p++) {
+      if (isCancelled()) return { cancelled: true, done, total };
+      const out = new Array(n);
+      for (let start = 0; start < n; start += batch) {
+        if (isCancelled()) return { cancelled: true, done, total };
+        const end = Math.min(n, start + batch);
+        for (let v = start; v < end; v++) out[v] = diffuseOneVertex(weights, adjacency, v, pinned);
+        done += end - start;
+        report('diffuse');
+        await sleep0();
+      }
+      weights = out;
+    }
+    pinnedCount = pinned.reduce((c, e) => c + (e ? 1 : 0), 0);
+  }
   let maxDev = 0;
   for (const w of weights) {
     const sum = w.reduce((s, e) => s + e.w, 0);
     maxDev = Math.max(maxDev, Math.abs(sum - 1));
   }
   report('done');
-  return { weights, unweighted, maxDev, sigma, passes, vertCount: n, cancelled: false, done, total };
+  return { weights, unweighted, maxDev, sigma, passes, vertCount: n, cancelled: false, done, total,
+    perBoneSigma, diffusionPasses: pinned ? diffusionPasses : 0, pinnedCount };
 }
 
 // Weight Paint helpers (Step 4). All pure, operating on the same

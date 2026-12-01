@@ -35,6 +35,7 @@ import {
 } from '../js/texture-compressor-app.js';
 import { formatBytes } from '../js/lod.js';
 import { detectSkinnedGLTF } from '../js/skinned.js';
+import { writeRound5Report } from './test-round5-schema.js';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const NV2 = path.resolve(process.env.HOME, 'workspace/nhanvat23');
@@ -381,12 +382,14 @@ for (const [key, spec] of Object.entries(FILES)) {
     skins: skin.skinCount, joints: skin.jointCount, isSkinned: skin.isSkinned };
 }
 
-fs.writeFileSync(OUT, JSON.stringify({
-  generatedAt: new Date().toISOString(),
+// Schema chung round5 (test/test-round5-schema.js, round5/v1):
+// { generatedAt, schema, note, pass, fail, results: { <key>: {...so do...} } }.
+// Ghi qua writer chung để cả 4 harness cùng 1 đường ghi + tự kiểm hình dạng.
+writeRound5Report(OUT, {
   note: 'Vong 5A phase 5A: 4 tool moi (GLB Optimizer, GLB Compressor, 3D Converter, Texture Compressor). Tool goc "Sap ra mat" nen khong co giao dien that de doi chieu — thiet ke ban goc theo quy uoc site, xu ly local trong trinh duyet. Draco/meshopt KHONG co encoder trong trinh duyet (compressor ghi ro: quantize + downscale texture); KTX2/Basis KHONG co encoder trong trinh duyet (texture-compressor ghi ro: canvas PNG/JPG/WebP); FBX KHONG xuat duoc trong trinh duyet (converter vo hieu lua chon + giai thich). File rigged duoc chap nhan nhu file tinh, xuat GLB tinh, skin/binding khong giu lai. Read-only test on real nv2 GLBs in ~/workspace/nhanvat23 (no files copied into the repo).',
   pass, fail,
-  nv2,
-}, null, 2));
+  results: nv2,
+});
 console.log(`\nWrote ${OUT}`);
 console.log(`==== ${pass} PASS / ${fail} FAIL ====`);
 if (fail) process.exit(1);

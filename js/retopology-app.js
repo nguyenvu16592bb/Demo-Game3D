@@ -99,12 +99,45 @@ function applyView() {
   $('preview-wireframe').classList.toggle('on', wireframe);
 }
 
+// Count materials + distinct textures by traversing the loaded object —
+// the same rule as js/analyzer-app.js collectMaterialsTextures (READ-ONLY
+// reference): one entry per material uuid, one per texture uuid across the
+// 8 texture slots. Textures are counted by uuid, not by image: two slots
+// sharing one texture count once.
+function countMaterialsTextures(obj) {
+  const mats = new Set(), texs = new Set();
+  const slots = ['map', 'normalMap', 'roughnessMap', 'metalnessMap', 'aoMap', 'emissiveMap', 'alphaMap', 'bumpMap'];
+  obj.traverse((o) => {
+    if (!o.isMesh && !o.isSkinnedMesh) return;
+    const list = Array.isArray(o.material) ? o.material : [o.material];
+    for (const m of list) {
+      if (!m) continue;
+      mats.add(m.uuid);
+      for (const key of slots) {
+        const tx = m[key];
+        if (tx && tx.image) texs.add(tx.uuid);
+      }
+    }
+  });
+  return { materials: mats.size, textures: texs.size };
+}
+
 function renderSource() {
   if (!stats) { $('source-info').textContent = t(lang, 'retopoSourceEmpty'); return; }
+  // A3-5: the real site's NGUỒN panel also lists Materials, Textures,
+  // Animations, Rigged Yes/No and Format — the 5 fields this panel was
+  // missing. (Inline VI/EN strings, no new i18n keys — same precedent as
+  // the hardcoded LOD deviation note in js/lod-app.js.)
+  const mt = model ? countMaterialsTextures(model) : { materials: 0, textures: 0 };
+  const format = ((stats.name.match(/\.([^.]+)$/) || [])[1] || '—').toUpperCase();
+  const rigged = lastRigged || stats.jointCount > 0 || stats.skinnedMeshes > 0;
+  const anims = Array.isArray(stats.animations) ? stats.animations.length : 0;
   $('source-info').innerHTML =
     `<b>${stats.name}</b><br>` +
     `${t(lang, 'retopoSourceLine1', { size: (stats.size / 1024).toFixed(0), meshes: stats.meshes, tris: fmtN(stats.tris), verts: fmtN(stats.verts) })}<br>` +
-    `${t(lang, 'retopoSourceLine2', { h: stats.height.toFixed(2), bones: stats.jointCount })}`;
+    `${t(lang, 'retopoSourceLine2', { h: stats.height.toFixed(2), bones: stats.jointCount })}<br>` +
+    `Materials: ${mt.materials} · Textures: ${mt.textures} · Animations: ${anims}<br>` +
+    `${lang === 'vi' ? `Rigged: ${rigged ? 'Có' : 'Không'} · Định dạng: ${format}` : `Rigged: ${rigged ? 'Yes' : 'No'} · Format: ${format}`}`;
 }
 
 function renderResults() {

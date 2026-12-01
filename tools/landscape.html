@@ -1,11 +1,109 @@
 <!DOCTYPE html>
 <html lang="vi">
-<head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Landscape Studio — Demo-Game3D</title><link rel="stylesheet" href="../css/main.css"></head>
-<body><div class="home">
-<div class="logo">Demo<span>-Game3D</span></div>
-<h1>Landscape Studio <span class="badge unknown">Chưa xác minh</span></h1>
-<p>Cảnh quan — tạo và xem cảnh quan 3D.</p>
-<p><b>Trạng thái trên trang gốc chưa xác minh</b> (chỉ thấy trong thanh điều hướng trái của Animation Tool, không có trong danh sách Sẵn sàng / Sắp ra mắt của trang /vi/tools). Bản clone: placeholder, vòng sau.</p>
-<p><a href="../index.html">← Tất cả công cụ</a> · <a href="3d-viewer.html">Trình xem 3D →</a></p>
-</div></body></html>
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Landscape Studio — Demo-Game3D</title>
+<link rel="stylesheet" href="../css/main.css">
+<script type="importmap">
+{ "imports": {
+  "three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js",
+  "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/"
+} }
+</script>
+<style>
+.land-controls label{display:flex;flex-direction:column;gap:4px;min-width:150px;flex:1}
+.land-controls{display:flex;flex-wrap:wrap;gap:12px}
+#viewport{height:460px}
+@media (max-width:900px){#viewport{height:340px}}
+.preset-row{display:flex;flex-wrap:wrap;gap:6px}
+</style>
+</head>
+<body>
+<header class="top">
+  <div class="logo">Demo<span>-Game3D</span></div>
+  <h1>Landscape Studio</h1>
+  <span id="crumb">Cảnh quan / Tạo và xem cảnh quan 3D</span>
+  <button id="btn-help" title="Trợ giúp">?</button>
+  <button id="btn-what">Công cụ này làm gì</button>
+  <span id="status" class="status ok">Sẵn sàng</span>
+  <div id="what-box">
+    <h3>Landscape Studio làm gì — 4 bước</h3>
+    <ol>
+      <li>Chọn preset cảnh quan (Đồng bằng / Đồi / Núi / Đảo / Hẻm núi) hoặc chỉnh tham số: hạt giống, độ cao, mực nước, mật độ cây, kích thước lưới.</li>
+      <li>Bấm “Tạo cảnh quan” — địa hình sinh bằng noise fBm ngay trong trình duyệt, cây đặt theo độ dốc và cao độ; thanh tiến trình hiện % theo từng hàng lưới, bấm Hủy để dừng.</li>
+      <li>Kéo chuột để xoay (orbit), lăn chuột để zoom; đổi giờ trong ngày để xem ánh sáng sáng / chiều / tối; chỉnh tham số thấy cảnh đổi ngay.</li>
+      <li>Xuất ảnh PNG của khung hình hiện tại, hoặc xuất GLB của cả cảnh quan (địa hình + nước + cây, tĩnh).</li>
+    </ol>
+    <p class="muted">Giới hạn thật: địa hình là heightfield sinh theo thủ tục (value-noise fBm), không nhập heightmap thật, không mô phỏng xói mòn; màu tô theo cao độ / độ dốc; cây là hình nón + trụ low-poly, không phải tài sản quét thật. Mở qua GitHub Pages từ điện thoại, file của bạn không tải lên đâu cả.</p>
+  </div>
+</header>
+<div class="layout viewer-layout">
+  <div class="left-col">
+    <nav class="side">
+      <a href="3d-viewer.html">Trình xem 3D</a>
+      <a href="analyzer.html">Phân tích</a>
+      <a href="mesh-cleaner.html">Làm sạch</a>
+      <a href="retopology.html">Retopology</a>
+      <a href="lod.html">LOD</a>
+      <a href="texture.html">Texture</a>
+      <a href="animation.html">Hoạt ảnh</a>
+      <a href="landscape.html" class="active"><span>Cảnh quan</span> <span class="tag">●</span></a>
+      <a href="physics.html">Vật lý</a>
+      <a href="pipeline.html">Pipeline</a>
+    </nav>
+    <aside id="scene-panel">
+      <h2>PRESET CẢNH QUAN</h2>
+      <div class="preset-row" id="preset">
+        <button data-preset="plain">Đồng bằng</button>
+        <button data-preset="hills">Đồi</button>
+        <button data-preset="mountain">Núi</button>
+        <button data-preset="island">Đảo</button>
+        <button data-preset="canyon">Hẻm núi</button>
+      </div>
+      <h2 style="margin-top:14px">THAM SỐ</h2>
+      <div class="land-controls">
+        <label>Hạt giống (seed)
+          <span style="display:flex;gap:6px"><input id="seed" type="number" value="20261130" style="flex:1;min-width:0"><button id="btn-random-seed" title="Hạt giống ngẫu nhiên">🎲</button></span>
+        </label>
+        <label>Kích thước lưới
+          <select id="size"><option value="64">64 × 64 (nhanh)</option><option value="96" selected>96 × 96</option><option value="128">128 × 128 (nặng)</option></select>
+        </label>
+        <label>Độ cao tối đa: <b id="height-val">9 m</b>
+          <input id="height" type="range" min="2" max="30" step="1" value="9">
+        </label>
+        <label>Mực nước: <b id="water-val">0.6 m</b>
+          <input id="water" type="range" min="0" max="3" step="0.1" value="0.6">
+        </label>
+        <label>Mật độ cây: <b id="trees-val">55%</b>
+          <input id="trees" type="range" min="0" max="1" step="0.05" value="0.55">
+        </label>
+        <label>Số cây tối đa
+          <input id="treecount" type="number" min="0" max="600" step="10" value="120">
+        </label>
+        <label>Giờ trong ngày: <b id="time-val">12:00</b>
+          <input id="timeofday" type="range" min="0" max="24" step="1" value="12">
+        </label>
+        <label style="flex-direction:row;align-items:center"><input id="wireframe" type="checkbox"> Lưới wireframe</label>
+        <label style="flex-direction:row;align-items:center"><input id="autorotate" type="checkbox"> Tự xoay camera</label>
+      </div>
+      <div class="actions" style="margin-top:12px">
+        <button id="btn-generate" class="primary">Tạo cảnh quan</button>
+        <button id="btn-png">Xuất ảnh PNG</button>
+        <button id="btn-glb">Xuất GLB</button>
+        <button id="btn-reset-cam">Đặt lại camera</button>
+      </div>
+      <div id="bar-wrap" style="margin-top:10px"></div>
+      <p id="limit-note" class="muted" style="margin-top:10px">Địa hình thủ tục (noise fBm) — không heightmap thật, không xói mòn. Cây low-poly. Xuất GLB là scene tĩnh.</p>
+    </aside>
+  </div>
+  <main class="workspace">
+    <div id="viewport"></div>
+    <div class="playback"><span id="stats" class="muted">Chưa có cảnh quan.</span></div>
+    <p class="muted">Kéo để xoay · lăn chuột để zoom · chạm 2 ngón trên điện thoại để xoay/zoom. Chỉnh tham số ở cột trái, cảnh tạo lại ngay.</p>
+    <p><a href="../index.html">← Tất cả công cụ</a> · <a href="3d-viewer.html">Trình xem 3D →</a></p>
+  </main>
+</div>
+<script type="module" src="../js/landscape-app.js"></script>
+</body>
+</html>

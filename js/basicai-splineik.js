@@ -1,9 +1,16 @@
 // basicai-splineik.js — Spline IK + 3-bone IK (SuperHive Auto-Rig Pro
 // lesson: Spline IK for spines/tails, 3-bone IK for limbs). Pure.
-// 3-bone IK is FABRIK with a pole bias (the 2-bone analytic solver in
-// js/rig-ik.js cannot bend a 3-segment chain). Spline IK fits a
+// 3-bone IK is FABRIK with an exact pole alignment (see
+// js/basicrig-ik.js: plain FABRIK first, then the middle joints are
+// rotated about the root->end axis so the bend plane points at the pole.
+// That rotation keeps the root AND the end fixed, so the end error does
+// not change — the old "bias the middles toward the pole for the first
+// 2 iterations" trick moved the end off the target and fought
+// convergence, leaving a large pole deviation). Spline IK fits a
 // Catmull-Rom curve through control points and places bones along it at
 // equal ARC length (not equal parameter — a tight bend would bunch bones).
+
+import { solveNBoneIK, poleDeviationDeg } from './basicrig-ik.js';
 
 const sub = (a, b) => [a[0] - b[0], a[1] - b[1], a[2] - b[2]];
 const add = (a, b) => [a[0] + b[0], a[1] + b[1], a[2] + b[2]];
@@ -13,76 +20,26 @@ const dist = (a, b) => len(sub(a, b));
 const norm = (a) => { const l = len(a) || 1; return [a[0] / l, a[1] / l, a[2] / l]; };
 const dot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
 
-// ---------- 3-bone IK (FABRIK) ----------
+// ---------- 3-bone IK (FABRIK + exact pole alignment) ----------
 // joints: [root, mid1, mid2, end] positions (arrays). target: [x,y,z].
-// pole: a point the middle joints are biased toward (elbow/knee direction).
-// Returns {positions, error, iterations, reached} — error in metres.
-// Unreachable targets clamp: the chain stretches straight toward the
-// target and `reached` is false with the honest remaining error.
+// pole: a point the middle joints bend toward (elbow/knee direction).
+// Returns {positions, error, iterations, reached, poleDeviationDeg,
+// poleDeviationBeforeDeg} — error in metres. Unreachable targets clamp:
+// the chain stretches straight toward the target and `reached` is false
+// with the honest remaining error. poleDeviationBeforeDeg is the bend
+// direction error of plain FABRIK (no pole handling) on the same input,
+// so the harness can measure what the alignment pass actually fixed.
 export function solveThreeBoneIK(joints, target, pole = null, opts = {}) {
-  const maxIter = opts.iterations != null ? opts.iterations : 20;
-  const tol = opts.tolerance != null ? opts.tolerance : 0.001; // 1 mm
-  const pts = joints.map((p) => [...p]);
-  const n = pts.length - 1; // segments
-  const lengths = [];
-  for (let i = 0; i < n; i++) lengths.push(dist(pts[i], pts[i + 1]));
-  const totalLen = lengths.reduce((a, b) => a + b, 0);
-  const root = [...pts[0]];
-  const targetDist = dist(root, target);
-  if (targetDist >= totalLen) {
-    // Unreachable: stretch straight at the target.
-    const dir = norm(sub(target, root));
-    for (let i = 1; i <= n; i++) pts[i] = add(pts[i - 1], scale(dir, lengths[i - 1]));
-    return { positions: pts, error: targetDist - totalLen, iterations: 0, reached: false };
+  const solved = solveNBoneIK(joints, target, pole, opts);
+  let before = solved.poleDeviationDeg;
+  if (pole) {
+    // Plain FABRIK without any pole handling, for the before/after number.
+    const plain = solveNBoneIK(joints, target, null, opts);
+    before = poleDeviationDeg(plain.positions, pole);
   }
-  let iterations = 0;
-  let error = dist(pts[n], target);
-  for (let it = 0; it < maxIter && error > tol; it++) {
-    iterations = it + 1;
-    // Backward: end -> root (end pinned to the target).
-    pts[n] = [...target];
-    for (let i = n - 1; i >= 0; i--) {
-      const d = norm(sub(pts[i], pts[i + 1]));
-      pts[i] = add(pts[i + 1], scale(d, lengths[i]));
-    }
-    // Forward: root -> end (root pinned), with pole bias on the middles.
-    pts[0] = [...root];
-    for (let i = 1; i <= n; i++) {
-      const d = norm(sub(pts[i], pts[i - 1]));
-      pts[i] = add(pts[i - 1], scale(d, lengths[i - 1]));
-    }
-    if (pole && it < 2) {
-      // Pole bias ONLY in the first two iterations: it sets the bend
-      // direction (elbow back, knee forward). Applying it every iteration
-      // fights FABRIK — each bias step moves the end off the target and
-      // the solver never converges below tolerance.
-      for (let i = 1; i < n; i++) {
-        const toPole = sub(pole, pts[i]);
-        const along = sub(pts[i + 1], pts[i - 1]);
-        const alongN = norm(along);
-        const perp = sub(toPole, scale(alongN, dot(toPole, alongN)));
-        const pl = len(perp);
-        if (pl > 1e-6) {
-          // Move at most 25% of the remaining distance toward the pole
-          // direction per iteration (keeps FABRIK converging).
-          const step = Math.min(pl * 0.25, 0.02);
-          pts[i] = add(pts[i], scale(norm(perp), step));
-          // Re-enforce the segment lengths around the moved joint.
-          for (let j = i; j < n; j++) {
-            const d = norm(sub(pts[j + 1], pts[j]));
-            pts[j + 1] = add(pts[j], scale(d, lengths[j]));
-          }
-          for (let j = i; j >= 1; j--) {
-            const d = norm(sub(pts[j - 1], pts[j]));
-            pts[j - 1] = add(pts[j], scale(d, lengths[j - 1]));
-          }
-          pts[0] = [...root];
-        }
-      }
-    }
-    error = dist(pts[n], target);
-  }
-  return { positions: pts, error, iterations, reached: error <= tol };
+  return { positions: solved.positions, error: solved.error,
+    iterations: solved.iterations, reached: solved.reached,
+    poleDeviationDeg: solved.poleDeviationDeg, poleDeviationBeforeDeg: before };
 }
 
 // ---------- Catmull-Rom spline ----------

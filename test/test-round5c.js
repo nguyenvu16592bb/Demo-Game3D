@@ -27,10 +27,14 @@ import { parseSTL, parseSTLAscii, STL_TARGETS } from '../js/stl-converter-app.js
 import {
   resizeDimensions, convertFileName, mimeForFormat, isSupportedImage,
   alphaLossWarning, IMAGE_FORMATS,
+  crc32, ZipStore, buildZipStore, zipEntryNames, uniqueZipName,
 } from '../js/texture-converter-app.js';
 import {
   packShelf, validateNoOverlap, buildAtlasMapping, nextPow2, ATLAS_LIMITS,
+  remapUVs, uvRange, gltfImageDisplayName, readUVAccessor,
+  planAtlasRemap, applyAtlasRemap, buildGLBBuffer, buildBlenderRemapScript,
 } from '../js/texture-atlas-app.js';
+import { writeRound5Report } from './test-round5-schema.js';
 
 const DIR = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.resolve(DIR, '..');
@@ -352,6 +356,212 @@ console.log('\n=== pure: texture-atlas shelf packing ===');
   check('packShelf: width 0 -> throw', threw);
 }
 
+console.log('\n=== pure: texture-converter ZIP store (P4) ===');
+{
+  check('crc32: "" -> 0', crc32(new Uint8Array(0)) === 0);
+  check('crc32: "123456789" -> 0xCBF43926', crc32(new TextEncoder().encode('123456789')) === 0xcbf43926, '0x' + crc32(new TextEncoder().encode('123456789')).toString(16));
+  check('crc32: "abc" -> 0x352441C2', crc32(new TextEncoder().encode('abc')) === 0x352441c2);
+  const hello = new TextEncoder().encode('hello world');
+  const world = new TextEncoder().encode('second file, longer content here');
+  const zip = buildZipStore([
+    { name: 'a.webp', data: hello },
+    { name: 'b.png', data: world },
+  ]);
+  check('buildZipStore: magic PK\\x03\\x04 o dau file', zip[0] === 0x50 && zip[1] === 0x4b && zip[2] === 0x03 && zip[3] === 0x04);
+  check('zipEntryNames: du 2 entry, dung thu tu', JSON.stringify(zipEntryNames(zip)) === JSON.stringify(['a.webp', 'b.png']), zipEntryNames(zip).join(','));
+  // Doc lai local header: stored (method 0), CRC + size dung, data nguyen ven.
+  const dv = new DataView(zip.buffer);
+  const nameLen = dv.getUint16(26, true);
+  const dataLen = dv.getUint32(18, true);
+  check('ZIP local header 1: method 0 (stored), CRC dung, size = 11',
+    dv.getUint16(8, true) === 0 && dv.getUint32(14, true) === crc32(hello) && dataLen === hello.length && nameLen === 6);
+  const stored = zip.subarray(30 + nameLen, 30 + nameLen + dataLen);
+  check('ZIP entry 1: data stored nguyen ven (khong nen)',
+    stored.length === hello.length && stored.every((b, i) => b === hello[i]));
+  // EOCD: 2 entries, dung so luong.
+  const eocd = zip.length - 22;
+  check('ZIP EOCD: signature PK\\x05\\x06 + count 2',
+    dv.getUint32(eocd, true) === 0x06054b50 && dv.getUint16(eocd + 10, true) === 2);
+  check('zipEntryNames: file rac -> []', zipEntryNames(new TextEncoder().encode('hello world')).length === 0);
+  check('zipEntryNames: ZIP rong -> []', zipEntryNames(new ZipStore().finish()).length === 0);
+  // Ten tieng Viet (UTF-8, flag 0x0800) round-trip.
+  const zipVn = buildZipStore([{ name: 'ảnh nền.webp', data: hello }]);
+  check('ZIP: ten tieng Viet round-trip qua central directory',
+    JSON.stringify(zipEntryNames(zipVn)) === JSON.stringify(['ảnh nền.webp']));
+  check('ZIP: flag UTF-8 (0x0800) duoc bat', (dv.getUint16(6, true) & 0x0800) !== 0);
+  // ZipStore truc tiep: count/totalBytes + file rong.
+  const zs = new ZipStore();
+  zs.add('empty.txt', new Uint8Array(0)).add('x.bin', new Uint8Array([1, 2, 3]));
+  check('ZipStore: count 2, totalBytes 3', zs.count === 2 && zs.totalBytes === 3);
+  check('ZipStore: file rong van co entry', zipEntryNames(zs.finish()).includes('empty.txt'));
+  let threw = false;
+  try { zs.add('', new Uint8Array(0)); } catch { threw = true; }
+  check('ZipStore.add: ten rong -> throw', threw);
+  // Trung ten: doi ten thay vi ghi de.
+  const used = new Set(['a.webp']);
+  check('uniqueZipName: a.webp -> a (2).webp', uniqueZipName('a.webp', used) === 'a (2).webp');
+  used.add('a (2).webp');
+  check('uniqueZipName: a.webp -> a (3).webp khi (2) da co', uniqueZipName('a.webp', used) === 'a (3).webp');
+  check('uniqueZipName: ten moi giu nguyen', uniqueZipName('b.webp', used) === 'b.webp');
+  check('uniqueZipName: file khong duoi -> "file (2)"', uniqueZipName('file', new Set(['file'])) === 'file (2)');
+}
+
+console.log('\n=== pure: atlas UV remap (P4) ===');
+{
+  check('remapUVs: (0,0)->(u0,v0); (1,1)->(u1,v1)',
+    (() => {
+      const out = remapUVs(new Float32Array([0, 0, 1, 0, 1, 1, 0, 1]), { u0: 0.25, v0: 0.5, u1: 0.75, v1: 1 });
+      return out[0] === 0.25 && out[1] === 0.5 && out[2] === 0.75 && out[3] === 0.5 && out[4] === 0.75 && out[5] === 1 && out[6] === 0.25 && out[7] === 1;
+    })());
+  check('remapUVs: giua rect (0.5,0.5) -> tam rect',
+    Math.abs(remapUVs(new Float32Array([0.5, 0.5]), { u0: 0, v0: 0, u1: 0.5, v1: 0.5 })[0] - 0.25) < 1e-9);
+  check('remapUVs: khong sua mang goc', (() => {
+    const src = new Float32Array([0.2, 0.3]);
+    const before0 = src[0], before1 = src[1];
+    remapUVs(src, { u0: 0, v0: 0, u1: 1, v1: 1 });
+    return src[0] === before0 && src[1] === before1;
+  })());
+  let threw = false;
+  try { remapUVs(new Float32Array([0, 0, 1]), { u0: 0, v0: 0, u1: 1, v1: 1 }); } catch { threw = true; }
+  check('remapUVs: mang le (3 phan tu) -> throw', threw);
+  check('uvRange: min/max dung', (() => {
+    const r = uvRange(new Float32Array([0.1, 0.9, 0.5, 0.2, 1, 0]));
+    const approx = (a, b) => Math.abs(a - b) < 1e-6;
+    return approx(r.uMin, 0.1) && approx(r.vMin, 0) && approx(r.uMax, 1) && approx(r.vMax, 0.9);
+  })());
+  check('uvRange: rong -> null', uvRange(new Float32Array(0)) === null);
+  check('gltfImageDisplayName: co ten -> dung ten', gltfImageDisplayName({ name: 'a.png' }, 3) === 'a.png');
+  check('gltfImageDisplayName: khong ten -> texture_2.jpg theo mimeType',
+    gltfImageDisplayName({ mimeType: 'image/jpeg' }, 2) === 'texture_2.jpeg');
+  check('gltfImageDisplayName: khong ten/mime -> texture_0.png',
+    gltfImageDisplayName({}, 0) === 'texture_0.png');
+
+  // GLB tong hop: 1 quad, 1 vat lieu chi dung baseColorTexture.
+  function makeSyntheticGLB({ multiTexture = false, uvOutOfRange = false, uvComponentType = 5126, noTexture = false } = {}) {
+    const pos = new Float32Array([-1, -1, 0, 1, -1, 0, 1, 1, 0, -1, 1, 0]);
+    const uvs = new Float32Array([0, 0, 1, 0, 1, 1, 0, 1]);
+    if (uvOutOfRange) uvs[2] = 1.5; // tile theo u
+    const idx = new Uint16Array([0, 1, 2, 0, 2, 3]);
+    const fakePng = new Uint8Array([0x89, 0x50, 0x4e, 0x47]);
+    const bin = new Uint8Array(96);
+    bin.set(new Uint8Array(pos.buffer), 0);
+    if (uvComponentType === 5126) bin.set(new Uint8Array(uvs.buffer), 48);
+    else { // UV uint16 (normalized) — chi de kiem tra luat chan
+      const u16 = new Uint16Array([0, 0, 65535, 0, 65535, 65535, 0, 65535]);
+      bin.set(new Uint8Array(u16.buffer), 48);
+    }
+    bin.set(new Uint8Array(idx.buffer), 80);
+    bin.set(fakePng, 92);
+    const mat = { name: 'Mat', pbrMetallicRoughness: {} };
+    if (!noTexture) mat.pbrMetallicRoughness.baseColorTexture = { index: 0 };
+    if (multiTexture) mat.normalTexture = { index: 1 };
+    const json = {
+      asset: { version: '2.0' },
+      buffers: [{ byteLength: 96 }],
+      bufferViews: [
+        { buffer: 0, byteOffset: 0, byteLength: 48 },
+        { buffer: 0, byteOffset: 48, byteLength: 32 },
+        { buffer: 0, byteOffset: 80, byteLength: 12 },
+        { buffer: 0, byteOffset: 92, byteLength: 4 },
+        { buffer: 0, byteOffset: 92, byteLength: 4 },
+      ],
+      accessors: [
+        { bufferView: 0, componentType: 5126, count: 4, type: 'VEC3' },
+        { bufferView: 1, componentType: uvComponentType, count: 4, type: 'VEC2' },
+        { bufferView: 2, componentType: 5123, count: 6, type: 'SCALAR' },
+      ],
+      meshes: [{ name: 'Quad', primitives: [{ attributes: { POSITION: 0, TEXCOORD_0: 1 }, indices: 2, material: 0 }] }],
+      materials: [mat],
+      textures: [{ source: 0, sampler: 0 }, { source: 1, sampler: 0 }],
+      samplers: [{}],
+      images: [
+        { name: 'tex.png', mimeType: 'image/png', bufferView: 3 },
+        { name: 'tex_nrm.png', mimeType: 'image/png', bufferView: 4 },
+      ],
+    };
+    return { json, bin };
+  }
+  const mapping = buildAtlasMapping(packShelf([
+    { name: 'tex.png', width: 512, height: 512 },
+    { name: 'tex_nrm.png', width: 256, height: 256 },
+  ], 1024, 4), 1024);
+  // tex.png: rect (0,0,512,512); tex_nrm.png cung hang 1 (x=516) nen
+  // atlas cao 512 -> uv tex.png: U[0,0.5], V[0,1].
+  check('mapping tong hop: tex.png uv U[0,0.5]', mapping.images[0].uv.u0 === 0 && mapping.images[0].uv.u1 === 0.5);
+  const { json, bin } = makeSyntheticGLB();
+  const uvMap = { 1: readUVAccessor(json, bin, 1) };
+  check('readUVAccessor: float32 doc duoc, 4 dinh', uvMap[1].ok === true && uvMap[1].data.length === 8 && uvMap[1].data[2] === 1);
+  const plan = planAtlasRemap(json, mapping, uvMap);
+  check('planAtlasRemap: 1 texture -> remap duoc, ok=true',
+    plan.ok === true && plan.remappable.length === 1 && plan.remappable[0].imageName === 'tex.png' && plan.remappable[0].slot === 'baseColor',
+    JSON.stringify(plan.remappable.map((p) => p.status)));
+  check('planAtlasRemap: khong co primitive nao bi chan', plan.blocked.length === 0);
+  // Round-trip: apply -> parse lai -> UV da doi dung so.
+  const atlasPng = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
+  const built = applyAtlasRemap(json, bin, mapping, uvMap, atlasPng);
+  const back = parseGLB(built.glb);
+  check('applyAtlasRemap: GLB xuat ra parse lai duoc (asset v2)',
+    back.json.asset && back.json.asset.version === '2.0');
+  const backUv = readUVAccessor(back.json, new Uint8Array(back.bin), 1);
+  const v0 = 0; // atlas cao 512, tex.png o hang 1: v0 = 1-(0+512)/512 = 0
+  check('applyAtlasRemap: UV sau remap = U[0,0.5] V[v0,1] (u=1 -> 0.5, v=1 -> 1)',
+    backUv.ok && Math.abs(backUv.data[2] - 0.5) < 1e-6 && Math.abs(backUv.data[3] - 0) < 1e-6 &&
+    Math.abs(backUv.data[4] - 0.5) < 1e-6 && Math.abs(backUv.data[5] - 1) < 1e-6,
+    `[${[...backUv.data].map((x) => x.toFixed(4)).join(',')}] (v0=${v0.toFixed(4)})`);
+  check('applyAtlasRemap: material tro sang texture atlas moi',
+    back.json.materials[0].pbrMetallicRoughness.baseColorTexture.index === 2);
+  check('applyAtlasRemap: anh atlas.png duoc them (mimeType image/png)',
+    back.json.images.some((im) => im.name === 'atlas.png' && im.mimeType === 'image/png'));
+  check('applyAtlasRemap: anh goc VAN GIU trong file (2 anh cu + atlas = 3)',
+    back.json.images.length === 3);
+  check('applyAtlasRemap: buffers[0].byteLength cap nhat theo BIN moi',
+    back.json.buffers[0].byteLength === back.bin.length);
+  // Hồi quy (P4): atlas PNG dài không chia hết cho 4 (7 byte) — BIN
+  // chunk pad thêm 1 byte; buffers[0].byteLength phải bằng đúng độ dài
+  // chunk BIN sau pad, không được lệch 1–3 byte (lỗi này chỉ lộ trên
+  // file thật nv2 vì atlas PNG thật 4.152.742 byte, % 4 = 2).
+  const oddPng = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a]);
+  const builtOdd = applyAtlasRemap(json, bin, mapping, uvMap, oddPng);
+  const backOdd = parseGLB(builtOdd.glb);
+  check('applyAtlasRemap: atlas PNG 7 byte (khong chia het cho 4) -> buffers[0].byteLength == do dai BIN chunk sau pad',
+    backOdd.json.buffers[0].byteLength === backOdd.bin.length,
+    `byteLength=${backOdd.json.buffers[0].byteLength} bin.length=${backOdd.bin.length}`);
+  check('applyAtlasRemap: report ghi 1 remap, 0 skip',
+    built.report.remapped.length === 1 && built.report.skipped.length === 0 && built.report.outBytes === built.glb.byteLength);
+  check('buildGLBBuffer: JSON + BIN round-trip (parseGLB tra dung JSON)',
+    JSON.stringify(parseGLB(buildGLBBuffer({ asset: { version: '2.0' }, x: 1 }, new Uint8Array([9, 8]))).json) === JSON.stringify({ asset: { version: '2.0' }, x: 1 }));
+  // Cac truong hop bi chan (luat giong trong trinh duyet + script Blender).
+  const multi = makeSyntheticGLB({ multiTexture: true });
+  const planMulti = planAtlasRemap(multi.json, mapping, { 1: readUVAccessor(multi.json, multi.bin, 1) });
+  check('planAtlasRemap: 2 texture chung 1 UV -> BLOCK, ly do ghi ro 2 texture',
+    planMulti.ok === false && planMulti.blocked.length === 1 && planMulti.blocked[0].reason.includes('2 texture'),
+    planMulti.blocked[0] && planMulti.blocked[0].reason);
+  let threwApply = false;
+  try { applyAtlasRemap(multi.json, multi.bin, mapping, { 1: readUVAccessor(multi.json, multi.bin, 1) }, atlasPng); } catch { threwApply = true; }
+  check('applyAtlasRemap: GLB bi chan -> throw (khong xuat file nua voi)', threwApply);
+  const oor = makeSyntheticGLB({ uvOutOfRange: true });
+  const planOor = planAtlasRemap(oor.json, mapping, { 1: readUVAccessor(oor.json, oor.bin, 1) });
+  check('planAtlasRemap: UV vuot [0,1] -> BLOCK (tile/wrap)',
+    planOor.blocked.length === 1 && planOor.blocked[0].reason.includes('[0,1]'));
+  const nonFloat = makeSyntheticGLB({ uvComponentType: 5123 });
+  const planNf = planAtlasRemap(nonFloat.json, mapping, { 1: readUVAccessor(nonFloat.json, nonFloat.bin, 1) });
+  check('planAtlasRemap: UV uint16 -> BLOCK (chi float32)',
+    planNf.blocked.length === 1 && planNf.blocked[0].reason.includes('float32'));
+  const noTex = makeSyntheticGLB({ noTexture: true });
+  const planNt = planAtlasRemap(noTex.json, mapping, { 1: readUVAccessor(noTex.json, noTex.bin, 1) });
+  check('planAtlasRemap: vat lieu khong texture -> SKIP (khong chan, khong remap)',
+    planNt.ok === false && planNt.blocked.length === 0 && planNt.skipped.length === 1 && planNt.remappable.length === 0);
+  // Script Blender: co bang map + ham remap + luat chan.
+  const script = buildBlenderRemapScript(mapping, 'nhanvat2_1.glb');
+  check('buildBlenderRemapScript: co def remap_uv + import bpy trong main',
+    script.includes('def remap_uv(u, v, rect)') && script.includes('import bpy'));
+  check('buildBlenderRemapScript: nhung ten anh + so uv cua atlas',
+    script.includes('tex.png') && script.includes('"u1": 0.5'));
+  check('buildBlenderRemapScript: ghi ro luat chan nhieu texture',
+    script.includes('BLOCKED') && script.includes('nhieu texture chung 1 bo UV'));
+  check('buildBlenderRemapScript: ghi ten file goc', script.includes('nhanvat2_1.glb'));
+}
+
 // ---------- 3) real nv2 GLBs (read-only) ----------
 console.log('\n=== real nv2 GLBs (read-only) ===');
 const COMP = { 5120: 1, 5121: 1, 5122: 2, 5123: 2, 5125: 4, 5126: 4 };
@@ -418,12 +628,14 @@ for (const fname of ['nhanvat2_1.glb', 'nhanvat2_Rigged.glb', 'nhanvat2_NeckFix.
   }
 }
 
-fs.writeFileSync(OUT, JSON.stringify({
-  generatedAt: new Date().toISOString(),
+// Schema chung round5 (test/test-round5-schema.js, round5/v1):
+// { generatedAt, schema, note, pass, fail, results: { <key>: {...so do...} } }.
+// Ghi qua writer chung để cả 4 harness cùng 1 đường ghi + tự kiểm hình dạng.
+writeRound5Report(OUT, {
   note: 'Phase 5C harness: 6 tool converter/optimizer. HTML checks + pure unit tests + read-only sanity on real nv2 GLBs in ~/workspace/nhanvat23 (no files copied into the repo). FBX as a TARGET is unsupported in all 3 model converters (no FBX writer in the browser) — asserted. Decimation is approximate edge-collapse, not QuadriFlow — asserted in UI text.',
   pass, fail,
-  nv2,
-}, null, 2));
+  results: nv2,
+});
 console.log(`\nWrote ${OUT}`);
 console.log(`==== ${pass} PASS / ${fail} FAIL ====`);
 if (fail) process.exit(1);

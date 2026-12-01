@@ -19,7 +19,7 @@ import { GLTFExporter } from 'three/addons/exporters/GLTFExporter.js';
 import { clone as cloneSkinned } from 'three/addons/utils/SkeletonUtils.js';
 import { Viewer } from '../js/viewer.js';
 import { loadCharacterFile } from '../js/import.js';
-import { generateLODs, suggestLevels, formatBytes, estimateGLBSize } from '../js/lod.js';
+import { generateLODs, suggestLevels, formatBytes, estimateGLBSize, measureLODDeviation } from '../js/lod.js';
 import { chooseLODLevelAsync, decimateToKeep } from '../js/autogen-budget.js';
 import { ProgressBar } from '../js/progress-bar.js';
 import { wireAutoGenBar } from '../js/autogen-progress.js';
@@ -35,6 +35,8 @@ const LEVEL_NAMES = ['LOD1', 'LOD2', 'LOD3'];
 let viewer = null;
 let original = null; // { object, stats }
 let lodGroups = {}; // name -> { group, levels, totals }
+let lodDeviations = {}; // name -> measureLODDeviation() result (largest mesh)
+let largestInput = null; // { positions, indices } of the largest indexed mesh (deviation reference)
 let currentView = 'original';
 let generating = false;
 let isSkinnedFile = false; // true when the imported GLB has a skin/skeleton
@@ -142,6 +144,17 @@ async function onFile(file) {
     const res = await loadCharacterFile(file);
     original = res;
     lodGroups = {};
+    lodDeviations = {};
+    // Deviation reference (A3-1): the largest indexed mesh, measured
+    // against its own decimated copy per level in generateAll().
+    largestInput = null;
+    res.object.traverse((o) => {
+      if ((!o.isMesh && !o.isSkinnedMesh) || !o.geometry) return;
+      const input = geometryToInput(o.geometry);
+      if (!input || !input.indices) return;
+      const tris = input.indices.length / 3;
+      if (!largestInput || tris > largestInput.tris) largestInput = { ...input, tris };
+    });
     currentView = 'original';
     // Rigged files are ACCEPTED (user decision 2026-11-29): LODs are
     // generated from the mesh geometry exactly like a static file, but
@@ -196,6 +209,7 @@ async function generateAll() {
   $('btn-generate').disabled = true;
   $('btn-generate-all').disabled = true;
   $('btn-export').disabled = true;
+  $('btn-export-all').disabled = true;
   setStatus(t(lang, 'lodGenerating'), false);
   // Let the UI paint before the (synchronous, seconds-long) decimation.
   await new Promise((r) => setTimeout(r, 30));
@@ -213,6 +227,7 @@ async function generateAll() {
     generateBar.bar.start(levels.length, t(lang, 'lodGenerate'));
     const groups = {};
     const totals = {};
+    const deviations = {};
     let cancelled = false;
     for (let li = 0; li < levels.length; li++) {
       const lv = levels[li];
@@ -221,15 +236,31 @@ async function generateAll() {
       await new Promise((r) => setTimeout(r, 0)); // let the bar paint
       const clone = cloneSkinned(original.object);
       let tris = 0, verts = 0, meshes = 0, skipped = 0;
+      let largestDecimated = null; // decimated geometry of the largest mesh (deviation sample)
       clone.traverse((o) => {
         if (!o.isMesh && !o.isSkinnedMesh) return;
         const input = geometryToInput(o.geometry);
         if (!input) { skipped++; return; }
         const out = buildDecimatedGeometry(input, lv.keep);
+        if (input.indices && (!largestDecimated || input.indices.length / 3 > largestDecimated.tris)) {
+          largestDecimated = { positions: out.geometry.attributes.position.array, indices: out.geometry.index.array, tris: out.triangles };
+        }
         o.geometry.dispose();
         o.geometry = out.geometry;
         tris += out.triangles; verts += out.vertices; meshes++;
       });
+      // A3-1: deviation of this level vs the original, on the largest mesh
+      // (same sampled point-to-triangle measure as Retopology). Slow on
+      // 50k-tri meshes (~1-2 s/level in-browser) — it runs after the
+      // decimation, inside the same cancellable progress run.
+      if (largestInput && largestDecimated) {
+        try {
+          deviations[lv.name] = measureLODDeviation(
+            largestInput.positions, largestInput.indices,
+            largestDecimated.positions, largestDecimated.indices,
+            original.stats.height);
+        } catch (e) { console.warn('LOD deviation measure failed for', lv.name, e); }
+      }
       groups[lv.name] = clone;
       totals[lv.name] = { keep: lv.keep, tris, verts, meshes, skipped,
         // Size estimate from the pure module (positions+normals+uvs+indices).
@@ -248,6 +279,7 @@ async function generateAll() {
       if (Object.keys(lodGroups).length) {
         $('btn-generate-all').disabled = false;
         $('btn-export').disabled = false;
+        $('btn-export-all').disabled = false;
       }
       setStatus(t(lang, 'agsCancelled'), false);
       toast(t(lang, 'agsCancelled'));
@@ -255,10 +287,12 @@ async function generateAll() {
     }
     lodGroups = {};
     for (const lv of levels) lodGroups[lv.name] = { group: groups[lv.name], totals: totals[lv.name] };
+    lodDeviations = deviations;
     renderResults();
     $('results-stale').hidden = true;
     $('btn-generate-all').disabled = false;
     $('btn-export').disabled = false;
+    $('btn-export-all').disabled = false;
     updateViewButtons();
     setStatus(t(lang, 'lodGenerated', { n: levels.length }), true);
     toast(t(lang, 'lodCreatedToast'));
@@ -287,16 +321,25 @@ function renderResults() {
   for (const name of LEVEL_NAMES) {
     const tt = lodGroups[name].totals;
     const keptPct = orig.tris ? (100 * tt.tris / orig.tris) : 0;
+    const dev = lodDeviations[name];
+    const devCell = dev
+      ? `<td>${(dev.symmetricMean * 1000).toFixed(3)} mm (${dev.meanPct.toFixed(3)}%)</td><td>${(Math.max(dev.p95, dev.reverseP95) * 1000).toFixed(3)} mm (${dev.p95Pct.toFixed(3)}%)</td><td>${dev.validation === 'pass' ? '✓' : '✗'}</td>`
+      : `<td colspan="3" class="muted">—</td>`;
     rows.push(`<tr><td><b>${name}</b></td><td>${Math.round(tt.keep * 100)}%</td>` +
       `<td>${fmtN(tt.tris)}</td><td>${fmtN(tt.verts)}</td>` +
-      `<td>−${(100 - keptPct).toFixed(1)}%</td><td>~${formatBytes(tt.estBytes)}</td></tr>`);
+      `<td>−${(100 - keptPct).toFixed(1)}%</td><td>~${formatBytes(tt.estBytes)}</td>${devCell}</tr>`);
   }
+  // 9-column table is wider than the right panel at 1280px (and at 390px):
+  // wrap it in a horizontal scroller so the Lệch p95 / KĐ columns are
+  // reachable instead of clipped off the panel edge (probe 2026-12-01).
   table.innerHTML =
-    `<table style="width:100%;font-size:13px;border-collapse:collapse">` +
+    `<div style="overflow-x:auto"><table style="min-width:560px;font-size:13px;border-collapse:collapse">` +
     `<tr><th style="text-align:left">${t(lang, 'lodTableLevel')}</th><th style="text-align:left">${t(lang, 'lodTableKeep')}</th><th style="text-align:left">Tris</th>` +
-    `<th style="text-align:left">${t(lang, 'lodTableVerts')}</th><th style="text-align:left">${t(lang, 'lodTableReduction')}</th><th style="text-align:left">${t(lang, 'lodTableEstimate')}</th></tr>` +
-    rows.join('') + `</table>` +
+    `<th style="text-align:left">${t(lang, 'lodTableVerts')}</th><th style="text-align:left">${t(lang, 'lodTableReduction')}</th><th style="text-align:left">${t(lang, 'lodTableEstimate')}</th>` +
+    `<th style="text-align:left">${t(lang, 'lodTableDevMean')}</th><th style="text-align:left">${t(lang, 'lodTableDevP95')}</th><th style="text-align:left">${t(lang, 'lodTableValidation')}</th></tr>` +
+    rows.join('') + `</table></div>` +
     `<p class="muted">${t(lang, 'lodTableNote')}</p>` +
+    `<p class="muted">${t(lang, 'lodTableDevNote', { height: original.stats.height.toFixed(2) })}</p>` +
     (isSkinnedFile ? `<p class="warn">${t(lang, 'lodRiggedWarning')}</p>` : '');
 }
 
@@ -313,6 +356,61 @@ function showView(view) {
   currentView = view;
   viewer.setObject(view === 'original' ? original.object : lodGroups[view].group);
   updateViewButtons();
+}
+
+// ---------- export all levels (A3-1) ----------
+// One GLB file per generated LOD level (LOD1/LOD2/LOD3), downloaded
+// sequentially with a short pause between files so the browser does not
+// block the later downloads as pop-ups. The preview groups are never
+// mutated (rigged files are stripped from a copy, as in exportCurrent).
+// Progress + Cancel reuse the Generate bar (generateBar, same slot): one
+// step per level, cancellable BETWEEN levels — a cancel stops the levels
+// not yet exported (already-downloaded files stay downloaded; the toast
+// says exactly which levels were exported).
+async function exportAllLevels() {
+  if (!original || !Object.keys(lodGroups).length) return;
+  const base = original.stats.name.replace(/\.glb$/i, '');
+  const suffix = isSkinnedFile ? '-static' : '';
+  const levels = LEVEL_NAMES.filter((lv) => lodGroups[lv]);
+  if (!generateBar) generateBar = wireAutoGenBar($('lod-generate-slot'), { texts: pbTexts() });
+  $('btn-export').disabled = true;
+  $('btn-export-all').disabled = true;
+  generateBar.bar.start(levels.length, t(lang, 'lodExportAllStart'));
+  const exported = [];
+  try {
+    for (let i = 0; i < levels.length; i++) {
+      const level = levels[i];
+      if (generateBar.signal && generateBar.signal.aborted) break;
+      generateBar.bar.setProgress(i, levels.length, `${level}…`);
+      const exportGroup = isSkinnedFile ? stripSkinToStatic(lodGroups[level].group) : lodGroups[level].group;
+      const filename = `${base}-${level}${suffix}.glb`;
+      const exporter = new GLTFExporter();
+      const result = await exporter.parseAsync(exportGroup, { binary: true });
+      const blob = new Blob([result], { type: 'model/gltf-binary' });
+      downloadBlob(blob, filename);
+      exported.push({ level, filename, size: blob.size });
+      generateBar.bar.setProgress(i + 1, levels.length, `${level} — ${formatBytes(blob.size)}`);
+      await new Promise((r) => setTimeout(r, 400)); // let the download start
+      if (generateBar.signal && generateBar.signal.aborted) break;
+    }
+    if (exported.length === levels.length) {
+      generateBar.bar.complete();
+      toast(t(lang, 'lodExportAllDone', { levels: exported.map((e) => e.level).join('/') }));
+    } else if (exported.length) {
+      generateBar.bar.cancel();
+      toast(t(lang, 'lodExportAllCancelledPartial', { exported: exported.map((e) => e.level).join(', '), remaining: levels.filter((lv) => !exported.some((e) => e.level === lv)).join(', ') }));
+    } else {
+      generateBar.bar.cancel();
+      toast(t(lang, 'lodExportAllCancelledNone'));
+    }
+  } catch (e) {
+    console.error(e);
+    generateBar.bar.fail(String(e && e.message || e));
+    toast(t(lang, 'lodExportFailed', { msg: e.message }));
+  } finally {
+    $('btn-export').disabled = false;
+    $('btn-export-all').disabled = false;
+  }
 }
 
 async function exportCurrent() {
@@ -442,6 +540,7 @@ function init() {
   $('btn-generate-all').onclick = generateAll;
   $('btn-lod-budget').onclick = onLodBudget;
   $('btn-export').onclick = exportCurrent;
+  $('btn-export-all').onclick = exportAllLevels;
   $('btn-suggest').onclick = () => {
     if (!original) return;
     applySuggestion(suggestLevels({ triangles: original.stats.tris, sizeBytes: original.stats.size }));

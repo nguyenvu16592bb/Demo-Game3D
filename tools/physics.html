@@ -1,11 +1,69 @@
 <!DOCTYPE html>
 <html lang="vi">
-<head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Phòng thí nghiệm Toán &amp; Vật lý — Demo-Game3D</title><link rel="stylesheet" href="../css/main.css"></head>
-<body><div class="home">
-<div class="logo">Demo<span>-Game3D</span></div>
-<h1>Phòng thí nghiệm Toán &amp; Vật lý <span class="badge">Sẵn sàng (trang gốc)</span></h1>
-<p>Math &amp; Physics Lab — 12 phòng thí nghiệm tương tác (GIÁO DỤC).</p>
-<p><b>Bản clone này: đang xây dựng — vòng sau.</b> Trang gốc 3DLabTools ghi tool này Sẵn sàng.</p>
-<p><a href="../index.html">← Tất cả công cụ</a> · <a href="3d-viewer.html">Trình xem 3D →</a></p>
-</div></body></html>
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Phòng thí nghiệm Toán &amp; Vật lý — Demo-Game3D</title>
+<link rel="stylesheet" href="../css/main.css">
+<style>
+#lab-canvas{height:360px}
+#lab-chart{height:140px}
+@media (max-width:900px){#lab-canvas{height:280px}}
+.lab-nav button{text-align:left}
+</style>
+</head>
+<body>
+<header class="top">
+  <div class="logo">Demo<span>-Game3D</span></div>
+  <h1>Phòng thí nghiệm Toán &amp; Vật lý</h1>
+  <span id="crumb">Math &amp; Physics Lab / 12 phòng thí nghiệm tương tác</span>
+  <button id="btn-help" title="Trợ giúp">?</button>
+  <button id="btn-what">Công cụ này làm gì</button>
+  <span class="status ok">12 phòng — Sẵn sàng</span>
+  <div id="what-box">
+    <h3>Phòng thí nghiệm Toán &amp; Vật lý làm gì</h3>
+    <p>12 phòng thí nghiệm tương tác, chạy thật trong trình duyệt (không cần thư viện vật lý ngoài):</p>
+    <ol>
+      <li><b>Ném xiên</b> — tầm xa, độ cao cực đại theo góc ném và vận tốc đầu.</li>
+      <li><b>Con lắc đơn</b> — chu kỳ theo chiều dài dây, đo chu kỳ thật khi chạy.</li>
+      <li><b>Lò xo</b> — dao động điều hòa, bảo toàn cơ năng.</li>
+      <li><b>Va chạm đàn hồi</b> — bảo toàn động lượng và động năng.</li>
+      <li><b>Rơi tự do</b> — thời gian và vận tốc chạm đất.</li>
+      <li><b>Mặt phẳng nghiêng</b> — trượt hay đứng yên theo góc và ma sát.</li>
+      <li><b>Sóng</b> — bước sóng, tần số, giao thoa tăng cường / triệt tiêu.</li>
+      <li><b>Thấu kính hội tụ</b> — ảnh thật/ảo, độ phóng đại.</li>
+      <li><b>Mạch điện một vòng</b> — nối tiếp / song song, định luật Ohm.</li>
+      <li><b>Chuyển động tròn đều</b> — gia tốc và lực hướng tâm.</li>
+      <li><b>Ma sát</b> — ngưỡng ma sát nghỉ, trượt với ma sát động.</li>
+      <li><b>Cân bằng lực</b> — tổng hợp hai lực, hợp lực và điều kiện cân bằng.</li>
+    </ol>
+    <p class="muted">Mỗi phòng: chỉnh tham số → bấm Chạy → xem mô phỏng, số đo trực tiếp và đồ thị. Số đo lý thuyết (công thức) hiện cạnh số đo mô phỏng để đối chiếu. Mô phỏng dùng tích phân số bước nhỏ (không phải video quay sẵn); con lắc và lò xo dùng góc nhỏ / dao động điều hòa gần đúng.</p>
+  </div>
+</header>
+<div class="layout viewer-layout">
+  <div class="left-col">
+    <nav class="side">
+      <a href="3d-viewer.html">Trình xem 3D</a>
+      <a href="analyzer.html">Phân tích</a>
+      <a href="mesh-cleaner.html">Làm sạch</a>
+      <a href="retopology.html">Retopology</a>
+      <a href="lod.html">LOD</a>
+      <a href="texture.html">Texture</a>
+      <a href="animation.html">Hoạt ảnh</a>
+      <a href="landscape.html">Cảnh quan</a>
+      <a href="physics.html" class="active"><span>Vật lý</span> <span class="tag">●</span></a>
+      <a href="pipeline.html">Pipeline</a>
+    </nav>
+    <aside id="scene-panel">
+      <h2>12 PHÒNG THÍ NGHIỆM</h2>
+      <div id="lab-nav" class="lab-nav" style="display:flex;flex-direction:column;gap:6px"></div>
+    </aside>
+  </div>
+  <main class="workspace">
+    <div id="lab-panel"></div>
+    <p><a href="../index.html">← Tất cả công cụ</a> · <a href="3d-viewer.html">Trình xem 3D →</a></p>
+  </main>
+</div>
+<script type="module" src="../js/physics-app.js"></script>
+</body>
+</html>

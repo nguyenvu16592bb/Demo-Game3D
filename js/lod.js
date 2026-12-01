@@ -38,6 +38,33 @@ export const DEFAULT_LEVELS = [
   { name: 'LOD3', keep: 0.10 },
 ];
 
+// ---------- shape deviation per LOD level (A3-1, 2026-11-30) ----------
+// Reuses measureDeviation from js/retopology.js (READ-ONLY use — this file
+// never edits retopology.js): sampled point-to-triangle distance, symmetric
+// (both directions). Percentages are relative to the model height so levels
+// of different models are comparable. Validation thresholds were calibrated
+// on nhanvat2_1.glb / nhanvat2_Rigged.glb (height 1.0 m): LOD1 mean
+// 0.0045% / p95 0.033%, LOD2 0.016% / 0.090%, LOD3 0.038% / 0.169% —
+// all far inside the thresholds below, so a FAIL here means the decimator
+// genuinely damaged the shape, not a tight threshold.
+import { measureDeviation } from './retopology.js';
+export const DEVIATION_MEAN_PCT_MAX = 0.1; // mean deviation, % of height
+export const DEVIATION_P95_PCT_MAX = 0.5; // p95 deviation, % of height
+export function measureLODDeviation(origPositions, origIndices, newPositions, newIndices, height, options = {}) {
+  const dev = measureDeviation(origPositions, origIndices, newPositions, newIndices, options);
+  const h = height > 0 ? height : 1;
+  const meanPct = (100 * dev.symmetricMean) / h;
+  const p95Pct = (100 * Math.max(dev.p95, dev.reverseP95)) / h;
+  const maxPct = (100 * dev.symmetricMax) / h;
+  const pass = dev.symmetricMean / h * 100 <= DEVIATION_MEAN_PCT_MAX && p95Pct <= DEVIATION_P95_PCT_MAX;
+  return { ...dev, height: h, meanPct, p95Pct, maxPct,
+    validation: pass ? 'pass' : 'fail',
+    validationNote: pass
+      ? `Lệch trung bình ${meanPct.toFixed(3)}% chiều cao, p95 ${p95Pct.toFixed(3)}% — trong ngưỡng (trung bình ≤ ${DEVIATION_MEAN_PCT_MAX}%, p95 ≤ ${DEVIATION_P95_PCT_MAX}%).`
+      : `Lệch vượt ngưỡng: trung bình ${meanPct.toFixed(3)}% (giới hạn ${DEVIATION_MEAN_PCT_MAX}%), p95 ${p95Pct.toFixed(3)}% (giới hạn ${DEVIATION_P95_PCT_MAX}%) — kiểm tra lại preview trước khi xuất.`,
+  };
+}
+
 // Suggest reduction levels from the size of the model, per the observed
 // 3DLabTools dialog: "LOD1, LOD2, LOD3, đề xuất theo kích thước mô hình."
 // Big meshes can afford the aggressive 50/25/10 default; small meshes get

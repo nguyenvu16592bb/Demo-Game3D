@@ -13,7 +13,7 @@ import {
   resizeDimensions, estimateTextureBytes, formatMime,
   parseImageDimensions, listTexturesFromGLTF, summarizeTextures,
   validateLimits, generateBoxUVs, wrapUVsToTile, approximateVertexAO,
-  buildOptimizationPlan,
+  buildOptimizationPlan, buildMaterialSlotMap, findSlotMapEntry,
 } from './texture-ops.js';
 import { isSkinnedStats, detectSkinnedGLTF } from './skinned.js';
 import { stripSkinToStatic } from './static-export.js';
@@ -99,13 +99,20 @@ function renderResults() {
   const m = measurement;
   const el = $('tex-results');
   if (!m) { el.innerHTML = `<p class="muted">${t(lang, 'texResultsEmpty')}</p>`; return; }
+  // The optimisation plan for the CURRENT control values (A3-3): when no
+  // step would change anything the real site says "Nothing to optimize"
+  // and disables Optimize — so do we (Apply button below).
+  const plan = currentPlan();
   const uvRows = m.uvReports.map((r) => {
     if (!r.hasUV) return `<tr><td>${r.name}</td><td colspan="4" class="warn">${t(lang, 'texNoUv')}</td></tr>`;
     return `<tr><td>${r.name}</td><td>${r.count.toLocaleString()}</td><td>U[${r.minU.toFixed(3)}, ${r.maxU.toFixed(3)}]<br>V[${r.minV.toFixed(3)}, ${r.maxV.toFixed(3)}]</td><td>${r.overflowCount === 0 ? t(lang, 'texNoOverflow') : `<span class="warn">${t(lang, 'texOverflow', { n: r.overflowCount, pct: (r.overflowFraction * 100).toFixed(1) })}</span>`}</td><td>${r.density1024 === null ? '— (UV area 0)' : r.density1024.toFixed(0) + ' tex/m (' + texelDensityRating(r.density1024) + ')'}</td></tr>`;
   }).join('');
   const texRows = m.texList.map((t) => {
-    const est = t.width && t.height ? estimateTextureBytes(t.width, t.height, $('sel-format').value, parseFloat($('opt-quality').value)) : null;
-    return `<tr><td>${t.name}</td><td>${t.mimeType || '—'}</td><td>${t.width ? t.width + '×' + t.height : '—'}</td><td>${fmtBytes(t.byteLength)}</td><td>${est ? '≈ ' + fmtBytes(est.estimatedBytes) + ' (' + $('sel-format').value.toUpperCase() + ')' : '—'}</td><td>${t.usedByMaterials.join(', ') || '—'}</td></tr>`;
+    // Estimate in the TARGET format — with "giữ định dạng gốc" each
+    // texture is estimated in its own source format, not one global one.
+    const fmt = $('sel-format').value === 'original' ? (t.format || 'png') : $('sel-format').value;
+    const est = t.width && t.height ? estimateTextureBytes(t.width, t.height, fmt, parseFloat($('opt-quality').value)) : null;
+    return `<tr><td>${t.name}</td><td>${t.mimeType || '—'}</td><td>${t.width ? t.width + '×' + t.height : '—'}</td><td>${fmtBytes(t.byteLength)}</td><td>${est ? '≈ ' + fmtBytes(est.estimatedBytes) + ' (' + fmt.toUpperCase() + ')' : '—'}</td><td>${t.usedByMaterials.join(', ') || '—'}</td></tr>`;
   }).join('');
   const recs = [];
   if (m.missingUV) recs.push(`<li>${t(lang, 'texRecMissingUv', { n: m.missingUV })}</li>`);
@@ -120,6 +127,13 @@ function renderResults() {
     }
   }
   if (!recs.length) recs.push(`<li>${t(lang, 'texRecNone')}</li>`);
+  // A3-3: plan status line + Apply enablement follow the plan, not a
+  // fixed rule. (Plan strings use i18n keys texPlanHasWork /
+  // texNothingToOptimizeTitle / texPlanNoWorkDetail.)
+  const planLine = plan.hasWork
+    ? `<p>${t(lang, 'texPlanHasWork', { done: plan.steps.filter((s) => s.applies).length, total: plan.steps.length })}</p>`
+    : `<p><b>${t(lang, 'texNothingToOptimizeTitle')}</b> — ${t(lang, 'texPlanNoWorkDetail')}</p>`;
+  $('btn-apply').disabled = !plan.hasWork;
   el.innerHTML = `
     ${isSkinnedFile ? `<p class="warn"><b>${t(lang, 'texRiggedWarning')}</b></p>` : ''}
     <h3>${t(lang, 'texMeasuredHeading')}</h3>
@@ -130,7 +144,22 @@ function renderResults() {
     <h3>${t(lang, 'texUvHeading')}</h3>
     <table style="width:100%;font-size:13px;border-collapse:collapse"><tr><th align="left">Mesh</th><th align="left">${t(lang, 'texUvTableCount')}</th><th align="left">${t(lang, 'texUvTableRange')}</th><th align="left">${t(lang, 'texUvTableOverflow')}</th><th align="left">${t(lang, 'texUvTableDensity')}</th></tr>${uvRows}</table>
     <h3>${t(lang, 'texRecHeading')}</h3><ul>${recs.join('')}</ul>
+    ${planLine}
     <div id="verify-box"></div>`;
+}
+
+// ---------- optimisation plan for the current controls (A3-3) ----------
+// Same inputs onApply() uses, so the "Không có gì để tối ưu" state and
+// the Apply button always agree with what Apply would actually do.
+function currentPlan() {
+  if (!measurement) return { steps: [], hasWork: false };
+  return buildOptimizationPlan(
+    { missingUV: measurement.missingUV > 0, uvOverflow: measurement.uvReports.some((r) => r.hasUV && r.overflowCount > 0),
+      overflowCount: measurement.uvReports.reduce((s, r) => s + (r.overflowCount || 0), 0),
+      textures: measurement.texList.map((t, i) => ({ index: i, name: t.name, width: t.width, height: t.height, format: t.format })) },
+    { maxDim: parseInt($('sel-maxdim').value, 10), format: $('sel-format').value,
+      quality: parseFloat($('opt-quality').value), generateUV: $('opt-genuv').checked,
+      bakeAO: $('opt-bake-ao').checked, bakeNormal: $('opt-bake-normal').checked });
 }
 
 // ---------- canvas texture resize / compress ----------
@@ -250,8 +279,15 @@ async function onApply({ onProgress = null, signal = null } = {}) {
   const plan = buildOptimizationPlan(
     { missingUV: measurement.missingUV > 0, uvOverflow: measurement.uvReports.some((r) => r.hasUV && r.overflowCount > 0),
       overflowCount: measurement.uvReports.reduce((s, r) => s + (r.overflowCount || 0), 0),
-      textures: measurement.texList.map((t, i) => ({ index: i, name: t.name, width: t.width, height: t.height })) },
+      textures: measurement.texList.map((t, i) => ({ index: i, name: t.name, width: t.width, height: t.height, format: t.format })) },
     { maxDim, format, quality, generateUV: doGenUV, bakeAO: doAO, bakeNormal: doNormal });
+  // A3-3: nothing to do (e.g. defaults 1024 px + original format on a file
+  // already at 1024 px) — the button is disabled in that state, but the
+  // budget flow calls onApply directly, so guard here too.
+  if (!plan.hasWork) {
+    toast(t(lang, 'texNothingToOptimize'));
+    return { ok: false, nothingToDo: true };
+  }
   $('btn-apply').disabled = true;
   toast(t(lang, 'texOptimizing'));
   try {
@@ -289,28 +325,69 @@ async function onApply({ onProgress = null, signal = null } = {}) {
       const bv = json.bufferViews[t.bufferView];
       const bytes = bin.subarray(bv.byteOffset || 0, (bv.byteOffset || 0) + bv.byteLength);
       const blob = new Blob([bytes], { type: t.mimeType || 'image/jpeg' });
-      const r = await resizeImageBlob(blob, maxDim, format, quality);
+      // A3-3: "giữ định dạng gốc" resolves per texture to its own source
+      // format (a 1024 px JPEG stays JPEG, a PNG stays PNG) instead of
+      // forcing every texture through one global format.
+      const texFormat = format === 'original' ? (t.format || 'png') : format;
+      const r = await resizeImageBlob(blob, maxDim, texFormat, quality);
       texBySource.set(t.index, r);
       afterBytes += r.blob.size;
-      perTex.push({ name: t.name, from: `${r.origWidth}×${r.origHeight} ${fmtBytes(t.byteLength)}`, to: `${r.width}×${r.height} ${fmtBytes(r.blob.size)} ${format.toUpperCase()}` });
+      perTex.push({ name: t.name, from: `${r.origWidth}×${r.origHeight} ${fmtBytes(t.byteLength)}`, to: `${r.width}×${r.height} ${fmtBytes(r.blob.size)} ${texFormat.toUpperCase()}` });
       texDone++;
       onProgress?.(1, texDone / Math.max(texTotal, 1), `Texture ${texDone}/${texTotal}`);
     }
     if (cancelled()) throw { code: 'cancelled' };
-    // Swap material maps to the resized canvas textures (match by glTF texture source order:
-    // materials in the loaded scene keep their map; replace each material's map once).
+    // Swap material maps to the resized canvas textures, BY SLOT (A3-4).
+    // The glTF material -> slot -> source-image map tells us exactly which
+    // resized canvas belongs in each slot: mat.map gets the material's own
+    // baseColor image, mat.normalMap its own normal image, and so on. Slots
+    // sharing one source image (roughnessMap + metalnessMap both come from
+    // metallicRoughnessTexture) share one CanvasTexture. A slot whose source
+    // was not resized (e.g. an external-URI texture) is left untouched.
+    // The old code assigned `usedCanvases[mi % usedCanvases.length]` — the
+    // material's INDEX into the canvas list — so with 2+ materials the 2nd
+    // material silently received the 1st material's texture.
     onProgress?.(2, 0, t(lang, 'agsTexApplying'));
-    const usedCanvases = [...texBySource.values()];
+    const slotMap = buildMaterialSlotMap(json);
+    // One CanvasTexture per (source image, flipY, colorSpace): slots that
+    // share a source image AND the same sampler settings (roughnessMap +
+    // metalnessMap) share one texture; slots with different settings
+    // (map is sRGB, normalMap is linear) get separate instances so neither
+    // slot's colorSpace is clobbered by the other.
+    const canvasTexByKey = new Map();
+    const canvasTextureFor = (imageIndex, oldTex) => {
+      if (imageIndex === null || imageIndex === undefined) return null;
+      const src = texBySource.get(imageIndex);
+      if (!src) return null;
+      const key = `${imageIndex}|${oldTex ? oldTex.flipY : ''}|${oldTex ? oldTex.colorSpace : ''}`;
+      if (canvasTexByKey.has(key)) return canvasTexByKey.get(key);
+      const ct = new THREE.CanvasTexture(src.canvas);
+      if (oldTex) { ct.flipY = oldTex.flipY; ct.colorSpace = oldTex.colorSpace; }
+      canvasTexByKey.set(key, ct);
+      return ct;
+    };
+    const TEXTURE_SLOTS = ['map', 'normalMap', 'roughnessMap', 'metalnessMap', 'aoMap', 'emissiveMap'];
     optimized.traverse((o) => {
       if (!o.isMesh) return;
       const mats = Array.isArray(o.material) ? o.material : [o.material];
-      mats.forEach((mat, mi) => {
+      mats.forEach((mat) => {
         if (!mat) return;
-        const src = usedCanvases[mi % usedCanvases.length];
-        if (mat.map && src) {
-          const ct = new THREE.CanvasTexture(src.canvas);
-          ct.flipY = mat.map.flipY; ct.colorSpace = mat.map.colorSpace;
-          mat.map = ct;
+        const entry = findSlotMapEntry(slotMap, mat.name);
+        for (const slot of TEXTURE_SLOTS) {
+          const old = mat[slot];
+          if (!old) continue;
+          // Named material with a known slot map: replace from the slot's
+          // own source image. Unnamed/duplicate materials: fall back to the
+          // old texture's image only when exactly one canvas exists (the
+          // single-texture case is unambiguous); otherwise leave the slot
+          // alone rather than guessing a wrong texture.
+          let replacement = null;
+          if (entry && entry.slots[slot] !== null && entry.slots[slot] !== undefined) {
+            replacement = canvasTextureFor(entry.slots[slot], old);
+          } else if (texBySource.size === 1) {
+            replacement = canvasTextureFor([...texBySource.keys()][0], old);
+          }
+          if (replacement) mat[slot] = replacement;
         }
         if (doAO) {
           const aoCanvas = bakeMapCanvas(o, 'ao');
@@ -413,11 +490,11 @@ async function onTexBudget() {
       toast(t(lang, 'agsTexBudgetDone', { budget: fmtBytes(budgetBytes), dim: chosen.maxDim, fmt: chosen.format, q: chosen.quality, bytes: fmtBytes(chosen.estBytes), qual: (chosen.qualityProxy * 100).toFixed(0) }));
       // The budget bar's step 2 IS the Apply: report the Apply's 3 big
       // steps as sub-progress of that step (no second bar on top of it).
-      const res = await onApply({
+      const res2 = await onApply({
         onProgress: (step, frac, label) => texBudgetBar.setProgress(1 + (step + frac) / 3, 2, label),
       });
-      if (res?.ok) texBudgetBar.complete();
-      else texBudgetBar.fail(res?.cancelled ? t(lang, 'agsCancelled') : String(res?.error?.message || 'apply failed'));
+      if (res2?.ok || res2?.nothingToDo) texBudgetBar.complete();
+      else texBudgetBar.fail(res2?.cancelled ? t(lang, 'agsCancelled') : String(res2?.error?.message || 'apply failed'));
     } else {
       texBudgetBar.complete();
       $('tex-budget-report').innerHTML = `<b>${t(lang, 'agsBudgetNoReach', { budget: fmtBytes(budgetBytes), detail: `${fmtBytes(chosen ? chosen.estBytes : 0)}` })}</b><br>` + lines.join('<br>');
@@ -475,6 +552,7 @@ $('btn-apply').onclick = async () => {
   });
   if (res?.ok) texApplyBar.bar.complete();
   else if (res?.cancelled) { /* bar already shows "Đã hủy" via its button */ }
+  else if (res?.nothingToDo) texApplyBar.bar.complete(); // A3-3: "Không có gì để tối ưu" is a done state, not a failure
   else texApplyBar.bar.fail(String(res?.error?.message || 'apply failed'));
 };
 $('btn-tex-budget').onclick = onTexBudget;
@@ -500,6 +578,10 @@ $('opt-wire').addEventListener('change', (e) => viewer.setDisplayMode(e.target.c
 $('sel-format').addEventListener('change', () => { if (measurement) renderResults(); });
 $('sel-maxdim').addEventListener('change', () => { if (measurement) renderResults(); });
 $('opt-quality').addEventListener('input', (e) => { $('quality-val').textContent = e.target.value; if (measurement) renderResults(); });
+// A3-3: the plan (and the Apply button) also depends on these checkboxes.
+for (const id of ['opt-genuv', 'opt-bake-ao', 'opt-bake-normal']) {
+  $(id).addEventListener('change', () => { if (measurement) renderResults(); });
+}
 $('btn-reset-view').onclick = () => { viewer.resetCamera(); };
 applyI18n(lang);
 $('btn-lang').textContent = lang === 'vi' ? 'VI / EN' : 'EN / VI';
