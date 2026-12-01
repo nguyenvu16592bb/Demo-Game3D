@@ -34,6 +34,30 @@ import { normalizeMeshTransforms, characterWorldBBox, collectCharacterMeshes, co
 import { autoMap, autoMapQuadruped } from '../js/mapping.js';
 import { generateProceduralClip, PACKS, getClip } from '../js/packs.js';
 import { ArpProgress, sleep } from '../js/arp-progress.js';
+// ---------- 1.11 Video Mocap (ARP) — nối UI, KHÔNG sửa module gốc ----------
+// Hợp đồng module (builder 1: js/ba-arp-videomocap.js — đã xong, đủ 7
+// export): ARPVM_STAGES, extractVideoMocap, buildVideoProcClip,
+// auditVideoClip, solveVideoToBVH, summarizeVideoClip, isExportBlocked.
+// LƯU Ý (builder 1, 2026-12-01): solveVideoToBVH(frames, name) dùng fps
+// mặc định 24 của solveClip (frames không mang fps), khác fps trích xuất
+// 10 — ngưỡng spike tính theo deg/s sẽ chịu ảnh hưởng; ghi rõ ở kết quả,
+// KHÔNG tự thêm tham số vào module builder 1.
+import { ARPVM_STAGES, extractVideoMocap, buildVideoProcClip, auditVideoClip, solveVideoToBVH, summarizeVideoClip, isExportBlocked } from '../js/ba-arp-videomocap.js';
+import { videoFileNames } from '../js/video-to-bvh-core.js';
+import { estimateEta, classifyVideoError } from '../js/videomocap-utils.js';
+// Module retarget (builder 2: js/ba-arp-videomocap-retarget.js) — tải
+// LƯỜI, không import tĩnh: file có thể chưa có lúc trang tải (builder 2
+// viết song song); import tĩnh 404 sẽ giết CẢ module trang (bài học
+// 2026-12-01: js/quadruped-rig.js). Thiếu thì luồng 1 bấm chạy tiếp với
+// clip chưa retarget riêng + ghi rõ, các nút khác vẫn sống.
+let _arpvmRetargetMod = null;
+let _arpvmRetargetTried = false;
+async function arpvmRetargetModule() {
+  if (_arpvmRetargetTried) return _arpvmRetargetMod;
+  _arpvmRetargetTried = true;
+  try { _arpvmRetargetMod = await import('../js/ba-arp-videomocap-retarget.js'); } catch (e) { _arpvmRetargetMod = null; }
+  return _arpvmRetargetMod;
+}
 import { poseAtTime, proceduralToAnimationData, buildFootLockCorrection, measureFootSlide, remapClipKeys, solveTwoBoneIK3D, detectArmAxes, adaptClipToRig } from '../js/ba-real.js';
 import { autoPlaceMarkers, guessMarkers, buildArpRig, moveMarker, measureSmartRig } from '../js/arp-smart.js';
 import { ARP_MODULES, ARP_PRESETS, buildCreatureRig, buildQuadrupedRig } from '../js/arp-modular.js';
@@ -63,6 +87,7 @@ import { buildBlenderInstallScript } from '../js/addonmgr-script.js';
 const $ = (id) => document.getElementById(id);
 const viewer = new Viewer($('ba-viewport'));
 const Prog = new ArpProgress($('ba-progress-host'));
+const ProgVM = new ArpProgress($('ba-arpvm-progress-host'));
 const MGR_KEY = 'blender-addons-manager-v1';
 const S = {
   file: null, object: null, stats: null, height: 1,
@@ -71,6 +96,13 @@ const S = {
   edition: 'full', clip: null, boneMap: null, playing: false,
   puppetRig: null, puppetSkin: null, puppetPath: null,
   rmClip: null, rmFav: [], rmDummy: null,
+  // --- 1.11 Video Mocap: clip video đã trích (id -> entry) ---
+  // entry: { procClip, retargetedClip, audit, bvhText, solved, fileName,
+  //   confidence (0-1), verdict ('real'|'suspect'|'not-real'|'unknown'),
+  //   blocked, blockReason, deform }
+  arpvmClips: new Map(),
+  arpvmSelectedId: null,
+  arpvmRunning: false,
   mgrState: loadMgrState(), customAddons: [],
   // --- rewrite state: the ACTIVE rig (real THREE bones) ---
   rigMode: null, // 'existing' (skeleton sẵn có trong file) | 'arp' | 'puppet' | 'rigify'
@@ -813,6 +845,12 @@ function reparentBoneDemo(childName, newParentName) {
 // Clip procedural đang chọn ở dropdown #ba-clip (cùng cách nút Phát lấy).
 function selectedClipFromDropdown() {
   const v = $('ba-clip') ? $('ba-clip').value : '';
+  // Clip video (1.11): value 'video:<id>' -> clip đã retarget trong
+  // S.arpvmClips (fallback clip gốc chưa retarget nếu retarget chưa chạy).
+  if (v.startsWith('video:')) {
+    const entry = S.arpvmClips.get(v.slice(6));
+    return entry ? (entry.retargetedClip || entry.procClip) : null;
+  }
   const [packId, clipId] = (v || '').split('/');
   const def = PACKS.find((p) => p.id === packId)?.clips.find((c) => c.id === clipId);
   return def ? generateProceduralClip(def) : null;
@@ -826,6 +864,17 @@ function exportGLBWithClip() {
   // nếu chưa phát clip nào thì lấy clip đang chọn ở dropdown, adapt rồi
   // mới xuất (adapt có cờ _armAdapted nên không bao giờ adapt 2 lần).
   const clip = S.clip || (S.armAxes ? adaptClipToRig(selectedClipFromDropdown(), S.armAxes) : selectedClipFromDropdown());
+  // Video vẽ/AI bị chấm 'not-real' thì CHẶN xuất (cổng real-person chỉ
+  // đọc clip.realPersonGate — xem isExportBlocked). Áp cho cả clip đang
+  // phát (S.clip) lẫn clip chọn ở dropdown (kể cả 'video:<id>').
+  if (clip) {
+    const gate = isExportBlocked(clip);
+    if (gate.blocked) {
+      setStatus('Xuất GLB bị chặn: ' + gate.reason);
+      setResult('ba-arpvm-result', t(getLang(), 'arpvm.blocked', { reason: gate.reason }));
+      return;
+    }
+  }
   if (clip && S.playBoneMap && Object.keys(S.playBoneMap).length) {
     const { baseByKey, nameByKey } = clipBaseData();
     const data = proceduralToAnimationData(clip, baseByKey, nameByKey, clip.id || 'clip');
@@ -854,7 +903,7 @@ function exportGLBWithClip() {
 }
 
 function enableAfterImport() {
-  for (const id of ['btn-ba-smart', 'btn-ba-smart-place', 'btn-ba-smart-guess', 'btn-ba-smart-build', 'btn-ba-marker-move', 'btn-ba-modular', 'btn-ba-quad', 'btn-ba-quad-rig', 'btn-ba-expr', 'btn-ba-look', 'btn-ba-skin', 'btn-ba-hand', 'btn-ba-footroll', 'btn-ba-ikfk', 'btn-ba-ik3', 'btn-ba-spline', 'btn-ba-sec', 'btn-ba-apose', 'btn-ba-squash', 'btn-ba-custom', 'btn-ba-shape', 'btn-ba-childof', 'btn-ba-multi', 'btn-ba-theme', 'btn-ba-remap', 'btn-ba-remap-offset', 'btn-ba-quickrig', 'btn-ba-export2', 'btn-ba-export-py', 'btn-ba-export-manifest', 'btn-ba-rigify', 'btn-ba-rigify-cmp', 'btn-ba-pipe-1', 'btn-ba-pipe-2', 'btn-ba-pipe-3', 'btn-ba-pipe-4', 'btn-ba-puppet-rig', 'btn-ba-puppet-limb', 'btn-ba-puppet-sil', 'btn-ba-puppet-skin', 'btn-ba-puppet-addlimb', 'btn-ba-puppet-gen', 'btn-ba-puppet-play', 'btn-ba-puppet-path', 'btn-ba-puppet-pin', 'btn-ba-puppet-onion', 'btn-ba-puppet-monitor', 'btn-ba-puppet-scale-btn', 'btn-ba-puppet-check', 'btn-ba-puppet-convert', 'btn-ba-puppet-merge', 'btn-ba-puppet-stick-btn', 'btn-ba-rm-apply', 'btn-ba-rm-dummy-arp64', 'btn-ba-rm-dummy-rigify', 'btn-ba-rm-dummy-mixamo21', 'btn-ba-rm-tweak', 'btn-ba-rm-blend', 'btn-ba-rm-reverse', 'btn-ba-rm-smooth', 'btn-ba-rm-footlock', 'btn-ba-rm-strip', 'btn-ba-rm-retarget', 'btn-ba-rm-cascadeur']) {
+  for (const id of ['btn-ba-smart', 'btn-ba-smart-place', 'btn-ba-smart-guess', 'btn-ba-smart-build', 'btn-ba-marker-move', 'btn-ba-modular', 'btn-ba-quad', 'btn-ba-quad-rig', 'btn-ba-expr', 'btn-ba-look', 'btn-ba-skin', 'btn-ba-hand', 'btn-ba-footroll', 'btn-ba-ikfk', 'btn-ba-ik3', 'btn-ba-spline', 'btn-ba-sec', 'btn-ba-apose', 'btn-ba-squash', 'btn-ba-custom', 'btn-ba-shape', 'btn-ba-childof', 'btn-ba-multi', 'btn-ba-theme', 'btn-ba-remap', 'btn-ba-remap-offset', 'btn-ba-quickrig', 'btn-ba-export2', 'btn-ba-export-py', 'btn-ba-export-manifest', 'btn-ba-arpvm-auto', 'btn-ba-arpvm-play', 'btn-ba-arpvm-bvh', 'btn-ba-arpvm-glb', 'btn-ba-rigify', 'btn-ba-rigify-cmp', 'btn-ba-pipe-1', 'btn-ba-pipe-2', 'btn-ba-pipe-3', 'btn-ba-pipe-4', 'btn-ba-puppet-rig', 'btn-ba-puppet-limb', 'btn-ba-puppet-sil', 'btn-ba-puppet-skin', 'btn-ba-puppet-addlimb', 'btn-ba-puppet-gen', 'btn-ba-puppet-play', 'btn-ba-puppet-path', 'btn-ba-puppet-pin', 'btn-ba-puppet-onion', 'btn-ba-puppet-monitor', 'btn-ba-puppet-scale-btn', 'btn-ba-puppet-check', 'btn-ba-puppet-convert', 'btn-ba-puppet-merge', 'btn-ba-puppet-stick-btn', 'btn-ba-rm-apply', 'btn-ba-rm-dummy-arp64', 'btn-ba-rm-dummy-rigify', 'btn-ba-rm-dummy-mixamo21', 'btn-ba-rm-tweak', 'btn-ba-rm-blend', 'btn-ba-rm-reverse', 'btn-ba-rm-smooth', 'btn-ba-rm-footlock', 'btn-ba-rm-strip', 'btn-ba-rm-retarget', 'btn-ba-rm-cascadeur']) {
     const el = $(id);
     if (el) el.disabled = false;
   }
@@ -931,7 +980,15 @@ function fillClipSelect() {
 }
 fillClipSelect();
 $('btn-ba-play-clip').addEventListener('click', () => {
-  const [packId, clipId] = $('ba-clip').value.split('/');
+  const v = $('ba-clip').value;
+  // Clip video (1.11): value 'video:<id>' — phát clip đã retarget.
+  if (v.startsWith('video:')) {
+    const clip = selectedClipFromDropdown();
+    if (!clip) return;
+    if (playClipOnRig(clip)) setResult('ba-fk-result', `Đang phát clip video <b>${esc(clip.name || clip.id)}</b> (${clip.duration} s) trên rig ${S.rigMode === 'existing' ? 'sẵn có' : 'ARP'} — bấm vào xương cam để chọn, kéo thanh trượt FK để xoay.`);
+    return;
+  }
+  const [packId, clipId] = v.split('/');
   const def = PACKS.find((p) => p.id === packId)?.clips.find((c) => c.id === clipId);
   if (!def) return;
   const clip = generateProceduralClip(def);
@@ -1614,6 +1671,264 @@ $('btn-ba-export-manifest').addEventListener('click', () => {
   downloadText(JSON.stringify({ tool: 'blender-addons', preset: m, priceChecked: ARP_PRICES.checkedDate, source: ARP_PRICES.source, simulation: true }, null, 2), `arp-export-${engine}-manifest.json`, 'application/json');
   setResult('ba-export-result', `Đã tải manifest <b>arp-export-${engine}-manifest.json</b> — preset ${esc(m.label)} cho rig hiện có (<b>${m.boneCount} xương</b>), đổi tên ${m.renamedCount}/${m.boneCount}.`);
   return m;
+});
+
+// ---------- 1.11 Video Mocap — nhập video làm motion capture (ARP) ----------
+// Luồng 1 bấm (8 bước, xem ARPVM_STAGES): validate → tải model → trích
+// xuất (fps 10, model auto) → làm mượt/audit (one-euro đã nằm trong
+// buildVideoProcClip) → solve BVH → retarget lên rig ARP → kiểm biến dạng
+// → xong. Hủy THẬT: AbortController -> signal vào extractVideoMocap +
+// kiểm signal giữa các bước; hủy thì hiện "Đã hủy theo yêu cầu của bạn"
+// (KHÔNG ghi là lỗi), dừng mọi việc ngầm, không chạy tiếp bước sau. Lỗi
+// hủy từ MediaPipe có err.code 'CANCELLED' thì bắt riêng — không hiện
+// "— lỗi: extraction cancelled by user".
+function arpvmSelectedEntry() {
+  if (S.arpvmSelectedId && S.arpvmClips.has(S.arpvmSelectedId)) return S.arpvmClips.get(S.arpvmSelectedId);
+  const last = [...S.arpvmClips.values()].pop();
+  return last || null;
+}
+function arpvmConfPct(entry) {
+  const c = entry.confidence;
+  if (c == null || !Number.isFinite(c)) return '?';
+  return String(Math.round(c <= 1 ? c * 100 : c));
+}
+// Đưa clip video vào dropdown #ba-clip (value 'video:<id>'): xóa option
+// video cũ rồi thêm lại từ S.arpvmClips, giữ nguyên các option procedural.
+function refreshArpvmClipOptions() {
+  const sel = $('ba-clip');
+  if (!sel) return;
+  for (const o of [...sel.querySelectorAll('option')]) if (o.value.startsWith('video:')) o.remove();
+  for (const [id, e] of S.arpvmClips) {
+    const o = document.createElement('option');
+    o.value = 'video:' + id;
+    o.textContent = `[video] ${e.procClip.name || id} — tin cậy ${arpvmConfPct(e)}% — ${e.audit ? e.audit.flagCount : 0} cờ`;
+    sel.appendChild(o);
+  }
+  if (S.arpvmSelectedId) sel.value = 'video:' + S.arpvmSelectedId;
+}
+// Danh sách clip video trong mục 1.11: bấm 1 clip để chọn (đồng bộ với
+// dropdown #ba-clip); bấm đúp để phát luôn.
+function renderArpvmClips() {
+  const host = $('ba-arpvm-clips');
+  if (!host) return;
+  host.innerHTML = '';
+  for (const [id, e] of S.arpvmClips) {
+    const b = document.createElement('button');
+    b.type = 'button';
+    b.textContent = `${e.procClip.name || id} · tin cậy ${arpvmConfPct(e)}% · ${e.audit ? e.audit.flagCount : 0} cờ · ${e.verdict}${e.blocked ? ' · CHẶN XUẤT' : ''}`;
+    b.setAttribute('aria-pressed', String(S.arpvmSelectedId === id));
+    b.addEventListener('click', () => {
+      S.arpvmSelectedId = id;
+      const sel = $('ba-clip');
+      if (sel) sel.value = 'video:' + id;
+      renderArpvmClips();
+      setResult('ba-arpvm-result', `Đã chọn clip video <b>${esc(e.procClip.name || id)}</b> — bấm “Phát clip video” để phát, “Xuất BVH” / “Xuất GLB nhân vật + clip” để xuất.${e.blocked ? ' <b>Xuất đã bị chặn:</b> ' + esc(e.blockReason) : ''}`);
+    });
+    b.addEventListener('dblclick', () => { S.arpvmSelectedId = id; arpvmPlaySelected(); });
+    host.appendChild(b);
+  }
+}
+function arpvmPlaySelected() {
+  const e = arpvmSelectedEntry();
+  if (!e) { setResult('ba-arpvm-result', t(getLang(), 'arpvm.noClip')); return false; }
+  const clip = e.retargetedClip || e.procClip;
+  if (playClipOnRig(clip)) {
+    setResult('ba-fk-result', `Đang phát clip video <b>${esc(clip.name || clip.id)}</b> (${clip.duration} s) trên rig ${S.rigMode === 'existing' ? 'sẵn có' : 'ARP'} — bấm vào xương cam để chọn, kéo thanh trượt FK để xoay.`);
+    return true;
+  }
+  return false;
+}
+async function runArpvmAuto() {
+  if (S.arpvmRunning) return null;
+  if (!S.object || !S.mapping) { setResult('ba-arpvm-result', t(getLang(), 'arpvm.noModel')); return null; }
+  const file = $('ba-arpvm-file') && $('ba-arpvm-file').files[0];
+  if (!file) { setResult('ba-arpvm-result', t(getLang(), 'arpvm.noFile')); return null; }
+  const clipName = (($('ba-arpvm-name').value || '').trim()) || 'video-mocap';
+  S.arpvmRunning = true;
+  const ctrl = new AbortController();
+  const t0 = performance.now();
+  ProgVM.start('Video → Mocap ARP (1 bấm)…', { cancellable: true });
+  ProgVM.onCancel = () => ctrl.abort();
+  const throwIfCancelled = () => {
+    if (ctrl.signal.aborted || ProgVM.cancelled) {
+      const err = new Error('cancelled by user');
+      err.code = 'CANCELLED';
+      throw err;
+    }
+  };
+  try {
+    // 1-3/8: validate + tải model + trích xuất (fps 10, model auto).
+    ProgVM.step('1/8 Kiểm tra video…', 0.02);
+    throwIfCancelled();
+    const { frames, report } = await extractVideoMocap(file, {
+      onProgress: (frac, detail = {}) => {
+        if (ctrl.signal.aborted) return;
+        if (detail.stage === 'model') {
+          const mf = typeof detail.modelFrac === 'number' ? detail.modelFrac : (typeof frac === 'number' ? frac : 0);
+          ProgVM.step(`2/8 Tải model pose (${detail.model || 'auto'})… ${Math.round(mf * 100)}%`, 0.05 + 0.05 * mf);
+          ProgVM.setEta(`đã chạy ${((performance.now() - t0) / 1000).toFixed(1)} s`);
+        } else if (detail.stage === 'extract') {
+          const done = detail.sampled || 0, total = detail.total || 0;
+          const f = typeof frac === 'number' ? frac : (total ? done / total : 0);
+          ProgVM.step(`3/8 Trích landmark — ${done}/${total} khung…`, 0.15 + 0.5 * f);
+          const eta = estimateEta(done, total, detail.elapsedMs);
+          ProgVM.setEta(eta.etaSec != null
+            ? `còn ~${Math.round(eta.etaSec)} s · ${eta.ratePerSec.toFixed(1)} khung/s`
+            : `đã chạy ${((performance.now() - t0) / 1000).toFixed(1)} s`);
+        } else {
+          ProgVM.step('1/8 Kiểm tra video…', 0.02);
+        }
+      },
+      signal: ctrl.signal, fps: 10, model: 'auto',
+    });
+    throwIfCancelled();
+    // 4/8: làm mượt (one-euro đã nằm trong buildVideoProcClip) + dựng clip.
+    ProgVM.step('4/8 Làm mượt (one-euro) + dựng clip…', 0.70);
+    const id = 'arpvm-' + Date.now().toString(36);
+    const procClip = buildVideoProcClip(frames, { id, name: clipName, fps: 10, extraction: report });
+    throwIfCancelled();
+    // 5/8: kiểm khớp.
+    ProgVM.step('5/8 Kiểm khớp (khuỷu/gối/cổ tay/cổ chân)…', 0.78);
+    const audit = auditVideoClip(frames, procClip);
+    throwIfCancelled();
+    // 6/8: solve BVH — LƯU Ý (hợp đồng builder 1): solveVideoToBVH gọi
+    // đúng 2 tham số, solveClip dùng fps mặc định 24 (frames không mang
+    // fps), khác fps trích xuất 10 — ngưỡng spike tính theo deg/s sẽ chịu
+    // ảnh hưởng; ghi rõ ở kết quả, KHÔNG tự thêm tham số vào module.
+    ProgVM.step('6/8 Solve BVH (31 khớp CMU)…', 0.85);
+    const { solved, bvhText } = solveVideoToBVH(frames, clipName);
+    throwIfCancelled();
+    // 7/8: retarget lên rig ARP (mapping/playBoneMap/armAxes của S) +
+    // kiểm biến dạng. Module retarget có thể chưa có (builder 2 viết
+    // song song) — khi đó chạy tiếp với clip chưa retarget riêng.
+    ProgVM.step('7/8 Retarget lên rig ARP…', 0.90);
+    let retargeted = procClip;
+    let retargetMissing = false;
+    let deform = null;
+    let deformText = '';
+    let retargetCoverage = null;
+    const rt = await arpvmRetargetModule();
+    if (rt) {
+      // retargetVideoClip trả { clip, coverage, ... } — KHÔNG phải clip
+      // trực tiếp (lỗi nối cũ: gán cả wrapper vào retargetedClip làm Phát
+      // / Xuất GLB nhận object không có tracks, playClipOnRig crash ở
+      // S.clip.duration.toFixed). Lấy .clip ra.
+      const rtRes = rt.retargetVideoClip(procClip, { mapping: S.mapping, playBoneMap: S.playBoneMap, armAxes: S.armAxes });
+      retargeted = (rtRes && rtRes.clip) || procClip;
+      retargetCoverage = rtRes ? rtRes.coverage : null;
+      const retargetNote = rtRes ? ` · retarget ${Math.round((rtRes.coverage || 0) * 100)}% key map được${rtRes.unmappedRoles && rtRes.unmappedRoles.length ? ` (chưa map: ${rtRes.unmappedRoles.join(', ')})` : ''}` : '';
+      // Giữ cổng real-person + provenance trên clip đã retarget (adapt có
+      // thể trả object mới; adaptClipToRig đã spread nên thường còn, giữ
+      // lại phòng trường hợp module đổi cách trả).
+      if (!retargeted.realPersonGate) retargeted.realPersonGate = procClip.realPersonGate;
+      if (!retargeted.provenance) retargeted.provenance = procClip.provenance;
+      try {
+        deform = rt.auditVideoDeformation(procClip, frames, retargeted);
+        const ranges = rt.jointRangeFromClip ? rt.jointRangeFromClip(retargeted) : null;
+        const rangeCount = ranges ? Object.keys(ranges).length : 0;
+        const d = deform || {};
+        // auditVideoDeformation KHÔNG trả p95/max (đó là field của Auto Gen
+        // khác) — lỗi nối cũ đọc d.p95/d.max nên dòng biến dạng chỉ còn
+        // verdict, mất hết số đo. Dùng đúng field thật của nó.
+        deformText = `Kiểm biến dạng: ${d.verdict || 'đã chạy'}${d.limbStretchPct != null ? ` · giãn chi ${d.limbStretchPct}%` : ''}${d.footSlideMm != null ? ` · trượt chân ${d.footSlideMm} mm` : ''}${d.motionRangeDeg != null ? ` · biên độ ${d.motionRangeDeg}°` : ''}${d.severeFlagCount ? ` · ${d.severeFlagCount} cờ nặng` : ''}${rangeCount ? ` · ${rangeCount} key đo biên độ` : ''}${retargetNote}`;
+        if (d.reasons && d.reasons.length) deformText += ` — ${d.reasons[0]}`;
+        // Đo quỹ đạo xương THẬT trong lúc phát: phát clip đã retarget rồi
+        // mới lấy mẫu (lỗi nối cũ: gọi sampleBoneTravel không await, lúc
+        // clip chưa phát, rồi ghi "đã đo" vì Promise luôn truthy).
+        if (rt.sampleBoneTravel && playClipOnRig(retargeted)) {
+          throwIfCancelled();
+          const travel = await rt.sampleBoneTravel(S.boneByName, { durationMs: Math.min(Math.max((retargeted.duration || 0) * 1000, 500), 3000), sampleMs: 100 });
+          throwIfCancelled();
+          const fmtM = (v) => (v == null ? '?' : `${v} m`);
+          deformText += ` — Quỹ đạo xương lúc phát (tối đa 3 s đầu): cổ tay L ${fmtM(travel.wristL)} · cổ tay R ${fmtM(travel.wristR)} · cổ chân L ${fmtM(travel.ankleL)} · cổ chân R ${fmtM(travel.ankleR)} · ${travel.samples || 0} mẫu.`;
+        }
+      } catch (e) {
+        if (e && e.code === 'CANCELLED') throw e;
+        deformText = `Kiểm biến dạng lỗi: ${e.message}`;
+      }
+    } else {
+      retargetMissing = true;
+      deformText = t(getLang(), 'arpvm.deformUnknown');
+    }
+    throwIfCancelled();
+    // 8/8: xong — biên nhận + cổng chặn xuất.
+    ProgVM.step('8/8 Hoàn tất…', 0.97);
+    const summary = summarizeVideoClip(procClip, audit);
+    const gate = isExportBlocked(procClip);
+    const entry = {
+      procClip, retargetedClip: retargeted, audit, bvhText, solved,
+      fileName: (report && report.fileName) || file.name,
+      confidence: summary.meanConfidence ?? summary.presence,
+      verdict: summary.verdict, blocked: gate.blocked, blockReason: gate.reason, deform,
+      retargetCoverage,
+    };
+    S.arpvmClips.set(id, entry);
+    S.arpvmSelectedId = id;
+    refreshArpvmClipOptions();
+    renderArpvmClips();
+    const secs = ((performance.now() - t0) / 1000).toFixed(1);
+    ProgVM.finish(`Xong trong ${secs} s — clip “${clipName}” (${summary.frames} khung).`);
+    setResult('ba-arpvm-result', t(getLang(), 'arpvm.done', {
+      name: clipName, frames: summary.frames, dur: summary.durationSec, conf: Math.round(((summary.meanConfidence ?? summary.presence) || 0) * 100),
+      flags: summary.flagCount, verdict: summary.verdict,
+    }) + ` File: <b>${esc(entry.fileName)}</b> · model ${esc((report && report.model) || '?')} (${esc((report && report.delegate) || '?')}) · ${secs} s.${gate.blocked ? `<br><b>Xuất BVH/GLB đã bị chặn:</b> ${esc(gate.reason)}` : ''}${retargetMissing ? `<br>${esc(t(getLang(), 'arpvm.retargetMissing'))}` : ''}`);
+    setResult('ba-arpvm-audit', `Kiểm khớp: <b>${summary.flagCount} cờ</b> (khuỷu/gối/cổ tay/cổ chân) · <b>${summary.spikeCount} spike góc</b> · presence ${summary.presence == null ? '?' : (summary.presence * 100).toFixed(1) + '%'} · cao ước tính ${summary.heightM == null ? '?' : summary.heightM.toFixed(2) + ' m'} · verdict <b>${summary.verdict}</b>.<br>${esc(deformText)}<br><span class="muted">${esc(t(getLang(), 'arpvm.bvhFpsNote'))}</span>`);
+    return entry;
+  } catch (e) {
+    // Hủy (nút Hủy hoặc AbortController) KHÔNG phải lỗi: chỉ hiện câu hủy.
+    const cls = classifyVideoError(e);
+    if (cls.code === 'CANCELLED') {
+      ProgVM.finish('Đã hủy theo yêu cầu của bạn.');
+      setResult('ba-arpvm-result', t(getLang(), 'arpvm.cancelled'));
+    } else {
+      ProgVM.finish('Lỗi: ' + (e.message || cls.code));
+      const key = 'videomocap.err.' + cls.code;
+      const msg = t(getLang(), key);
+      setResult('ba-arpvm-result', `Lỗi: ${esc(msg !== key ? msg : (e.message || cls.code))}${cls.detail && cls.detail !== e.message ? ` (${esc(cls.detail)})` : ''}`);
+    }
+    return null;
+  } finally {
+    S.arpvmRunning = false;
+    ProgVM.onCancel = null;
+  }
+}
+$('btn-ba-arpvm-auto').addEventListener('click', runArpvmAuto);
+$('ba-arpvm-file').addEventListener('change', (e) => {
+  const f = e.target.files[0];
+  if (!f) return;
+  // Điền tên clip từ tên file (không đuôi) khi tên đang là mặc định.
+  const nameEl = $('ba-arpvm-name');
+  if (nameEl && (nameEl.value.trim() === '' || nameEl.value.trim() === 'video-mocap')) {
+    nameEl.value = f.name.replace(/\.[^.]+$/, '').replace(/[\s]+/g, '-').slice(0, 60) || 'video-mocap';
+  }
+  setResult('ba-arpvm-result', `Đã chọn video <b>${esc(f.name)}</b> (${(f.size / 1048576).toFixed(1)} MB) — bấm “Video → Mocap ARP (1 bấm)” để trích.`);
+});
+$('btn-ba-arpvm-play').addEventListener('click', arpvmPlaySelected);
+$('btn-ba-arpvm-bvh').addEventListener('click', () => {
+  const e = arpvmSelectedEntry();
+  if (!e) { setResult('ba-arpvm-result', t(getLang(), 'arpvm.noClip')); return; }
+  if (e.blocked) {
+    setResult('ba-arpvm-result', t(getLang(), 'arpvm.blocked', { reason: e.blockReason }));
+    return;
+  }
+  const names = videoFileNames(e.procClip.name || 'video-mocap');
+  downloadText(e.bvhText, names.bvh, 'text/plain');
+  setResult('ba-arpvm-result', `Đã tải <b>${esc(names.bvh)}</b> — ${e.solved ? `${e.solved.frames} khung · ${e.solved.joints ? e.solved.joints.length : '?'} khớp` : 'BVH từ clip video'}. <span class="muted">${esc(t(getLang(), 'arpvm.bvhFpsNote'))}</span>`);
+});
+$('btn-ba-arpvm-glb').addEventListener('click', () => {
+  const e = arpvmSelectedEntry();
+  if (!e) { setResult('ba-arpvm-result', t(getLang(), 'arpvm.noClip')); return; }
+  if (e.blocked) {
+    setResult('ba-arpvm-result', t(getLang(), 'arpvm.blocked', { reason: e.blockReason }));
+    return;
+  }
+  // Đặt S.clip = clip video đã retarget rồi gọi exportGLBWithClip sẵn có
+  // (nó tự kiểm lại cổng chặn xuất trước khi xuất). exportGLBWithClip
+  // KHÔNG adapt lại nhánh S.clip (coi như đã adapt) nên adapt ở đây —
+  // adaptClipToRig có cờ _armAdapted nên không adapt 2 lần; lỗi nối cũ
+  // gán clip chưa adapt khi module retarget thiếu (retargeted = procClip).
+  S.clip = S.armAxes ? adaptClipToRig(e.retargetedClip || e.procClip, S.armAxes) : (e.retargetedClip || e.procClip);
+  exportGLBWithClip();
 });
 
 // ---------- 2.1 Lite vs Full ----------

@@ -361,6 +361,23 @@
           <button id="btn-ba-export-manifest" disabled>Tải manifest JSON</button>
         </div>
         <div class="result" id="ba-export-result">Chưa chạy.</div>
+
+        <h3 id="ba-h-arpvm">1.11 Video Mocap — nhập video làm motion capture <span class="badge-full">FULL</span></h3>
+        <p class="muted">Quay người thật rồi trích pose 3D bằng MediaPipe ngay trong trình duyệt (1 bấm: trích → làm mượt → kiểm khớp → retarget lên rig ARP → kiểm biến dạng), rồi phát clip trên nhân vật, xuất BVH hoặc GLB kèm clip. <b>Giới hạn trung thực:</b> file model pose (.task) cần mạng lần đầu tải về (đã tải thì dùng cache); quay nghiêng làm hông nghiêng theo — đó là tư thế thật trong video, không phải lỗi rig; cờ cổ tay khi đấm nhanh không đáng tin (MediaPipe mất tay ở tốc độ cao); video vẽ/AI (chibi) bị chặn xuất; trình duyệt <b>không xuất FBX trực tiếp</b> — xuất GLB rồi import vào Blender để xuất FBX.</p>
+        <div class="row">
+          <label>Video <input type="file" id="ba-arpvm-file" accept="video/mp4,video/webm"></label>
+          <label>Tên clip <input type="text" id="ba-arpvm-name" value="video-mocap" style="width:140px"></label>
+          <button id="btn-ba-arpvm-auto" class="primary" disabled>Video → Mocap ARP (1 bấm)</button>
+        </div>
+        <div id="ba-arpvm-progress-host"></div>
+        <div class="result" id="ba-arpvm-result">Chưa chạy. Nhập nhân vật trước, chọn 1 video người thật (MP4/WebM), rồi bấm “Video → Mocap ARP (1 bấm)”.</div>
+        <div class="result" id="ba-arpvm-audit">Chưa kiểm khớp.</div>
+        <div class="row" id="ba-arpvm-clips"></div>
+        <div class="row">
+          <button id="btn-ba-arpvm-play" disabled>Phát clip video</button>
+          <button id="btn-ba-arpvm-bvh" disabled>Xuất BVH</button>
+          <button id="btn-ba-arpvm-glb" class="primary" disabled>Xuất GLB nhân vật + clip</button>
+        </div>
       </section>
     </div>
     <div class="ba-col-right">
