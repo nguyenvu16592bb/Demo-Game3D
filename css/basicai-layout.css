@@ -1,0 +1,116 @@
+/* basicai-layout.css — redesign of tools/basicAI.html (2026-12-01).
+   Loaded AFTER css/basicai.css; overrides ONLY body.bai-page rules.
+   css/basicai.css and every js/*.js file are NOT touched.
+   No id, handler, button, label or text is removed or renamed; no JS
+   is changed.
+
+   What was wrong in the old layout (measured in a real browser,
+   baseline probe 2026-12-01, ~/workspace/basicai-layout-test/before/):
+   - L1 (1280/1919, every width >=901px): #rigbiendang-box is a direct
+     child of the .bai-main grid with no grid-column, so auto-placement
+     put it in row 1 col 1 (784px @1280 / 1423px @1919), .bai-stage fell
+     into the 460px right column (x=808 @1280) and .bai-steps dropped
+     to row 2 — the reverse of the intended wide-left stage +
+     460px-right steps design.
+   - L2 (same root as L1): a 784x577px (@1280) / 1423x577px (@1919)
+     empty area under #rigbiendang-box (row 1 is 690px tall because of
+     the stage, the box is only 125px tall).
+   - L3 (390px): .bai-header was 180px tall (3 rows, ~20% of the
+     viewport); 162px @768px; 72px @1280/1919 (fine).
+   - L4 (all widths): page 7,322-8,975px tall; Step 4 is ~4,900-
+     5,218px tall (81 clips, deliberately fully open per the D2 fix),
+     so Step 5 / Export sits at y~7,100-8,500.
+   - L5 (all widths): the "Auto Gen" checkbox and its label text sat
+     on different lines inside #rigbiendang-box (content mounted by
+     js/rigbiendang.js — fixed here by CSS only).
+   This file fixes those five, and nothing else. In particular the
+   clip list is NOT wrapped in a <details> or a 260px scroll box —
+   that was the D2 bug (clip buttons overlapping the buttons after
+   the list) and the fully-open list stays as it is. */
+
+body.bai-page #rigbiendang-box {
+  /* L1+L2: the box spans the full grid width, so it takes row 1 alone
+     and the stage / steps fall into row 2 in their intended columns.
+     In the 1-column mobile grid 1/-1 is a no-op. */
+  grid-column: 1 / -1;
+  min-width: 0;
+}
+
+/* ---------- Desktop (>=901px): stage left wide, steps right 460px ---------- */
+@media (min-width: 901px) {
+  body.bai-page .bai-main {
+    grid-template-columns: minmax(0, 1fr) 460px;
+  }
+  /* Explicit placement as well as the span above, so auto-placement can
+     never re-order the three children again. */
+  body.bai-page .bai-stage {
+    grid-column: 1;
+    grid-row: 2;
+  }
+  body.bai-page .bai-steps {
+    grid-column: 2;
+    grid-row: 2;
+    /* L4: the steps column scrolls independently inside its own
+       viewport-height frame, so Step 5 / Export is reachable by
+       scrolling the right column instead of scrolling a ~7,500px
+       page. The stage keeps its sticky position (basicai.css) and
+       the log / progress bar stay visible the whole time, so this
+       hides nothing the page used to show. The clip list itself is
+       untouched — it still renders fully open inside the column. */
+    position: sticky;
+    top: 12px;
+    max-height: calc(100vh - 24px);
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    scrollbar-gutter: stable;
+  }
+}
+
+/* ---------- Small screens (<=900px): compact header (L3) ---------- */
+@media (max-width: 900px) {
+  body.bai-page .bai-header {
+    padding: 8px 12px;
+    gap: 6px 12px;
+  }
+  /* Home link and title share the first row (title flexes), so the
+     header is 2 rows instead of 3: [home + title] / [status]. */
+  body.bai-page .bai-title {
+    flex: 1 1 200px;
+    min-width: 0;
+  }
+  body.bai-page .bai-title h1 { font-size: 18px; }
+  body.bai-page .bai-sub { font-size: 12px; line-height: 1.4; }
+  body.bai-page .bai-status {
+    flex: 1 1 100%;
+    margin-left: 0;
+    font-size: 12px;
+    max-width: none;
+  }
+}
+
+/* ---------- L5: "Auto Gen" checkbox + label on one line, centred ---------- */
+/* NOTE: the inline <style> in basicAI.html sets .rigbiendang-autogen to
+   display:block, and it comes later in the document than this file, so
+   this rule needs the #rigbiendang-box id for higher specificity.
+   display:flex (block-level) keeps the label on its own line under the
+   Rigbiendang button + note, while the checkbox and its text sit on
+   one line inside it. No JS / mounted markup is changed. */
+body.bai-page #rigbiendang-box .rigbiendang-autogen {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-top: 6px;
+}
+body.bai-page #rigbiendang-box .rigbiendang-autogen input[type="checkbox"] {
+  flex: none;
+  margin: 0;
+}
+
+/* ---------- Viewport height: deliberately unchanged ---------- */
+/* The audit proved the fixed 520px (desktop) / 380px (mobile) viewport
+   does NOT clip anything: #bai-viewport holds exactly one child
+   (<canvas>), the canvas fills the box exactly (458x518 in 460x520
+   @1280) and scrollH == clientH at all four widths. The real problem
+   was the viewport being only 460px wide on desktop (L1), fixed above.
+   Changing the height (aspect-ratio / vh) would risk the three.js
+   resize handling for no measured benefit, so 520px / 380px stay. */
