@@ -1,0 +1,258 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Motion Capture + Skin Bind Studio — Mocap → Retarget → Bind da → Weight Paint → Xuất GLB/BVH</title>
+<meta name="description" content="Nhập nhân vật GLB/FBX, nhập mocap BVH/FBX/GLB hoặc 12 clip CMU, retarget, bind da vào xương, weight paint, kiểm biến dạng, xuất GLB/BVH.">
+<script type="importmap">
+{ "imports": {
+  "three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js",
+  "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/"
+} }
+</script>
+<style>
+  :root { --bg:#0f1115; --panel:#171a21; --line:#2a2f3a; --txt:#e8eaf0; --mut:#9aa3b2; --acc:#4da3ff; --ok:#3ecf6e; --warn:#ffb020; --bad:#ff5c5c; }
+  * { box-sizing:border-box; }
+  body { margin:0; background:var(--bg); color:var(--txt); font:15px/1.55 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif; overflow-x:hidden; }
+  header { padding:16px 20px; border-bottom:1px solid var(--line); }
+  header h1 { margin:0 0 4px; font-size:22px; }
+  header p { margin:0; color:var(--mut); max-width:1100px; }
+  main { max-width:1280px; margin:0 auto; padding:16px 20px 40px; display:grid; gap:16px; }
+  section { background:var(--panel); border:1px solid var(--line); border-radius:12px; padding:16px; min-width:0; }
+  h2 { margin:0 0 10px; font-size:18px; }
+  h3 { margin:14px 0 8px; font-size:15px; }
+  .row { display:flex; flex-wrap:wrap; gap:10px; align-items:center; }
+  .grid2 { display:grid; grid-template-columns:1fr 1fr; gap:16px; }
+  @media (max-width:768px){ .grid2{ grid-template-columns:1fr; } header h1{ font-size:19px; } }
+  @media (max-width:390px){ main{ padding:12px 10px 32px; } section{ padding:12px; } button{ padding:9px 10px; } }
+  @media (min-width:1919px){ main{ max-width:1600px; } }
+  button { background:var(--acc); color:#04101f; border:0; border-radius:8px; padding:9px 14px; font-weight:600; cursor:pointer; }
+  button.ghost { background:transparent; color:var(--txt); border:1px solid var(--line); }
+  button.warn { background:var(--warn); color:#231600; }
+  button:disabled { opacity:.45; cursor:not-allowed; }
+  input[type=file]{ max-width:100%; }
+  select, input[type=number], input[type=text] { background:#0d0f13; color:var(--txt); border:1px solid var(--line); border-radius:8px; padding:8px; max-width:100%; }
+  label { color:var(--mut); font-size:13px; }
+  .drop { border:2px dashed var(--line); border-radius:12px; padding:22px; text-align:center; color:var(--mut); }
+  .drop.over { border-color:var(--acc); color:var(--txt); }
+  .note { background:#0d0f13; border:1px solid var(--line); border-left:3px solid var(--warn); border-radius:8px; padding:10px 12px; color:var(--mut); font-size:13.5px; }
+  .note b { color:var(--txt); }
+  .ok { color:var(--ok); } .bad { color:var(--bad); } .warn-t { color:var(--warn); }
+  .msb-progress { margin-top:10px; }
+  #msb-viewport { width:100%; height:360px; background:#000; border-radius:10px; overflow:hidden; }
+  #msb-viewport canvas { display:block; width:100% !important; height:100% !important; }
+  table { width:100%; border-collapse:collapse; font-size:13.5px; }
+  th, td { border-bottom:1px solid var(--line); padding:5px 8px; text-align:left; }
+  th { color:var(--mut); font-weight:600; }
+  td.num { text-align:right; font-variant-numeric:tabular-nums; }
+  .scroll { max-height:320px; overflow:auto; }
+  .kv { display:grid; grid-template-columns:repeat(auto-fit,minmax(150px,1fr)); gap:8px; }
+  .kv div { background:#0d0f13; border:1px solid var(--line); border-radius:8px; padding:8px 10px; }
+  .kv b { display:block; font-size:18px; }
+  .kv span { color:var(--mut); font-size:12.5px; }
+  #msb-error { color:var(--bad); font-weight:600; white-space:pre-wrap; }
+  .badge-pass { color:var(--ok); font-weight:700; } .badge-review { color:var(--warn); font-weight:700; } .badge-fail { color:var(--bad); font-weight:700; }
+  footer { color:var(--mut); font-size:13px; padding:0 20px 30px; max-width:1280px; margin:0 auto; }
+  .heat-legend { display:flex; gap:6px; align-items:center; font-size:12.5px; color:var(--mut); }
+  .heat-legend i { display:inline-block; width:14px; height:14px; border-radius:3px; }
+  .bone-list { list-style:none; margin:8px 0 0; padding:0; columns:2; column-gap:12px; }
+  @media (max-width:768px){ .bone-list{ columns:1; } }
+  .bone-list li { break-inside:avoid; }
+  .bone-list button { display:block; width:100%; text-align:left; background:transparent; color:var(--txt); border:1px solid var(--line); margin:3px 0; padding:6px 8px; font-weight:400; font-size:13.5px; }
+  .bone-list button.sel { border-color:var(--acc); background:#12233a; }
+  .chip { display:inline-block; width:12px; height:12px; border-radius:3px; vertical-align:-1px; margin-right:6px; }
+</style>
+</head>
+<body>
+<header>
+  <h1 data-i18n="msbTitle">🦴 Motion Capture + Skin Bind Studio</h1>
+  <p data-i18n="msbSubtitle">Nhập nhân vật GLB/FBX → nhập mocap BVH/FBX/GLB hoặc 12 clip CMU → retarget → bind da vào xương + weight paint → phát clip + kiểm khớp → kiểm biến dạng → xuất GLB/BVH + manifest.</p>
+</header>
+<main>
+  <section>
+    <h2 data-i18n="msbHonestyTitle">Giới hạn thật — đọc trước khi chạy</h2>
+    <div class="note">
+      <b>Luật đo được trong trình duyệt — không phải AI cloud, không gọi API ngoài.</b> Mọi bước (retarget, bind, kiểm khớp, kiểm biến dạng) đều là luật đo được chạy local trong trình duyệt; không API key, không model cloud.<br>
+      <b>Trình duyệt KHÔNG xuất được FBX</b> (three.js không có FBX writer). Trang xuất GLB + BVH + manifest JSON; muốn FBX thì tải BVH rồi convert bằng công cụ ngoài.<br>
+      <b>Bone Heat chỉ là xấp xỉ, không phải Bone Heat thật của Blender:</b> Blender giải phương trình nhiệt trên thể tích mesh; trang này xấp xỉ bằng khoảng cách tới đoạn xương + làm mượt lan truyền qua đỉnh kề. Kết quả gần đúng, luôn kiểm lại bằng bảng weight + Test Rig.<br>
+      <b>Bind lại sau khi sửa rig:</b> sửa xương (đổi tên/di chuyển) rồi bấm “Bind lại” — weight cũ không tự khớp xương mới.
+    </div>
+  </section>
+
+  <section id="sec-char">
+    <h2>1. Nhập nhân vật</h2>
+    <div class="drop" id="msb-char-drop">Kéo-thả file nhân vật vào đây (.glb / .fbx — mesh-only hoặc đã rig)
+      <div style="margin-top:10px"><input type="file" id="msb-char-file" accept=".glb,.gltf,.fbx"></div>
+    </div>
+    <div class="row" style="margin-top:12px">
+      <button id="msb-btn-autorig" disabled>🤖 Auto-Rig (chỉ khi mesh-only)</button>
+      <span id="msb-char-info" style="color:var(--mut)">Chưa có nhân vật.</span>
+    </div>
+    <div class="msb-progress" id="msb-autorig-progress"></div>
+    <div id="msb-viewport"></div>
+    <div class="kv" id="msb-char-kv" style="margin-top:12px"></div>
+  </section>
+
+  <section id="sec-bones">
+    <h2>Viewport xương — hiện xương tối đa, không nhãn chữ</h2>
+    <p style="color:var(--mut); margin:0 0 8px">Viewport hiện skeleton đầy đủ (đường xương nối cha → con + stub kéo dài xương lá + chấm khớp tô màu theo nhóm). <b>Không vẽ tên xương trong viewport 3D</b> — không text, không sprite, không nhãn chữ nào gắn vào xương. Tên xương chỉ hiện trong danh sách bên dưới; bấm 1 tên để tô sáng xương đó trong viewport.</p>
+    <div class="row">
+      <label><input type="checkbox" id="msb-bones-show" checked> Hiện skeleton + chấm khớp</label>
+      <label><input type="checkbox" id="msb-bones-joints" checked> Chấm khớp</label>
+      <label><input type="checkbox" id="msb-bones-axes"> Trục local XYZ từng xương</label>
+      <label><input type="checkbox" id="msb-bones-ghost"> Ghost tư thế nghỉ (mờ, chồng lên skeleton hiện tại)</label>
+      <label><input type="checkbox" id="msb-bones-heat" disabled> Màu xương theo weight (cần bind xong)</label>
+      <label><input type="checkbox" id="msb-bones-only"> Chỉ hiện xương (ẩn mesh)</label>
+    </div>
+    <div class="row" style="margin-top:10px">
+      <span style="color:var(--mut)">Hiện xương theo nhóm:</span>
+      <label><input type="checkbox" data-bone-group="root" checked> <span class="chip" style="background:#ffd400"></span>Gốc / chậu</label>
+      <label><input type="checkbox" data-bone-group="spine" checked> <span class="chip" style="background:#4da3ff"></span>Cột sống / cổ / đầu</label>
+      <label><input type="checkbox" data-bone-group="arm" checked> <span class="chip" style="background:#3ecf6e"></span>Tay</label>
+      <label><input type="checkbox" data-bone-group="leg" checked> <span class="chip" style="background:#ff7a1a"></span>Chân</label>
+      <label><input type="checkbox" data-bone-group="finger" checked> <span class="chip" style="background:#ff5ce1"></span>Ngón tay / ngón chân</label>
+    </div>
+    <div class="row" style="margin-top:10px">
+      <label>Độ dày xương <input type="range" id="msb-bones-thick" min="0.5" max="3" step="0.25" value="1" style="vertical-align:middle"> <span id="msb-bones-thick-val">×1</span></label>
+      <span style="color:var(--mut); font-size:13px">Xương đang chọn: <span class="chip" style="background:#ffffff; border:1px solid #888"></span>trắng + dày ×2,5 · Ghost nghỉ: <span class="chip" style="background:#8b93a3"></span>xám mờ · Trục XYZ: X đỏ / Y lục / Z lam</span>
+    </div>
+    <div id="msb-bones-info" style="margin-top:10px; color:var(--mut)">Chưa có nhân vật — nhập nhân vật để hiện xương.</div>
+    <h3>Danh sách xương (bấm để tô sáng trong viewport)</h3>
+    <div class="scroll" style="max-height:260px"><ul class="bone-list" id="msb-bone-list"><li style="color:var(--mut)">Chưa có nhân vật.</li></ul></div>
+  </section>
+
+  <section id="sec-mocap">
+    <h2>2. Nhập mocap</h2>
+    <div class="row">
+      <label>Thư viện CMU (12 clip)
+        <select id="msb-cmu-select"><option value="">— chọn clip —</option></select>
+      </label>
+      <button id="msb-btn-cmu">Tải clip CMU</button>
+      <span id="msb-cmu-info" style="color:var(--mut)"></span>
+    </div>
+    <div class="drop" id="msb-mocap-drop" style="margin-top:12px">Kéo-thả clip của bạn vào đây (.bvh / .fbx / .glb)
+      <div style="margin-top:10px"><input type="file" id="msb-mocap-file" accept=".bvh,.fbx,.glb,.gltf"></div>
+    </div>
+    <div class="scroll" style="margin-top:12px"><table id="msb-clip-table">
+      <tr><th>Clip</th><th>Nguồn</th><th>Frame</th><th>Thời lượng</th><th>Role map được</th><th></th></tr>
+    </table></div>
+  </section>
+
+  <section id="sec-map">
+    <h2>3. Retarget — bảng mapping 23 vai trò</h2>
+    <div class="row">
+      <label>Dạng cơ thể
+        <select id="msb-form">
+          <option value="human" selected>Người (2 chân)</option>
+          <option value="quadruped">Thú 4 chân</option>
+        </select>
+      </label>
+      <button id="msb-btn-remap">Retarget lại (auto-map)</button>
+      <span id="msb-map-summary" style="color:var(--mut)">Chưa có nhân vật — mapping cần xương đích.</span>
+    </div>
+    <div class="msb-progress" id="msb-retarget-progress"></div>
+    <div class="scroll" style="margin-top:12px"><table id="msb-map-table">
+      <tr><th>Vai trò</th><th>Xương đích</th><th>Trạng thái</th></tr>
+    </table></div>
+  </section>
+
+  <section id="sec-bind">
+    <h2>4. Bind da vào xương</h2>
+    <p style="color:var(--mut); margin:0 0 8px" id="msb-core-note">Module lõi <code>js/mocap-skinbind-core.js</code> đã có và đã nạp — trang dùng đúng contract của nó; chỉ khi import lỗi mới dùng bản dự phòng tối giản trong trang (ghi rõ bên dưới).</p>
+    <div class="row">
+      <label>Phương pháp
+        <select id="msb-bind-method">
+          <option value="nearest" selected>Nearest-bone (gần xương nhất)</option>
+          <option value="heat">Bone Heat xấp xỉ (khoảng cách + lan truyền)</option>
+        </select>
+      </label>
+      <label>Bán kính ảnh hưởng (m) <input type="number" id="msb-bind-falloff" value="0.5" min="0.05" max="2" step="0.05" style="width:80px"></label>
+      <label>Tối đa influences <input type="number" id="msb-bind-maxinf" value="4" min="1" max="4" step="1" style="width:60px"></label>
+      <label>Số pass làm mượt <input type="number" id="msb-bind-smooth" value="2" min="0" max="8" step="1" style="width:60px"></label>
+    </div>
+    <div class="row" style="margin-top:12px">
+      <button id="msb-btn-bind" disabled>🔗 Bind da vào xương</button>
+      <button id="msb-btn-rebind" class="ghost" disabled>Bind lại sau khi sửa rig</button>
+      <button id="msb-btn-capture" class="ghost" disabled>📸 Chụp bind pose</button>
+      <button id="msb-btn-restore" class="ghost" disabled>↩ Khôi phục rest pose</button>
+    </div>
+    <div class="msb-progress" id="msb-bind-progress"></div>
+    <div class="kv" id="msb-bind-kv" style="margin-top:12px"></div>
+    <div class="row" style="margin-top:12px">
+      <button id="msb-btn-fix-unweighted" class="ghost" disabled>🩹 Tự sửa đỉnh chưa gán</button>
+      <button id="msb-btn-prune" class="ghost" disabled>🧹 Dọn weight 0</button>
+      <button id="msb-btn-mirror" class="ghost" disabled>🪞 Mirror trái/phải</button>
+      <span id="msb-bind-info" style="color:var(--mut)"></span>
+    </div>
+  </section>
+
+  <section id="sec-paint">
+    <h2>5. Weight paint — heatmap theo influence từng xương</h2>
+    <div class="row">
+      <label>Xương đang xem
+        <select id="msb-paint-bone"><option value="">— bind xong mới chọn được —</option></select>
+      </label>
+      <button id="msb-btn-heatmap" class="ghost" disabled>🎨 Hiện heatmap</button>
+      <button id="msb-btn-heatmap-off" class="ghost" disabled>Tắt heatmap</button>
+      <label><input type="checkbox" id="msb-isolate"> Isolate xương này (chỉ hiện đỉnh chịu ảnh hưởng)</label>
+    </div>
+    <div class="heat-legend" style="margin-top:8px">
+      <span>weight 0</span><i style="background:#2233ff"></i><i style="background:#00cc66"></i><i style="background:#ffcc00"></i><i style="background:#ff3300"></i><span>weight cao</span>
+    </div>
+    <div class="scroll" style="margin-top:12px"><table id="msb-weight-table">
+      <tr><th>Xương</th><th>Số đỉnh</th><th>Weight trung bình</th><th>Weight lớn nhất</th></tr>
+    </table></div>
+    <p style="color:var(--mut)">Bấm vào 1 đỉnh trên viewport để xem các influence của nó (hiện ở ô dưới).</p>
+    <div id="msb-vertex-info" style="color:var(--mut)">Chưa chọn đỉnh.</div>
+  </section>
+
+  <div class="grid2">
+    <section id="sec-play">
+      <h2>6. Phát clip + kiểm</h2>
+      <div class="row">
+        <button id="msb-btn-play" class="ghost" disabled>▶ Phát</button>
+        <button id="msb-btn-stop" class="ghost" disabled>■ Dừng</button>
+        <label>Tốc độ <input type="number" id="msb-speed" value="1" min="0.1" max="3" step="0.1" style="width:60px"></label>
+        <label><input type="checkbox" id="msb-loop" checked> Lặp</label>
+      </div>
+      <div class="row" style="margin-top:10px">
+        <input type="range" id="msb-timeline" min="0" max="1000" value="0" style="flex:1; min-width:120px">
+        <span id="msb-time-label">chưa có clip</span>
+      </div>
+      <div class="row" style="margin-top:10px">
+        <button id="msb-btn-audit" disabled>🔍 Audit từng frame (khuỷu/gối)</button>
+        <button id="msb-btn-wrist" class="ghost" disabled>✋ Đo tay vung (Walk)</button>
+      </div>
+      <div id="msb-audit-info" style="margin-top:10px; color:var(--mut)"></div>
+      <div class="scroll" style="margin-top:8px"><table id="msb-audit-table"></table></div>
+    </section>
+    <section id="sec-deform">
+      <h2>7. Kiểm biến dạng (Rigbiendang)</h2>
+      <p style="color:var(--mut); margin:0 0 8px">Dùng engine Rigbiendang bằng import — không copy engine. <b>fixed=true chỉ khi cổng thật sự đạt</b> (Test Rig ≥ 70 và mapping ≥ 80%).</p>
+      <div id="msb-rigbiendang-mount"></div>
+      <div class="row" style="margin-top:12px">
+        <button id="msb-btn-gates" disabled>Chạy cổng kiểm (Test Rig + mapping + neck + poses)</button>
+      </div>
+      <div id="msb-gates-info" style="margin-top:10px; color:var(--mut)"></div>
+      <div id="msb-plan-info" style="margin-top:10px"></div>
+    </section>
+  </div>
+
+  <section id="sec-export">
+    <h2>8. Xuất file</h2>
+    <div class="row">
+      <button id="msb-btn-glb" disabled>⬇ Xuất GLB (mesh đã skin + skeleton + clip)</button>
+      <button id="msb-btn-bvh" class="ghost" disabled>⬇ Xuất BVH (xương nhân vật)</button>
+      <button id="msb-btn-manifest" class="ghost" disabled>⬇ Manifest JSON</button>
+      <button id="msb-btn-reimport" class="ghost" disabled>🔁 Kiểm lại bằng cách import lại GLB vừa xuất</button>
+    </div>
+    <div class="msb-progress" id="msb-export-progress"></div>
+    <div id="msb-export-info" style="margin-top:10px; color:var(--mut)"></div>
+    <div id="msb-error"></div>
+  </section>
+</main>
+<footer>Motion Capture + Skin Bind Studio — tái dùng qua import: js/import.js, js/mocap-import.js, js/mocap-bvh.js, js/mapping.js, js/viewer.js, js/autogen-progress.js, js/rigbiendang.js, js/autogen-ai-fix.js, js/testrig-measure.js, js/bvh-export.js, js/export.js, js/clip-tracks.js, js/auto-rig.js, js/rig.js + module lõi js/mocap-skinbind-core.js (đã nạp thật; chỉ khi import lỗi mới dùng bản dự phòng ghi rõ trong trang). Không sửa file hiện có nào ngoài 1 dòng link index.html + key i18n mới (prefix msb).</footer>
+<script type="module" src="../js/mocap-skinbind-page.js"></script>
+</body>
+</html>
