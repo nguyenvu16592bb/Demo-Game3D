@@ -265,13 +265,44 @@ if (typeof document !== 'undefined') {
 }
 
 async function startFbxSplitterApp() {
+  const $ = (id) => document.getElementById(id);
+  // Gắn listener nhập file NGAY, trước khi nạp three.js (dynamic import mất
+  // nhiều giây trên máy chậm): file chọn/thả trước lúc app sẵn sàng sẽ mất
+  // im lặng vì sự kiện change/drop không fire lại — trang trông như từ chối
+  // file (đo thật bằng trình duyệt 2026-12-01, builder2 retest: nhập file
+  // 5 s sau khi mở trang không nạp được gì, vẫn "Chưa tải file FBX").
+  // Mẫu này giống js/glb-optimizer-app.js (handlePicked + queuedFile).
+  let appReady = false;
+  let queuedFile = null;
+  const handlePicked = (file) => {
+    if (!file) return;
+    if (!appReady) {
+      queuedFile = file;
+      const st = $('char-status');
+      if (st) { st.textContent = `Đang nhập ${file.name}…`; st.className = 'status'; }
+      return;
+    }
+    loadFile(file);
+  };
+  $('file-input').addEventListener('change', (e) => { if (e.target.files[0]) handlePicked(e.target.files[0]); e.target.value = ''; });
+  $('btn-import').addEventListener('click', () => $('file-input').click());
+  $('btn-import2').addEventListener('click', () => $('file-input').click());
+  const dzEarly = $('dropzone');
+  dzEarly.addEventListener('click', () => $('file-input').click());
+  dzEarly.addEventListener('dragover', (e) => { e.preventDefault(); dzEarly.classList.add('drag'); });
+  dzEarly.addEventListener('dragleave', () => dzEarly.classList.remove('drag'));
+  dzEarly.addEventListener('drop', (e) => {
+    e.preventDefault();
+    dzEarly.classList.remove('drag');
+    if (e.dataTransfer.files[0]) handlePicked(e.dataTransfer.files[0]);
+  });
+
   const THREE = await import('three');
   const { FBXLoader } = await import('three/addons/loaders/FBXLoader.js');
   const { GLTFExporter } = await import('three/addons/exporters/GLTFExporter.js');
   const { GLTFLoader } = await import('three/addons/loaders/GLTFLoader.js');
   const { clone: cloneSkinned } = await import('three/addons/utils/SkeletonUtils.js');
 
-  const $ = (id) => document.getElementById(id);
   const toast = (msg) => {
     const t = $('toast');
     t.textContent = msg;
@@ -745,19 +776,9 @@ async function startFbxSplitterApp() {
   }
 
   // ----- wire UI -----
+  // (Listener nhập file / nút Import / dropzone đã gắn ở đầu hàm, trước khi
+  // nạp three.js — không gắn lại ở đây để tránh nạp file 2 lần.)
   $('btn-what').addEventListener('click', () => $('what-box').classList.toggle('open'));
-  $('btn-import').addEventListener('click', () => $('file-input').click());
-  $('btn-import2').addEventListener('click', () => $('file-input').click());
-  $('file-input').addEventListener('change', (e) => { if (e.target.files[0]) loadFile(e.target.files[0]); e.target.value = ''; });
-  const dz = $('dropzone');
-  dz.addEventListener('click', () => $('file-input').click());
-  dz.addEventListener('dragover', (e) => { e.preventDefault(); dz.classList.add('drag'); });
-  dz.addEventListener('dragleave', () => dz.classList.remove('drag'));
-  dz.addEventListener('drop', (e) => {
-    e.preventDefault();
-    dz.classList.remove('drag');
-    if (e.dataTransfer.files[0]) loadFile(e.dataTransfer.files[0]);
-  });
   $('btn-select-all').addEventListener('click', () => {
     state.selected = new Set(state.clips.map((_, i) => i));
     renderClipTable();
@@ -779,4 +800,7 @@ async function startFbxSplitterApp() {
   setStep(0);
   setStatus('Chưa tải file FBX', false);
   log('FBX Splitter', 'Sẵn sàng — nhập 1 file .fbx để liệt kê clip.');
+  // App đã sẵn sàng: xử lý file đã xếp hàng lúc chờ nạp three.js.
+  appReady = true;
+  if (queuedFile) { const f = queuedFile; queuedFile = null; loadFile(f); }
 }

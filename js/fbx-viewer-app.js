@@ -320,7 +320,15 @@ export function clearLastFileMeta() {
 }
 
 // ---------- browser app (guarded: never runs under Node) ----------
-if (typeof document !== 'undefined') {
+// CHỈ boot app Viewer trên đúng trang FBX Viewer (#view-modes chỉ có ở
+// tools/fbx-viewer.html). Module này còn được import để dùng helper
+// (parseFBXHeader, collectFBXStats, ...) từ fbx-optimizer-app.js và
+// fbx-pose-editor-app.js — trước đây import là boot cả app Viewer: tạo thêm
+// renderer trên #viewport của trang khác rồi crash ở $('opt-skeleton') /
+// $('opt-bones') (không có trên trang đó), kèm toast "Lỗi: ..." giả.
+// (builder2 retest 2026-12-01, đo thật bằng trình duyệt: fbx-optimizer có
+// console TypeError tại initApp fbx-viewer-app.js:455.)
+if (typeof document !== 'undefined' && document.getElementById('view-modes')) {
   initApp().catch((err) => {
     const t = document.getElementById('toast');
     if (t) { t.textContent = 'Lỗi: ' + err.message; t.classList.add('show'); }

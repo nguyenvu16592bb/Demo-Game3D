@@ -175,7 +175,7 @@ export function buildOptimizerPlan({ dedupe = true, quantizeBits = 0, dropColor 
 }
 
 // ---------- browser app (chỉ chạy khi có document) ----------
-// CHỈ chạy trên trang GLB Optimizer (#opt-results chỉ có ở
+// CHỈ chạy trên trang GLB Optimizer (#opt-dedupe chỉ có ở
 // tools/glb-optimizer.html). File này được import bởi
 // glb-compressor-app.js (chỉ để dùng quantizePositions) — không có guard,
 // app optimizer sẽ khởi động CẢ trên trang Compressor và chiếm cùng các id
@@ -184,7 +184,13 @@ export function buildOptimizerPlan({ dedupe = true, quantizeBits = 0, dropColor 
 // toast "Không đọc được GLB" giả, crash nút btn-orig, nút btn-apply chết
 // lặng (đo thật bằng trình duyệt 2026-11-30). Guard này sửa tất cả các
 // lỗi đó mà không đổi hành vi trên trang Optimizer.
-if (typeof document !== 'undefined' && document.getElementById('opt-results')) {
+// LƯU Ý 2026-12-01 (builder2 retest): guard cũ chỉ kiểm #opt-results,
+// nhưng id đó CŨNG có ở tools/fbx-optimizer.html (và model-optimizer /
+// export-optimizer) nên app GLB Optimizer vẫn boot trên trang FBX Optimizer:
+// crash PAGEERROR `$('btn-upload').onclick` null (trang FBX không có nút
+// này) + chiếm #viewport/#file-input/btn-export của trang FBX. Thêm điều
+// kiện #opt-dedupe (chỉ có ở trang GLB Optimizer) để phân biệt.
+if (typeof document !== 'undefined' && document.getElementById('opt-results') && document.getElementById('opt-dedupe')) {
   startOptimizerApp();
 }
 

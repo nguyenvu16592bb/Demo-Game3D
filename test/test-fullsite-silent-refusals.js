@@ -2,7 +2,11 @@
 // im lặng + rig-algorithms" (fixall wave, 2026-11-30).
 // Kiểm (Node, không cần trình duyệt):
 //  1) glb-optimizer-app.js KHÔNG tự khởi động trên trang lạ: app trình
-//     duyệt chỉ chạy khi #opt-results tồn tại (trang glb-optimizer).
+//     duyệt chỉ chạy khi #opt-results VÀ #opt-dedupe tồn tại (trang
+//     glb-optimizer). #opt-dedupe chỉ có ở trang GLB Optimizer — guard cũ
+//     chỉ kiểm #opt-results vẫn boot nhầm trên trang FBX Optimizer
+//     (cũng có #opt-results) gây crash `$('btn-upload').onclick` null
+//     (sửa 2026-12-01, builder2 retest).
 //     Trước fix, glb-compressor-app.js import file này để dùng
 //     quantizePositions nên app optimizer chạy ké trên trang Compressor,
 //     chiếm cùng các id (btn-orig/btn-apply/file-input/...) gây crash
@@ -46,7 +50,7 @@ console.log('=== optimizer app page guard ===');
   const compHtml = read('tools/glb-compressor.html');
   const optHtml = read('tools/glb-optimizer.html');
   check('optimizer: browser app guarded by #opt-results presence',
-    /getElementById\('opt-results'\)/.test(optJs) && /if \(typeof document !== 'undefined' && document\.getElementById\('opt-results'\)\)/.test(optJs));
+    /getElementById\('opt-results'\)/.test(optJs) && /if \(typeof document !== 'undefined' && document\.getElementById\('opt-results'\) && document\.getElementById\('opt-dedupe'\)\)/.test(optJs));
   check('optimizer: no unconditional startOptimizerApp() at top level',
     !/^startOptimizerApp\(\);/m.test(optJs));
   check('compressor HTML has no #opt-results (foreign app has nothing to grab)',
