@@ -259,7 +259,8 @@ function drawOverlay(frameIdx) {
   const f = state.frames[frameIdx];
   overlay.width = v.videoWidth || 640; overlay.height = v.videoHeight || 360;
   octx.clearRect(0, 0, overlay.width, overlay.height);
-  if (!f || !f.image) return;
+  $('vms-frame-label').textContent = `frame ${frameIdx + 1}/${state.frames.length} — t=${((f && f.time) || 0).toFixed(2)} s`;
+  if (!f || !f.image) return; // clip chuyển sang không kèm landmark ảnh: vẫn cập nhật nhãn frame ở trên, chỉ không vẽ xương
   const W = overlay.width, H = overlay.height;
   const pt = (lm) => [lm.x * W, lm.y * H];
   octx.lineWidth = Math.max(2, W / 320);
@@ -290,7 +291,15 @@ $('vms-btn-prev').onclick = () => { state.frameIdx = Math.max(0, state.frameIdx 
 $('vms-btn-next').onclick = () => { state.frameIdx = Math.min(state.frames.length - 1, state.frameIdx + 1); $('vms-frame').value = state.frameIdx; drawOverlay(state.frameIdx); };
 $('vms-btn-play').onclick = () => {
   const v = $('vms-video');
-  if (v.paused) { v.play(); $('vms-btn-play').textContent = '⏸ Tạm dừng'; }
+  // VIDEOMOCAP-ALLPAGES 2026-12-01 — clip chuyển sang chưa có file video:
+  // play() trên video không src reject AbortError (unhandled -> pageerror);
+  // bỏ qua + không đổi nhãn nút. Có video thì play().catch để không rò lỗi.
+  if (v.paused) {
+    if (!v.currentSrc && !v.src) return;
+    const p = v.play();
+    if (p && p.catch) p.catch(() => {});
+    $('vms-btn-play').textContent = '⏸ Tạm dừng';
+  }
   else { v.pause(); $('vms-btn-play').textContent = '▶ Phát'; }
 };
 $('vms-video').addEventListener('timeupdate', () => {
@@ -311,6 +320,7 @@ function renderReport() {
     [r.frames_missing, 'frame mất pose'], [r.mean_presence, 'mean presence'],
     [r.estimated_height_m + ' m', 'chiều cao ước lượng'],
     [r.audit_flag_count, 'cờ kiểm khớp'], [r.angular_spike_count, 'spike góc'],
+    [state.clip && state.clip.realPersonGate ? state.clip.realPersonGate.verdict : '—', 'cổng người thật (real / suspect / not-real)'],
     [state.extractReport ? (state.extractReport.model + ' / ' + (state.extractReport.delegate || '?')) : '—', 'model / delegate'],
   ].map(([b, s]) => `<div><b>${b}</b><span>${s}</span></div>`).join('');
   $('vms-audit-summary').innerHTML = '<tr><th>Khớp</th><th>Giới hạn (°)</th><th>Min</th><th>Max</th><th>Mean</th></tr>'
@@ -371,18 +381,45 @@ function doBuildClip(frames, smoothMode) {
   const fps = state.fpsOverride || Number($('vms-fps').value) || 24;
   const baseName = state.clipNameOverride
     || (state.file ? state.file.name.replace(/\.[^.]+$/, '') : 'video');
+  // Audit TRƯỚC clip để tỉ lệ frame cờ khớp đưa được vào cổng người-thật
+  // (VIDEOMOCAP-ALLPAGES 2026-12-01): 0d62 chỉ thành 'suspect' nhờ phiếu này.
+  state.audit = auditFrames(frames);
+  const jointFlagRate = frames.length ? state.audit.flagCount / frames.length : null;
   const clip = landmarksToClip(frames, {
     name: baseName + '-mocap',
     fps, source: 'video', smoothMode: smoothMode || $('vms-smooth').value,
-    outlierThreshold: 0.25, extraction: state.extractReport,
+    outlierThreshold: 0.25, extraction: state.extractReport, jointFlagRate,
   });
   state.clip = clip;
-  state.audit = auditFrames(frames);
   state.report = buildClipReport(frames, { sampled: state.extractReport ? state.extractReport.sampled : frames.length, fps });
   state.report.mean_abs_angular_step = meanAbsAngularStep(clip.tracks);
   renderReport();
+  applyRealPersonGate();
   drawOverlay(0);
   return clip;
+}
+
+// VIDEOMOCAP-ALLPAGES 2026-12-01 — cổng chặn chibi/vẽ ("ảo giác im lặng"):
+// clip.realPersonGate do landmarksToClip chấm (js/videomocap-utils.js).
+// 'not-real' (vd c226: 4 fail) → chặn cả 3 nút xuất + báo rõ; 'suspect'
+// (vd 0d62) → cảnh báo ở #vms-export-info, xuất vẫn mở. Hàm chạy lại sau
+// mỗi lần build clip nên trích video thật sau đó mở khóa nút trở lại.
+function gateBlocked() {
+  return !!(state.clip && state.clip.realPersonGate && state.clip.realPersonGate.blockExport);
+}
+function applyRealPersonGate() {
+  const g = state.clip && state.clip.realPersonGate;
+  const blocked = gateBlocked();
+  ['vms-btn-bvh', 'vms-btn-bvh-char', 'vms-btn-glb'].forEach((id) => { $(id).disabled = blocked; });
+  if (!g) return;
+  if (blocked) {
+    $('vms-error').textContent = 'Video có thể không phải người thật (vẽ/AI) — không trích xuất được clip tin cậy. Xuất BVH/GLB đã bị chặn.';
+    $('vms-export-info').textContent = '';
+  } else if (g.warnExport) {
+    $('vms-export-info').textContent = 'Cảnh báo: video nghi ngờ không phải người thật (vẽ/AI) — clip xuất ra có thể không tin cậy, kiểm lại bằng mắt trước khi dùng.';
+  } else {
+    $('vms-export-info').textContent = '';
+  }
 }
 
 // ---------- manual buttons ----------
@@ -401,7 +438,15 @@ $('vms-btn-extract').onclick = async () => {
       try { doBuildClip(state.frames); } catch (_) { /* keep partial */ }
     }
     showError(err);
-    try { bar.fail(err.message || String(err)); } catch (_) { /* noop */ }
+    // VIDEOMOCAP-ALLPAGES 2026-12-01 (a) — builder 3c, kiểm bằng trình duyệt
+    // thật (verify-cancel2): Hủy GIỮA trích xuất thủ công KHÔNG phải lỗi —
+    // bar đã ở trạng thái cancelled ("Đã hủy", class 'cancelled') từ
+    // bar.cancel() khi user bấm Hủy. Gọi bar.fail() ở đây ghi đè nhãn thành
+    // "extraction cancelled by user" + "Dừng sau ..." + class 'failed'
+    // (ảnh verify-cancel2-1280.png trước sửa). Chỉ lỗi thật mới fail().
+    if (!(err && err.code === 'CANCELLED')) {
+      try { bar.fail(err.message || String(err)); } catch (_) { /* noop */ }
+    }
   }
 };
 $('vms-btn-smooth').onclick = () => {
@@ -549,6 +594,7 @@ function downloadText(text, name, type = 'text/plain') {
 }
 $('vms-btn-bvh').onclick = () => {
   if (!state.clip || !state.frames.length) { $('vms-error').textContent = 'Chưa có clip — trích pose trước.'; return; }
+  if (gateBlocked()) { $('vms-error').textContent = 'Video có thể không phải người thật (vẽ/AI) — không trích xuất được clip tin cậy. Xuất BVH/GLB đã bị chặn.'; return; }
   clearError();
   const { joints, hipHeight } = buildCMU31Joints(state.frames);
   const frames = sevenKeyClipToBVHFrames(state.clip, hipHeight);
@@ -558,6 +604,7 @@ $('vms-btn-bvh').onclick = () => {
 };
 $('vms-btn-bvh-char').onclick = () => {
   if (!state.clip || !state.charScene) { $('vms-error').textContent = 'Cần cả clip và nhân vật đã retarget.'; return; }
+  if (gateBlocked()) { $('vms-error').textContent = 'Video có thể không phải người thật (vẽ/AI) — không trích xuất được clip tin cậy. Xuất BVH/GLB đã bị chặn.'; return; }
   const joints = state.charBones.map((b) => {
     const p = new THREE.Vector3(); b.getWorldPosition(p);
     return { name: b.name, parent: b.parent && b.parent.isBone ? b.parent.name : null, position: [p.x, p.y, p.z] };
@@ -569,6 +616,7 @@ $('vms-btn-bvh-char').onclick = () => {
 };
 $('vms-btn-glb').onclick = async () => {
   if (!state.clip || !state.charScene) { $('vms-error').textContent = 'Cần cả clip và nhân vật (GLB = nhân vật + clip).'; return; }
+  if (gateBlocked()) { $('vms-error').textContent = 'Video có thể không phải người thật (vẽ/AI) — không trích xuất được clip tin cậy. Xuất BVH/GLB đã bị chặn.'; return; }
   clearError();
   try {
     const blob = await exportCharacterGLB(state.charScene, [state.clip], state.roleBoneMap);

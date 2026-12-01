@@ -186,8 +186,8 @@ canvas.chart { width: 100%; height: 220px; background: #101218; border: 1px soli
         <h2>Trung thực &amp; giới hạn</h2>
         <ul>
           <li>“AI sửa” là luật đo được chạy trong trình duyệt (nội suy, Savitzky-Golay, slerp kẹp góc, làm mượt root) — <b>không phải model AI cloud, không gọi API ngoài</b>.</li>
-          <li>Góc đo bằng FK từ BVH với LIMITS của pipeline Python; giá trị lệch vài độ so với audit trên landmark trong report.json (vd MonsterAttack: cổ tay trái frame 71 đo 161.4° trên BVH so với 169.8° trên landmark) — khung frame và khớp cờ thì khớp.</li>
-          <li>Clip MonkForm đo trên BVH cho 35 cờ (report.json trên landmark cho 16 cờ): khác biệt do đo trên vị trí khớp BVH thay vì landmark, đặc biệt ở cổ chân khi bàn chân xoay mạnh. Cả hai đều được báo rõ, không giấu.</li>
+          <li>Góc đo bằng FK từ BVH với LIMITS của pipeline Python, hợp thành đúng thứ tự CHANNELS của file (ZYX với file pipeline Python/CMU, ZXY với file buildBVH xuất ra); số đo khớp với audit trên landmark trong report.json (vd MonsterAttack: cổ tay trái frame 71 đo 169.8° trên BVH, đúng bằng 169.8° trên landmark; MonkForm: 16 cờ trên BVH, đúng bằng 16 cờ trên landmark) — khung frame và khớp cờ thì khớp.</li>
+          <li>Trước 2026-12-01 module này đo sai trên BVH ZYX vì 2 lỗi: (1) hợp thành cứng theo ZXY cho mọi file (MonkForm 35 cờ thay vì 16, khuỷu tới 167,2° thay vì 102,6°); (2) góc cổ tay dùng trung điểm (ngón trỏ, ngón cái) thay vì trục bàn tay (thừa tới ~15°, thêm 3 cờ giả wrist_R frame 144/145/147). Đã sửa cả hai (js/mocap-ai-fixer.js, VIDEOMOCAP-ALLPAGES) — số cũ không còn đúng, đừng dùng để đối chiếu.</li>
           <li>Engine sửa clip là module riêng của trang này; Rigbiendang (js/rigbiendang.js) chỉ dùng để cross-check biến dạng tại frame lỗi nặng nhất — autoFix của js/autogen-ai-fix.js sửa biến dạng rig, không sửa được Euler clip mocap nên không gọi ở đây.</li>
           <li>Xuất FBX trực tiếp trong trình duyệt: không có. Xem mục Xuất.</li>
           <li>JSON landmarks chỉ audit + chuyển thành clip 7 khớp; sửa cờ theo góc khớp cần BVH 31 khớp.</li>

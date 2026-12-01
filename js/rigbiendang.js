@@ -444,8 +444,14 @@ export function formatGatesSummary(gates) {
     ? 'Mapping: không đo được'
     : `Mapping ${gates.mapping.pct}% ${gates.mapping.pass ? 'PASS' : 'FAIL'} (ngưỡng ${MAPPING_MIN_PCT}%)`;
   const nk = `Neck ${gates.neck.pass ? 'PASS' : 'FAIL'}${gates.neck.unmeasured ? ' (không đo được)' : ''}`;
-  const ps = `Poses ${gates.poses.passed}/${gates.poses.total} ${gates.poses.pass ? 'PASS' : 'FAIL'}`;
-  const failedPoses = (gates.poses.failed || []).map((f) => f.label || f.id).join(', ');
+  // VIDEOMOCAP-ALLPAGES 2026-12-01 (b): poses chưa đo được (không có mesh
+  // live / Test Rig chưa chạy) thì normalizePoses trả passed=0/total=14 —
+  // in "Poses 0/14 FAIL" + liệt kê cả 14 pose là SAI: ghi "không đo được",
+  // không liệt kê pose fail, không tính vào FAIL.
+  const ps = gates.poses.unmeasured
+    ? 'Poses: không đo được'
+    : `Poses ${gates.poses.passed}/${gates.poses.total} ${gates.poses.pass ? 'PASS' : 'FAIL'}`;
+  const failedPoses = gates.poses.unmeasured ? '' : (gates.poses.failed || []).map((f) => f.label || f.id).join(', ');
   return [tr, mp, nk, ps].join(' · ') + (failedPoses ? ` — pose fail: ${failedPoses}` : '');
 }
 
@@ -464,9 +470,16 @@ export function formatFixReport(res) {
   }
   if (res.notes && res.notes.length) lines.push(...res.notes);
   lines.push(formatGatesSummary(res.gates));
+  // VIDEOMOCAP-ALLPAGES 2026-12-01 (b): chưa fixed chỉ vì cổng chưa đo
+  // được (không cổng nào FAIL thật) thì ghi rõ vậy, không ghi "còn FAIL".
+  const g = res.gates;
+  const onlyUnmeasured = !!g && !g.pass && (g.unmeasured || []).length > 0
+    && ['testRig', 'mapping', 'neck', 'poses'].every((k) => !g[k] || g[k].pass || g[k].unmeasured);
   const head = res.fixed
     ? 'Đã sửa biến dạng — PASS hết các cổng kiểm.'
-    : 'CHƯA sửa xong — còn cổng FAIL (xem chi tiết).';
+    : onlyUnmeasured
+      ? 'CHƯA xác nhận xong — còn cổng chưa đo được (không tính là FAIL).'
+      : 'CHƯA sửa xong — còn cổng FAIL (xem chi tiết).';
   return `${head} ${lines.join(' ')}`;
 }
 
@@ -533,12 +546,21 @@ export async function fixDeformation(ctx = {}) {
   if (after.deformed) reason = `Còn biến dạng sau sửa: ${after.joints.map((j) => `${j.name} ${j.deg}°`).join(', ')}${after.meshDeformed ? `; mesh lệch ${after.meshMm} mm` : ''}.`;
   else if (!gates.pass) {
     const failed = [];
-    if (!gates.testRig.pass) failed.push(`Test Rig ${gates.testRig.score ?? '?'} < ${TEST_RIG_MIN}`);
-    if (!gates.mapping.pass) failed.push(`Mapping ${gates.mapping.pct ?? '?'}% < ${MAPPING_MIN_PCT}%`);
-    if (!gates.neck.pass) failed.push('Neck-check FAIL');
-    if (!gates.poses.pass) failed.push(`Poses ${gates.poses.passed}/${gates.poses.total}`);
-    reason = `Tư thế đã về nghỉ nhưng còn cổng FAIL: ${failed.join('; ')}.`;
-    if (!gates.neck.pass) {
+    // VIDEOMOCAP-ALLPAGES 2026-12-01 (b): cổng chưa đo được (unmeasured)
+    // không phải FAIL — không liệt kê vào danh sách cổng FAIL.
+    if (!gates.testRig.pass && !gates.testRig.unmeasured) failed.push(`Test Rig ${gates.testRig.score ?? '?'} < ${TEST_RIG_MIN}`);
+    if (!gates.mapping.pass && !gates.mapping.unmeasured) failed.push(`Mapping ${gates.mapping.pct ?? '?'}% < ${MAPPING_MIN_PCT}%`);
+    if (!gates.neck.pass && !gates.neck.unmeasured) failed.push('Neck-check FAIL');
+    // VIDEOMOCAP-ALLPAGES 2026-12-01 (b): poses chưa đo được thì không
+    // phải cổng FAIL — không liệt kê vào đây (xem formatGatesSummary).
+    if (!gates.poses.pass && !gates.poses.unmeasured) failed.push(`Poses ${gates.poses.passed}/${gates.poses.total}`);
+    // VIDEOMOCAP-ALLPAGES 2026-12-01 (b): chỉ còn cổng chưa đo được (không
+    // cổng nào FAIL thật) thì ghi rõ vậy, không ghi "còn cổng FAIL".
+    if (failed.length) reason = `Tư thế đã về nghỉ nhưng còn cổng FAIL: ${failed.join('; ')}.`;
+    else if (gates.unmeasured && gates.unmeasured.length) reason = `Tư thế đã về nghỉ; cổng chưa đo được: ${gates.unmeasured.join(', ')} — không tính là FAIL.`;
+    // VIDEOMOCAP-ALLPAGES 2026-12-01 (b): neck chưa đo được thì không phải
+    // FAIL hình học — không đẩy note này.
+    if (!gates.neck.pass && !gates.neck.unmeasured) {
       notes.push('Neck-check FAIL là lỗi HÌNH HỌC cổ (thiếu đỉnh quanh cổ/đầu), không phải lỗi tư thế — dùng nút neck-autofix (computeNeckAutofix) để thêm hình học cổ, Rigbiendang không tự thêm geometry.');
     }
   }

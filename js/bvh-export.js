@@ -6,11 +6,25 @@
 //   Zposition Zrotation Xrotation Yrotation  JOINT ... { ... }  End Site { OFFSET ... } }
 //   MOTION: Frames: N  Frame Time: <dt>  <channel values per frame...>
 // Channel order per joint: Zrotation Xrotation Yrotation (BVH convention).
+// CONTRACT — input rotations are Euler XYZ degrees [x, y, z] (the repo-wide
+// convention: THREE.Euler 'XYZ', quatToEulerXYZ, solveClip localEuler, the
+// 7-key clip tracks, procClip tracks). buildBVH converts each rotation to
+// ZXY Euler before writing it into the Z/X/Y slots.
+// VIDEOMOCAP-ALLPAGES 2026-12-01: the old code wrote the XYZ values RAW
+// into the ZXY slots (vals z=r[2], x=r[0], y=r[1]), so a re-import composing
+// Rz*Rx*Ry got a different rotation — measured joint-angle error up to
+// 81,6° (MonkForm knee_L), mean 4,6–9,1° on all 5 video-mocap clips
+// (sweep ~/workspace/video-mocap-allpages-test/deform/measurements-before.json).
+// Callers that already produced ZXY Euler (videomocap-mixer clipToBVHFrames,
+// fbx-to-bvh sampledFrames) were converted to XYZ at their boundary so this
+// single contract holds for every caller.
 // Root position comes from the hips 'm' track (vertical bob) added to the
 // root joint's rest position; rotations come from the clip tracks sampled
 // per frame. Units are metres (BVH itself is unit-less; most tools read it
 // as centimetres — the docs say to scale x100 on import if the tool expects
 // cm). The clip is never mutated.
+
+import { eulerToQuatXYZ, quatToEulerZXY } from './clip-tracks.js';
 
 export function procClipToBVHFrames(procClip, roleBoneMap, joints) {
   // roleBoneMap: {role: boneName} (state.mapping.map). Track bone keys are
@@ -184,7 +198,12 @@ export function buildBVH(joints, frames, opts = {}) {
     vals.push(fmt(rp[0]), fmt(rp[1]), fmt(rp[2]));
     for (const j of order) {
       const r = (fr && fr.rotations && fr.rotations[j.name]) || [0, 0, 0];
-      vals.push(fmt(r[2]), fmt(r[0]), fmt(r[1])); // Z X Y
+      // Contract: r is Euler XYZ degrees. The file's Z/X/Y slots need ZXY
+      // Euler — convert via quaternion (writing XYZ values raw into ZXY
+      // slots recomposed to a different rotation, up to 81,6° joint error
+      // measured 2026-12-01; see header).
+      const zxy = quatToEulerZXY(eulerToQuatXYZ([r[0] || 0, r[1] || 0, r[2] || 0]));
+      vals.push(fmt(zxy[2]), fmt(zxy[0]), fmt(zxy[1])); // Z X Y
     }
     lines.push(vals.join(' '));
   }

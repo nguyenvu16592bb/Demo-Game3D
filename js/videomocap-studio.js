@@ -531,10 +531,20 @@ export function sevenKeyClipToBVHFrames(clip, hipHeight = 0.95) {
     put('Hips', 'hips');
     put('LowerBack', 'spine', 3); put('Spine', 'spine', 3); put('Spine1', 'spine', 3);
     put('Head', 'head');
-    put('LeftShoulder', 'armL'); put('LeftArm', 'armL');
-    put('RightShoulder', 'armR'); put('RightArm', 'armR');
-    put('LHipJoint', 'legL'); put('LeftUpLeg', 'legL');
-    put('RHipJoint', 'legR'); put('RightUpLeg', 'legR');
+    // Tay/chân đặt NGUYÊN lên 1 khớp duy nhất (cánh tay trên / đùi), khớp
+    // gốc của chuỗi (vai / hông) giữ 0: xoay 7-key là hướng chi trong không
+    // gian nhân vật — đặt nó lên cả 2 khớp của chuỗi thì FK nhân đôi nó
+    // (R(e)·R(e)), vai lệch tới ~83°, hông tới ~62° so với BVH 31 khớp (đo
+    // trên MonkForm 2026-12-01: shoulder_L min 8,5° thay vì 82,3°, hip_L min
+    // 33,2° thay vì 95,4°, BVH xuất ra 6-8 cờ hip_L giả frame 160-167).
+    // Đã thử chia đôi (div=2, như cột sống): còn lệch tới 30° (shoulder_R
+    // min 61,7° thay vì 92,1°) vì R(e/2)·R(e/2) ≠ R(e) với Euler đa trục;
+    // đặt 1 khớp tốt hơn hẳn (lệch còn ≤17°, do chưa bù xoay hông — giới
+    // hạn có sẵn của xuất 7-key, không phải lỗi). VIDEOMOCAP-ALLPAGES 2026-12-01.
+    put('LeftArm', 'armL');
+    put('RightArm', 'armR');
+    put('LeftUpLeg', 'legL');
+    put('RightUpLeg', 'legR');
     const rootPos = [0, hipHeight + (bob ? sampleTrackValues(bob, t) : 0), 0];
     frames.push({ time: t, rootPos, rotations });
   }

@@ -134,6 +134,129 @@ export function estimateEta(done, total, elapsedMs) {
   return { ratePerSec, etaSec: ratePerSec > 0 ? remaining / ratePerSec : null };
 }
 
+// ---- real-person gate ("ảo giác im lặng") ----
+// VIDEOMOCAP-ALLPAGES 2026-12-01: MediaPipe trả landmark trên video VẼ mà
+// KHÔNG báo NO_POSE — c226 (chibi vẽ đứng nghiêng) audit 0 cờ nhưng xương
+// ảo (chân khỏi khung, tay chìm trong áo). Cổng này kết hợp 4 tín hiệu đo
+// được trên landmark (presence + độ dài đường hông + nghiêng hông + nghiêng
+// vai) và, khi caller có audit khớp, thêm tỉ lệ frame cờ khớp. Ngưỡng hiệu
+// chuẩn từ số đo thật (extract/summary.json + hip_tilt.json, 8 video):
+//   presence (full): thật 0,996–0,999 · c226 0,884 · 0d62 0,914;
+//     lite trình duyệt: walk thật 0,830 · c226 0,531.
+//   đường hông (m, world thô): thật 0,206–0,234 · c226 0,168 · 0d62 0,223.
+//   hipRatio = đường hông / chiều cao (mũi–giữa 2 mắt cá): thật 0,169–0,171
+//     · c226 0,138 · 0d62 0,198 (chibi lùn nên tỉ lệ này CAO — không bắt
+//     được 0d62, nó bị bắt bằng presence + tỉ lệ cờ khớp).
+//   nghiêng hông: thật 1,3–4,0° · c226 18,2°. Nghiêng vai: thật 1,5–3,7°
+//     · c226 28,0°. (Video quay ngang KHÔNG làm nghiêng hông ~40° — xem
+//     hip_tilt.json: góc quay hiện ở thành phần sâu hip_line_z, không ở đây.)
+//   tỉ lệ frame cờ khớp: thật 0–0,067 · 0d62 27/96 = 0,28.
+// Verdict: 'not-real' khi ≥2 fail, hoặc 1 fail + ≥2 warn; 'suspect' khi
+// 1 fail hoặc ≥2 warn; còn lại 'real'. 'not-real' CHẶN xuất (xem
+// landmarksToClip + trang studio); 'suspect' chỉ cảnh báo + ghi cờ.
+// Không dùng 1 tín hiệu đơn lẻ: presence lite của video thật (0,830) thấp
+// hơn presence full của c226 (0,884) — chỉ tổ hợp mới phân biệt được.
+export const REAL_PERSON_GATE = {
+  presenceFail: 0.70, presenceWarn: 0.95,
+  hipLineLenFailM: 0.185, hipLineLenWarnM: 0.195,
+  hipRatioFail: 0.150, hipRatioWarn: 0.158,
+  hipTiltFailDeg: 12, hipTiltWarnDeg: 8,
+  shoulderTiltFailDeg: 15, shoulderTiltWarnDeg: 10,
+  jointFlagRateFail: 0.35, jointFlagRateWarn: 0.15,
+};
+
+function medianOf(values) {
+  const v = values.filter(Number.isFinite).sort((a, b) => a - b);
+  if (!v.length) return NaN;
+  const m = Math.floor(v.length / 2);
+  return v.length % 2 ? v[m] : (v[m - 1] + v[m]) / 2;
+}
+
+// Median các chỉ số cổng trên dãy frame landmark.
+// frames: [{ world: [{x,y,z,visibility} x33] }] — không gian nào cũng được:
+// độ dài và |nghiêng| bất biến dưới phép lật (x,-y,-z) của
+// mediapipeToCharacterSpace. Trả null khi < 2 frame hoặc thiếu landmark.
+// heightM = |mũi − giữa 2 mắt cá| (trung vị) — ngắn hơn chiều cao thật
+// (~x0,88) vì mũi không phải đỉnh đầu, mắt cá không phải lòng bàn chân;
+// ngưỡng hipRatio hiệu chuẩn theo đúng định nghĩa này, đừng đổi nghĩa.
+export function computeRealPersonStats(frames) {
+  if (!Array.isArray(frames) || frames.length < 2) return null;
+  const presence = [], hipLen = [], height = [], hipTilt = [], shoulderTilt = [];
+  for (const f of frames) {
+    const lm = f && (f.world || f.landmarks || f);
+    if (!Array.isArray(lm) || lm.length < 33) continue;
+    const p = (i) => [lm[i].x, lm[i].y, lm[i].z];
+    const dist = (a, b) => Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]);
+    const tiltDeg = (a, b) => {
+      const d = dist(a, b);
+      return d < 1e-9 ? 0 : Math.asin(Math.min(1, Math.abs(a[1] - b[1]) / d)) * 180 / Math.PI;
+    };
+    let vis = 0;
+    for (const l of lm) vis += (l.visibility == null ? 1 : l.visibility);
+    presence.push(vis / lm.length);
+    hipLen.push(dist(p(23), p(24)));
+    const ankleMid = [(p(27)[0] + p(28)[0]) / 2, (p(27)[1] + p(28)[1]) / 2, (p(27)[2] + p(28)[2]) / 2];
+    height.push(dist(p(0), ankleMid));
+    hipTilt.push(tiltDeg(p(23), p(24)));
+    shoulderTilt.push(tiltDeg(p(11), p(12)));
+  }
+  if (presence.length < 2) return null;
+  const hipLineLenM = medianOf(hipLen);
+  const heightM = medianOf(height);
+  return {
+    frames: presence.length,
+    // presence = TRUNG BÌNH (không phải trung vị) của mean-visibility từng
+    // frame — khớp định nghĩa của builder 1 (mean_presence): 0d62 trung vị
+    // là 0,989 nhưng trung bình chỉ 0,914 (một số frame visibility sụt
+    // mạnh); dùng trung vị sẽ bỏ qua đúng tín hiệu đó.
+    presence: presence.reduce((a, b) => a + b, 0) / presence.length,
+    hipLineLenM,
+    heightM,
+    hipRatio: Number.isFinite(hipLineLenM) && Number.isFinite(heightM) && heightM > 0
+      ? hipLineLenM / heightM : NaN,
+    hipTiltDeg: medianOf(hipTilt),
+    shoulderTiltDeg: medianOf(shoulderTilt),
+  };
+}
+
+// Chấm verdict từ stats (kết quả computeRealPersonStats, hoặc object tay
+// với cùng các trường — test dùng dạng này cho video không còn landmark thô).
+// jointFlagRate: tỉ lệ frame có ≥1 cờ khớp (từ auditFrames), 0–1; null/NaN
+// thì bỏ phiếu này (cổng vẫn chạy với 4 tín hiệu landmark).
+export function assessRealPerson(stats, { jointFlagRate = null } = {}) {
+  const G = REAL_PERSON_GATE;
+  if (!stats || typeof stats !== 'object') {
+    return { verdict: 'unknown', blockExport: false, warnExport: false, fails: 0, warns: 0, reasons: ['no-stats'], stats: null };
+  }
+  const votes = [];
+  const vote = (signal, value, fail, warn, worseWhenHigh) => {
+    if (!Number.isFinite(value)) return;
+    if (worseWhenHigh ? value > fail : value < fail) votes.push({ signal, level: 'fail', value });
+    else if (worseWhenHigh ? value > warn : value < warn) votes.push({ signal, level: 'warn', value });
+  };
+  vote('low-presence', stats.presence, G.presenceFail, G.presenceWarn, false);
+  vote('short-hip-line', stats.hipLineLenM, G.hipLineLenFailM, G.hipLineLenWarnM, false);
+  vote('narrow-hip-ratio', stats.hipRatio, G.hipRatioFail, G.hipRatioWarn, false);
+  vote('hip-tilt', stats.hipTiltDeg, G.hipTiltFailDeg, G.hipTiltWarnDeg, true);
+  vote('shoulder-tilt', stats.shoulderTiltDeg, G.shoulderTiltFailDeg, G.shoulderTiltWarnDeg, true);
+  if (Number.isFinite(jointFlagRate)) {
+    vote('joint-flags', jointFlagRate, G.jointFlagRateFail, G.jointFlagRateWarn, true);
+  }
+  const fails = votes.filter((v) => v.level === 'fail').length;
+  const warns = votes.filter((v) => v.level === 'warn').length;
+  const verdict = (fails >= 2 || (fails >= 1 && warns >= 2)) ? 'not-real'
+    : (fails === 1 || warns >= 2) ? 'suspect' : 'real';
+  return {
+    verdict,
+    blockExport: verdict === 'not-real',
+    warnExport: verdict === 'suspect',
+    fails, warns,
+    reasons: votes.map((v) => `${v.level}:${v.signal}`),
+    stats,
+    jointFlagRate: Number.isFinite(jointFlagRate) ? jointFlagRate : null,
+  };
+}
+
 // Race a promise against a timeout. On timeout the error carries
 // code 'SEEK_TIMEOUT' (the caller decides whether to retry or skip).
 // The wrapped promise is left to settle on its own — it is never

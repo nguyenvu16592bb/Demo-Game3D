@@ -28,12 +28,16 @@
 // tại điểm nối trộn (mặc định) hoặc toàn clip (tuỳ chọn).
 //
 // Xuất BVH: clipToBVHFrames() trả frame {time, rootPos, rotations} dạng
-// Euler ZXY (độ) cho js/bvh-export.js buildBVH() — cùng đường xuất như
-// các trang khác. FBX: KHÔNG có FBX writer trong trình duyệt (xem
+// Euler XYZ (độ) cho js/bvh-export.js buildBVH() — buildBVH tự đổi XYZ
+// sang ZXY khi viết kênh Zrotation Xrotation Yrotation (hợp đồng của
+// buildBVH; xem ghi chú VIDEOMOCAP-ALLPAGES ở clipToBVHFrames). FBX: KHÔNG
+// có FBX writer trong trình duyệt (xem js/bvh-export.js) — đường đổi là
+// BVH -> fbx_writer.py của pipeline (~/workspace/monster-mocap/fbx_writer.py)
+// hoặc mở BVH/GLB trong Blender.
 // js/bvh-export.js) — đường đổi là BVH -> fbx_writer.py của pipeline
 // (~/workspace/monster-mocap/fbx_writer.py) hoặc mở BVH/GLB trong Blender.
 
-import { eulerToQuatOrdered, quatMultiply, quatNormalize } from './clip-tracks.js';
+import { eulerToQuatOrdered, quatMultiply, quatNormalize, quatToEulerXYZ } from './clip-tracks.js';
 
 // ---------- khung xương chuẩn 31 khớp (đo thật từ MonsterWalk.bvh) ----------
 export const JOINT_ORDER = ['Hips',
@@ -722,13 +726,17 @@ export function canonicalJoints() {
   }));
 }
 
-// Frames cho buildBVH(joints, frames): rotations là Euler ZXY (độ).
+// Frames cho buildBVH(joints, frames): rotations là Euler XYZ (độ).
+// VIDEOMOCAP-ALLPAGES 2026-12-01: trước đây trả Euler ZXY vì tưởng buildBVH
+// nhận ZXY — nhưng hợp đồng của buildBVH là nhận Euler XYZ (nó tự đổi sang
+// ZXY khi viết file); trả ZXY vào đó làm buildBVH đổi NHẦM lần nữa, lệch
+// khớp tới ~82° đo trên clip video-mocap. Giờ trả XYZ, buildBVH đổi 1 lần.
 export function clipToBVHFrames(clip) {
   const frames = [];
   for (let f = 0; f < clip.frames; f++) {
     const rotations = {};
     for (const bone of JOINT_ORDER) {
-      const [x, y, z] = quatToEulerZXY(getQuat(clip, bone, f));
+      const [x, y, z] = quatToEulerXYZ(getQuat(clip, bone, f));
       rotations[bone] = [x, y, z];
     }
     frames.push({

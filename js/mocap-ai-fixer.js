@@ -13,11 +13,18 @@
 //   ~/workspace/monster-mocap/solve_clip.py  — LIMITS, audit_angles,
 //   spike: bước góc > 600 deg/s mà 2 frame kề < 200 deg/s.
 //   ~/workspace/monster-mocap/*/report.json — số liệu mẫu 5 clip.
-// Góc khớp đo bằng FK từ BVH (R = Rz*Rx*Ry, đúng thứ tự CHANNELS
-// Zrotation Xrotation Yrotation mà js/mocap-bvh.js dùng): tái hiện đúng
-// 3 cờ wrist_L frame 69/71/72 của MonsterAttack (giá trị lệch ~8-13° so
-// với audit trên landmark vì đo trên vị trí khớp BVH, không phải landmark).
+// Góc khớp đo bằng FK từ BVH, hợp thành đúng thứ tự CHANNELS của từng file
+// (đọc từ dòng CHANNELS — vd Zrotation Yrotation Xrotation của pipeline
+// Python/CMU — không giả định ZXY).
+// VIDEOMOCAP-ALLPAGES 2026-12-01: trước đây module này hợp thành CỨNG theo
+// ZXY (R = Rz*Rx*Ry) cho mọi file, nên đo sai trên mọi BVH ZYX (cả 5 clip
+// video-mocap + 12 clip CMU): MonkForm 35 cờ thay vì 16 cờ đúng, khuỷu đo
+// tới 167,2° thay vì 102,6°, gối tới 90,2° thay vì 45,7° — và bước "sửa"
+// kẹp nhầm khớp không lỗi. Giờ thứ tự kênh được đọc từ file và dùng xuyên
+// suốt audit/FK/sửa/xuất (xem parseBVHRaw.rotationOrder).
 // Pure: không THREE, không DOM — chạy được trong Node + trình duyệt.
+
+import { eulerToQuatOrdered, quatToEulerOrdered } from './clip-tracks.js';
 
 export const FPS_DEFAULT = 24;
 
@@ -171,9 +178,32 @@ export function quatToEulerZXY(q) {
   }
   return [ex, Math.atan2(-r20, r22) * R2D, Math.atan2(-r01, r11) * R2D];
 }
-// Ma trận xoay local R = Rz * Rx * Ry (thứ tự CHANNELS Z, X, Y).
-function eulerToMatrix(e) {
-  return matMul(matMul(rotZ((e[2] || 0) * D2R), rotX((e[0] || 0) * D2R)), rotY((e[1] || 0) * D2R));
+// Ma trận xoay local R, hợp thành theo thứ tự kênh của file (vd ZXY:
+// R = Rz*Rx*Ry; ZYX: R = Rz*Ry*Rx). Mặc định ZXY — hợp đồng cũ, chỉ dùng
+// khi clip không ghi thứ tự (clip tự tạo trong test).
+function eulerToMatrix(e, order = ['z', 'x', 'y']) {
+  const rot = { x: rotX, y: rotY, z: rotZ };
+  const val = (axis) => (e['xyz'.indexOf(axis)] || 0) * D2R;
+  const [a, b, c] = order;
+  return matMul(matMul(rot[a](val(a)), rot[b](val(b))), rot[c](val(c)));
+}
+
+// Thứ tự kênh xoay của 1 khớp trong file BVH (đọc từ CHANNELS).
+function jointOrder(clip, jointName) {
+  if (clip && clip.rotationOrderByJoint && clip.rotationOrderByJoint[jointName]) {
+    return clip.rotationOrderByJoint[jointName];
+  }
+  if (clip && Array.isArray(clip.rotationOrder)) return clip.rotationOrder;
+  return ['z', 'x', 'y'];
+}
+// Euler [x,y,z] (độ) của 1 khớp -> quaternion, theo thứ tự kênh của file.
+function eulerToQuatFor(clip, jointName, e) {
+  return eulerToQuatOrdered({ x: e[0] || 0, y: e[1] || 0, z: e[2] || 0 }, jointOrder(clip, jointName));
+}
+// Quaternion -> Euler [x,y,z] (độ), theo thứ tự kênh của file.
+function quatToEulerFor(clip, jointName, q) {
+  const o = quatToEulerOrdered(q, jointOrder(clip, jointName));
+  return [o.x, o.y, o.z];
 }
 
 // ---------- parse BVH thô (Euler [x,y,z] độ + rootPos, giữ NaN) ----------
@@ -255,7 +285,18 @@ export function parseBVHRaw(text, fileName = 'clip.bvh') {
     if (missing) missingFrames.push(f);
     frameList.push({ rootPos, euler });
   }
-  return { name: String(fileName || 'clip.bvh'), joints: realJoints, frames: frameList, frameTime, fps: 1 / frameTime, missingFrames, totalChannels: channelIndex };
+  // Thứ tự kênh xoay từng khớp (đọc từ CHANNELS, không giả định ZXY —
+  // file Python/CMU dùng Zrotation Yrotation Xrotation). rotationOrder
+  // chung khi mọi khớp giống nhau, còn không thì tra theo từng khớp.
+  const rotationOrderByJoint = {};
+  for (const j of realJoints) {
+    const order = j.channels.filter((c) => c.kind === 'rotation').map((c) => c.axis);
+    if (order.length) { j.rotationOrder = order; rotationOrderByJoint[j.name] = order; }
+  }
+  const allOrders = Object.values(rotationOrderByJoint);
+  const rotationOrder = allOrders.length && allOrders.every((o) => o.join(',') === allOrders[0].join(','))
+    ? [...allOrders[0]] : null;
+  return { name: String(fileName || 'clip.bvh'), joints: realJoints, frames: frameList, frameTime, fps: 1 / frameTime, missingFrames, totalChannels: channelIndex, rotationOrder, rotationOrderByJoint };
 }
 
 // ---------- FK + góc khớp (cùng công thức solve_clip.py audit_angles) ----------
@@ -270,7 +311,7 @@ export function fkPositions(clip, frame) {
   const roots = clip.joints.filter((j) => !j.parent);
   for (const r of roots) walk(r);
   for (const j of order) {
-    const R = eulerToMatrix(f.euler[j.name] || [0, 0, 0]);
+    const R = eulerToMatrix(f.euler[j.name] || [0, 0, 0], jointOrder(clip, j.name));
     if (!j.parent) {
       pos[j.name] = [...f.rootPos];
       rot[j.name] = R;
@@ -293,13 +334,47 @@ export function jointAnglesAt(clip, frame) {
   if (need.some((n) => !g(n))) return null;
   const flex = (a, b, c) => 180 - angleBetween(vsub(a, b), vsub(c, b));
   const torsoUp = vsub(vmid(g('LeftShoulder'), g('RightShoulder')), vmid(g('LHipJoint'), g('RHipJoint')));
+  // Hướng bàn tay = trục tay (cổ tay -> giữa đường khớp ngón): khớp
+  // LeftFingerBase/RightFingerBase của pipeline Python (tâm đường khớp ngón)
+  // hoặc LeftHandIndex1 (đoạn 5 cm dọc trục tay) khi thiếu FingerBase.
+  // VIDEOMOCAP-ALLPAGES 2026-12-01: trước đây dùng trung điểm (Index1,
+  // Thumb) — ngón cái nằm lệch bên bàn tay nên hướng đo lệch khỏi trục tay,
+  // góc cổ tay đo thừa tới ~15° so với report.json của pipeline (MonkForm
+  // ra 19 cờ thay vì 16 — 3 cờ giả wrist_R frame 144/145/147; Attack frame
+  // 71 lệch 13,1°). Python đo (index+pinky)/2 - cổ tay, cùng trục này.
+  // Chỉ dùng điểm cách cổ tay > 0 (file CMU có FingerBase OFFSET 0 0 0 —
+  // lấy nó sẽ cho vector 0, angleBetween trả 0, cổ tay ra 180° giả trên
+  // mọi frame); hết điểm thật thì cổ tay = null (không đo được).
+  const handPoint = (side) => {
+    const hand = g(side === 'L' ? 'LeftHand' : 'RightHand');
+    if (!hand) return null;
+    const ix = g(side === 'L' ? 'LeftHandIndex1' : 'RightHandIndex1');
+    const th = g(side === 'L' ? 'LThumb' : 'RThumb');
+    const cands = [
+      g(side === 'L' ? 'LeftFingerBase' : 'RightFingerBase'),
+      ix,
+      ix && th ? vmid(ix, th) : null,
+    ];
+    for (const c of cands) {
+      if (!c) continue;
+      if (Math.hypot(c[0] - hand[0], c[1] - hand[1], c[2] - hand[2]) > 1e-6) return c;
+    }
+    return null;
+  };
+  const wristAngle = (side) => {
+    const p = handPoint(side);
+    if (!p) return null;
+    return 180 - angleBetween(
+      vsub(g(side === 'L' ? 'LeftForeArm' : 'RightForeArm'), g(side === 'L' ? 'LeftHand' : 'RightHand')),
+      vsub(p, g(side === 'L' ? 'LeftHand' : 'RightHand')));
+  };
   return {
     elbow_L: flex(g('LeftShoulder'), g('LeftForeArm'), g('LeftHand')),
     elbow_R: flex(g('RightShoulder'), g('RightForeArm'), g('RightHand')),
     knee_L: flex(g('LHipJoint'), g('LeftLeg'), g('LeftFoot')),
     knee_R: flex(g('RHipJoint'), g('RightLeg'), g('RightFoot')),
-    wrist_L: 180 - angleBetween(vsub(g('LeftForeArm'), g('LeftHand')), vsub(vmid(g('LeftHandIndex1'), g('LThumb')), g('LeftHand'))),
-    wrist_R: 180 - angleBetween(vsub(g('RightForeArm'), g('RightHand')), vsub(vmid(g('RightHandIndex1'), g('RThumb')), g('RightHand'))),
+    wrist_L: wristAngle('L'),
+    wrist_R: wristAngle('R'),
     ankle_L: angleBetween(vsub(g('LeftLeg'), g('LeftFoot')), vsub(g('LeftToeBase'), g('LeftFoot'))),
     ankle_R: angleBetween(vsub(g('RightLeg'), g('RightFoot')), vsub(g('RightToeBase'), g('RightFoot'))),
     shoulder_L: angleBetween(vsub(g('LeftForeArm'), g('LeftShoulder')), torsoUp),
@@ -346,8 +421,8 @@ export function auditClip(clip, limits = LIMITS) {
     const steps = [];
     for (let f = 1; f < n; f++) {
       if (clip.missingFrames && (clip.missingFrames.includes(f) || clip.missingFrames.includes(f - 1))) { steps.push(0); continue; }
-      const q0 = eulerZXYToQuat(clip.frames[f - 1].euler[j] || [0, 0, 0]);
-      const q1 = eulerZXYToQuat(clip.frames[f].euler[j] || [0, 0, 0]);
+      const q0 = eulerToQuatFor(clip, j, clip.frames[f - 1].euler[j] || [0, 0, 0]);
+      const q1 = eulerToQuatFor(clip, j, clip.frames[f].euler[j] || [0, 0, 0]);
       steps.push(quatAngleDeg(q0, q1));
     }
     stepPerJoint[j] = steps.length ? +(steps.reduce((s, v) => s + v, 0) / steps.length).toFixed(2) : 0;
@@ -464,10 +539,12 @@ export function savgolSmooth1D(values, window = 7, poly = 2) {
 export function cloneClip(clip) {
   return {
     name: clip.name, frameTime: clip.frameTime, fps: clip.fps,
-    joints: clip.joints.map((j) => ({ ...j, offset: [...j.offset], channels: j.channels.map((c) => ({ ...c })) })),
+    joints: clip.joints.map((j) => ({ ...j, offset: [...j.offset], channels: j.channels.map((c) => ({ ...c })), rotationOrder: j.rotationOrder ? [...j.rotationOrder] : j.rotationOrder })),
     frames: clip.frames.map((f) => ({ rootPos: [...f.rootPos], euler: Object.fromEntries(Object.entries(f.euler).map(([k, v]) => [k, [...v]])) })),
     missingFrames: [...(clip.missingFrames || [])],
     totalChannels: clip.totalChannels,
+    rotationOrder: clip.rotationOrder ? [...clip.rotationOrder] : clip.rotationOrder,
+    rotationOrderByJoint: clip.rotationOrderByJoint ? Object.fromEntries(Object.entries(clip.rotationOrderByJoint).map(([k, v]) => [k, [...v]])) : clip.rotationOrderByJoint,
   };
 }
 function eulerSeries(clip, jointName, axis) {
@@ -580,9 +657,10 @@ export function clampAuditFlags(clip, audit, limits = LIMITS) {
         const f = +fStr;
         const w = weights[f - flag.frame] || 0;
         const kk = 1 - (1 - k) * w;
-        // Slerp xoay gốc về identity theo kk (k=1 giữ nguyên, k=0 nghỉ).
-        const q = eulerZXYToQuat(orig);
-        clip.frames[f].euler[tj] = quatToEulerZXY(quatSlerp([0, 0, 0, 1], q, kk));
+        // Slerp xoay gốc về identity theo kk (k=1 giữ nguyên, k=0 nghỉ),
+        // đổi Euler theo đúng thứ tự kênh của file (không ép ZXY).
+        const q = eulerToQuatFor(clip, tj, orig);
+        clip.frames[f].euler[tj] = quatToEulerFor(clip, tj, quatSlerp([0, 0, 0, 1], q, kk));
       }
     };
     const angleAtK = (k) => {
@@ -723,7 +801,13 @@ export function toBVHFrames(clip) {
   const frames = clip.frames.map((f, i) => ({
     time: i * clip.frameTime,
     rootPos: [...f.rootPos],
-    rotations: Object.fromEntries(Object.entries(f.euler).map(([k, v]) => [k, [...v]])),
+    // buildBVH nhận Euler XYZ; euler trong clip theo thứ tự kênh của file
+    // gốc (vd ZYX) nên đổi qua quaternion rồi sang XYZ ở đây — đưa thẳng
+    // giá trị file vào sẽ làm BVH xuất ra lệch khớp (lỗi buildBVH cũ).
+    rotations: Object.fromEntries(Object.entries(f.euler).map(([k, v]) => {
+      const o = quatToEulerOrdered(eulerToQuatFor(clip, k, v), ['x', 'y', 'z']);
+      return [k, [o.x, o.y, o.z]];
+    })),
   }));
   return { joints, frames };
 }
@@ -763,7 +847,10 @@ export function rigbiendangPoses(clip, frameIdx) {
   const current = {};
   const rest = {};
   for (const j of clip.joints.map((x) => x.name)) {
-    current[j] = [...(frame.euler[j] || [0, 0, 0])];
+    // Engine Rigbiendang so Euler XYZ với tư thế nghỉ — euler trong clip
+    // theo thứ tự kênh của file gốc nên đổi sang XYZ ở đây.
+    const o = quatToEulerOrdered(eulerToQuatFor(clip, j, frame.euler[j] || [0, 0, 0]), ['x', 'y', 'z']);
+    current[j] = [o.x, o.y, o.z];
     rest[j] = [0, 0, 0];
   }
   return { current, rest, frame: frameIdx };

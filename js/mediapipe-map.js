@@ -7,11 +7,15 @@
 // How a clip is built: each of the 7 clip keys gets ONE rotation per frame,
 // derived from a landmark direction (or, for hips/head, from two axes):
 //   hips   — pelvis basis: hip line (left_hip -> right_hip) + torso dir
+//            (aim+pole: torso dir giữ tuyệt đối, hip line chỉ đặt twist —
+//            xem projectOut; sửa nghiêng hằng số khi quay ngang, 2026-12-01)
 //   spine  — torso dir (hips midpoint -> shoulders midpoint)
 //   armL/R — shoulder -> elbow dir
 //   legL/R — hip -> knee dir
 //   head   — head basis: ear line (left_ear -> right_ear) + face dir
-//            (nose - ears midpoint)
+//            (nose - ears midpoint), với facing bỏ thành phần dọc trục cổ
+//            (ears midpoint - shoulders midpoint) để đầu không cúi/xoắn
+//            khi quay ngang (2026-12-01).
 // The rotation is measured against the T-pose rest direction of that limb,
 // then converted to Euler XYZ degrees — the same 7-key shape the retarget
 // pipeline already plays. Limits (honest, also in UI + docs):
@@ -36,6 +40,7 @@
 // base stays intact.
 
 import { quatFromUnitVectors, quatToEulerXYZ, quatNormalize } from './clip-tracks.js';
+import { computeRealPersonStats, assessRealPerson } from './videomocap-utils.js';
 
 // Single source of truth for the MediaPipe version + model the browser
 // capture code loads (verified 2026-11-29: npm latest = 1.2.3, model URL 200).
@@ -91,6 +96,22 @@ function pos(lm) { return [lm.x, lm.y, lm.z]; }
 // Rotation from a rest direction to an observed direction, as Euler XYZ deg.
 function directionToEuler(restDir, obsDir) {
   return quatToEulerXYZ(quatFromUnitVectors(norm(restDir), norm(obsDir)));
+}
+
+// VIDEOMOCAP-ALLPAGES 2026-12-01 — side-view lean (lỗi (c)): hông/đầu suy
+// từ đường hông/đường tai + faceDir. Khi quay ngang, tai/chân phía xa bị
+// che, depth MediaPipe đoán sai nên 2 trục không còn vuông góc (a707:
+// hipLine^torsoDir 81,9°, earLine^faceDir 88,2°) — basisToQuat không trực
+// giao hoá nên độ lệch đó rò vào xoay hông/đầu: hông x +21°/z −21° hằng số,
+// đầu nghiêng 25° (Python solve_clip.py aim+pole chỉ 21,1°). Sửa theo cùng
+// kiểu aim+pole: trục CHÍNH giữ nguyên tuyệt đối, trục phụ chỉ đặt twist
+// (bỏ thành phần dọc trục chính). Degenerate (trục phụ // trục chính) thì
+// trả lại vector gốc — giữ đúng hành vi cũ, không throw thêm.
+function projectOut(v, axis) {
+  const a = norm(axis);
+  const d = dot(v, a);
+  const out = sub(v, scale(a, d));
+  return len(out) < 1e-6 ? [...v] : out;
 }
 
 // Quaternion from two orthonormal bases: rest (right, up) and observed
@@ -159,9 +180,19 @@ export function landmarksToRoleRotations(landmarks) {
   const hipLine = sub(L('right_hip'), L('left_hip'));
   const earLine = sub(L('right_ear'), L('left_ear'));
   const faceDir = sub(L('nose'), earsMid);
+  const neckDir = sub(earsMid, shouldersMid);
 
-  const hipsQ = basisToQuat([-1, 0, 0], [0, 1, 0], hipLine, torsoDir);
-  const headQ = basisToQuat([-1, 0, 0], [0, 0, 1], earLine, faceDir);
+  // VIDEOMOCAP-ALLPAGES 2026-12-01 (c): hông aim=torsoDir (giữ đúng hướng
+  // thân), hipLine chỉ đặt twist — hết lệch hằng số x +21°/z −21° khi quay
+  // ngang (a707: x 21,1°→9,9° = nghiêng thân thật, z −14,5°→−0,8°; ba13
+  // chính diện gần như không đổi). Đầu aim=trục cổ (tai−vai): facing =
+  // faceDir bỏ thành phần dọc trục cổ (mũi thấp hơn tai ~11° là giải phẫu +
+  // depth tai xa sai — giữ lại làm đầu cúi 25°); right = đường tai bỏ thành
+  // phần dọc facing (giữ roll thật quanh trục mặt). Đo a707/ba13: nghiêng
+  // trục đầu 25,0°/14,6° → 21,1°/17,9° (Python solve_clip.py: 21,1°/18,2°).
+  const hipsQ = basisToQuat([-1, 0, 0], [0, 1, 0], projectOut(hipLine, torsoDir), torsoDir);
+  const headUp = norm(projectOut(faceDir, neckDir));
+  const headQ = basisToQuat([-1, 0, 0], [0, 0, 1], projectOut(earLine, headUp), headUp);
   return {
     rotations: {
       hips: quatToEulerXYZ(hipsQ),
@@ -276,7 +307,7 @@ export function rejectOutlierFrames(frames, { threshold = 0.25 } = {}) {
 // jitter). The M6 check measures the clip as played, so a smoothed clip
 // scores slightly worse at the endpoints (the average lags) — that is
 // honest, the smoothing is part of the pipeline.
-export function landmarksToClip(frames, { id, name, fps = 15, source = 'camera', smooth = true, smoothMode = null, outlierThreshold = null, extraction = null } = {}) {
+export function landmarksToClip(frames, { id, name, fps = 15, source = 'camera', smooth = true, smoothMode = null, outlierThreshold = null, extraction = null, jointFlagRate = null } = {}) {
   if (!Array.isArray(frames)) {
     throw new Error('landmarksToClip expects an array of frames — got ' + (frames === null ? 'null' : typeof frames) + ' (did you forget to destructure { frames } from extractFromVideoFile, which returns { frames, report }?)');
   }
@@ -342,6 +373,20 @@ export function landmarksToClip(frames, { id, name, fps = 15, source = 'camera',
   if (outlierDropped.length) {
     warnings.push({ code: 'outlier-frames-dropped', detail: `${outlierDropped.length} frame` });
   }
+  // VIDEOMOCAP-ALLPAGES 2026-12-01 — cổng chặn chibi/vẽ ("ảo giác im lặng"):
+  // MediaPipe trả landmark trên video vẽ mà không báo NO_POSE, nên clip
+  // được chấm người-thật / nghi ngờ / không-phải-người-thật từ chính
+  // landmark (xem js/videomocap-utils.js assessRealPerson). 'not-real' thì
+  // trang studio CHẶN xuất (clip.realPersonGate.blockExport); 'suspect'
+  // chỉ cảnh báo. Không throw ở đây — các caller cũ + test dùng landmark
+  // tổng hợp vẫn nhận được clip như trước, chỉ thêm trường này.
+  const realPersonGate = assessRealPerson(computeRealPersonStats(usedFrames), { jointFlagRate });
+  if (realPersonGate.verdict === 'suspect' || realPersonGate.verdict === 'not-real') {
+    warnings.push({
+      code: 'real-person-gate',
+      detail: `${realPersonGate.verdict}: ${realPersonGate.reasons.join(', ')}`,
+    });
+  }
   const clip = {
     id: id || `mocap-${source}-${Date.now()}`,
     name: name || `${source === 'video' ? 'Video' : 'Camera'} ${new Date().toLocaleTimeString()}`,
@@ -358,6 +403,7 @@ export function landmarksToClip(frames, { id, name, fps = 15, source = 'camera',
     mappable: true,
     targetBones: {},
     warnings,
+    realPersonGate, // { verdict: 'real'|'suspect'|'not-real'|'unknown', blockExport, ... } — cổng chặn chibi/vẽ, VIDEOMOCAP-ALLPAGES
     meanConfidence,
     lowConfidenceFrames: lowFrames,
     smooth: mode !== 'none', // M6/Viggle "Smooth Motion" switch — false keeps the raw rotations
