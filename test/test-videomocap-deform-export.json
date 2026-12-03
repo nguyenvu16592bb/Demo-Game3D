@@ -1,0 +1,40 @@
+{
+  "generatedAt": "2026-12-03T15:37:48.669Z",
+  "note": "Hồi quy lỗi Euler-order khi xuất BVH (VIDEOMOCAP-ALLPAGES 2026-12-01). Trước sửa: lệch góc khớp tới 81.6° (MonkForm knee_L).",
+  "roundtrip": {
+    "MonkForm": {
+      "maxErr": 0.00007708290976893295,
+      "frames": 240
+    },
+    "MonsterWalk": {
+      "maxErr": 0.00009122362820335184,
+      "frames": 144
+    },
+    "MonsterAttack": {
+      "maxErr": 0.0000672820550846609,
+      "frames": 144
+    }
+  },
+  "results": {
+    "quatToEulerOrdered: khứ hồi XYZ/ZXY/ZYX < 1e-4° (2000 quat)": "PASS",
+    "quatToEulerZXY khớp quatToEulerOrdered ZXY (< 1e-9°)": "PASS",
+    "quatToEulerOrdered: thứ tự lạ thì throw (không đọc sai lặng lẽ)": "PASS",
+    "buildBVH: kênh Z/X/Y chứa đúng Euler ZXY (không phải XYZ thô)": "PASS",
+    "MonkForm: BVH xuất -> parse lại đủ frame/khớp": "PASS",
+    "MonkForm: góc khớp sau roundtrip lệch < 0.5° (trước sửa tới 81.6°)": "PASS",
+    "MonsterWalk: BVH xuất -> parse lại đủ frame/khớp": "PASS",
+    "MonsterWalk: góc khớp sau roundtrip lệch < 0.5° (trước sửa tới 81.6°)": "PASS",
+    "MonsterAttack: BVH xuất -> parse lại đủ frame/khớp": "PASS",
+    "MonsterAttack: góc khớp sau roundtrip lệch < 0.5° (trước sửa tới 81.6°)": "PASS",
+    "mixer clipToBVHFrames: trả Euler XYZ (không còn ZXY)": "PASS",
+    "mixer: buildBVH từ clipToBVHFrames đủ frame/khớp": "PASS",
+    "fbx-to-bvh relativeEulerXYZDeg: (30,40,50) đi-về đúng": "PASS",
+    "fbx-to-bvh relativeEulerZXYDeg còn đúng (tương thích cũ)": "PASS",
+    "ai-fixer toBVHFrames: BVH xuất đọc lại giữ góc khớp < 0.5°": "PASS",
+    "studio 7-key export: đủ 240 frame / 31 khớp": "PASS",
+    "studio 7-key export: audit 0 cờ (trước sửa 6-8 cờ hip_L giả f160-167)": "PASS",
+    "studio 7-key export: vai/hông không còn lệch nhân đôi (min gần truth)": "PASS",
+    "studio 7-key export: vai/hông max trong biên (không vọt quá truth +20°)": "PASS",
+    "procClipToBVHFrames+buildBVH: xoay đa trục (30,40,50) giữ nguyên qua roundtrip": "PASS"
+  }
+}

@@ -5,9 +5,12 @@
 // Frame tổng hợp qua syntheticTPoseLandmarks, bọc đúng dạng
 // { time, world: lm, image: lm } — KHÔNG truyền mảng landmark trần
 // (landmarksToClip sẽ throw). Clip tổng hợp bị gate 'not-real' đúng
-// luật (hip-line 0,18 m < 0,185 m) — test Node KHÔNG kỳ vọng 'real'
-// trên frame tổng hợp; 'real' chỉ đo được trên video người thật ở
-// trình duyệt (xem ~/workspace/arp-videomocap-test/).
+// luật CŨ (hip-line 0,18 m < 0,185 m) — từ fix2 (ngưỡng hông hạ xuống
+// fail 0,120 m, xem js/videomocap-utils.js) clip này ra 'real' ĐÚNG
+// LUẬT MỚI (0,18 m là hông người thật bình thường); 'not-real' chỉ đo
+// được trên video người thật/chibi ở trình duyệt (xem
+// ~/workspace/arp-videomocap-test/). Các check chặn xuất dưới đây giữ
+// nguyên ý nghĩa bằng cách gắn gate not-real giả lập vào bản sao clip.
 import { writeFileSync } from 'node:fs';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -57,8 +60,8 @@ check('clip: source video + fps 10 + 5 frame + duration 0,4 s',
   clip.sourceFile === 'video' && clip.fps === 10 && clip.frames === 5 && Math.abs(clip.duration - 0.4) < 1e-9,
   `source=${clip.sourceFile} fps=${clip.fps} frames=${clip.frames} dur=${clip.duration}`);
 check('clip: provenance gắn fileName', clip.provenance && clip.provenance.source === 'video' && clip.provenance.fileName === 'vm-test');
-check('clip: gate not-real đúng luật (hip-line 0,18 m < 0,185 m)',
-  clip.realPersonGate && clip.realPersonGate.verdict === 'not-real' && clip.realPersonGate.blockExport === true,
+check('clip: gate real đúng luật fix2 (hip-line 0,18 m > fail 0,120 m)',
+  clip.realPersonGate && clip.realPersonGate.verdict === 'real' && clip.realPersonGate.blockExport === false,
   JSON.stringify(clip.realPersonGate && clip.realPersonGate.reasons));
 check('clip: truyền mảng landmark trần thì throw (không im lặng ra clip sai)',
   (() => { try { buildVideoProcClip(syntheticTPoseLandmarks(), { id: 'bad', name: 'bad' }); return false; } catch (e) { return e instanceof Error; } })());
@@ -80,13 +83,25 @@ check('summary: đủ frames/presence/flags', summary.frames === 5 && summary.pr
 check('summary: duration 0,4 s, fps 10, height 1,64 m',
   summary.durationSec === 0.4 && summary.fps === 10 && Math.abs(summary.heightM - 1.64) < 0.01,
   `dur=${summary.durationSec} h=${summary.heightM}`);
-check('summary: verdict khớp gate (not-real trên frame tổng hợp)', summary.verdict === 'not-real');
+check('summary: verdict khớp gate (real trên frame tổng hợp, fix2)', summary.verdict === 'real');
 check('summary: thiếu clip thì throw rõ', (() => { try { summarizeVideoClip(null, null); return false; } catch (e) { return /thiếu clip/i.test(e.message); } })());
-check('summary: audit null vẫn trả presence từ clip', (() => { const s = summarizeVideoClip(clip, null); return s.presence === 1 && s.verdict === 'not-real'; })());
+check('summary: audit null vẫn trả presence từ clip', (() => { const s = summarizeVideoClip(clip, null); return s.presence === 1 && s.verdict === 'real'; })());
+// Bản sao clip gắn gate not-real giả lập — giữ kiểm đường chặn xuất
+// (frame tổng hợp thật từ fix2 ra 'real' nên không dùng nó để test chặn).
+const blockedClip = {
+  ...clip,
+  realPersonGate: {
+    verdict: 'not-real', blockExport: true, warnExport: false,
+    fails: 2, warns: 0, reasons: ['fail:short-hip-line', 'fail:narrow-hip-ratio'],
+  },
+};
+check('summary: verdict khớp gate not-real giả lập', summarizeVideoClip(blockedClip, audit).verdict === 'not-real');
 
 // ---------- 5. isExportBlocked ----------
-check('gate: clip tổng hợp not-real → chặn xuất', isExportBlocked(clip).blocked === true
-  && /not-real/.test(isExportBlocked(clip).reason), isExportBlocked(clip).reason);
+check('gate: clip not-real giả lập → chặn xuất', isExportBlocked(blockedClip).blocked === true
+  && /not-real/.test(isExportBlocked(blockedClip).reason), isExportBlocked(blockedClip).reason);
+check('gate: clip tổng hợp real (fix2) → cho xuất', isExportBlocked(clip).blocked === false
+  && /real/.test(isExportBlocked(clip).reason), isExportBlocked(clip).reason);
 check('gate: clip real giả lập → cho xuất',
   (() => { const r = isExportBlocked({ realPersonGate: { verdict: 'real', blockExport: false, reasons: [] } }); return r.blocked === false && /real/.test(r.reason); })());
 check('gate: suspect → cho xuất nhưng cảnh báo',

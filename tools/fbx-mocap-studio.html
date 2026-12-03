@@ -48,6 +48,7 @@
   <input type="file" id="file-mocap" accept=".fbx,.bvh,.glb,.gltf" multiple hidden>
   <div id="what-box">
     <p>Nhập mocap FBX/BVH + nhân vật FBX/GLB, retarget clip lên rig, phát thử, đo tay vung / trượt chân / góc khớp từng frame, kiểm biến dạng, rồi xuất GLB + BVH + manifest JSON.</p>
+    <p>Muốn BVH <b>chuẩn CMU</b> (31 khớp, kênh ZYX) + xuất thêm dạng <b>Mixamo-65</b> (BVH/FBX) và <b>UniRig-34</b> trong 1 trang: → <a href="video-mocap-cmu.html">Video Mocap → BVH chuẩn CMU (+ Mixamo)</a> (trang mới 2026-12-03).</p>
     <p class="muted">Chạy trong trình duyệt theo luật đo được, không phải AI cloud — không gọi API ngoài, không tải file lên máy chủ. Góc khớp đo bằng FK với chiều dài đoạn xương cố định (người 1,8 m); trượt chân không có track vị trí hông chỉ là ước lượng. Trình duyệt không xuất được FBX trực tiếp — chỉ xuất GLB/BVH. Muốn FBX thì dùng script Blender 5.1 ở mục "Xuất file" bên phải.</p>
   </div>
 </header>

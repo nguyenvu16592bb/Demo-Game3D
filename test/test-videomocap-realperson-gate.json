@@ -1,0 +1,42 @@
+{
+  "generated": "2026-12-03T15:37:33.477Z",
+  "pass": 29,
+  "fail": 0,
+  "results": {
+    "monster_0d09: stats khớp builder 1 (presence/hông/ratio/nghiêng)": "PASS",
+    "chibi_0d62: stats khớp builder 1 (presence/hông/ratio/nghiêng)": "PASS",
+    "staff_4e8b: stats khớp builder 1 (presence/hông/ratio/nghiêng)": "PASS",
+    "c226: stats khớp builder 1 (presence/hông/ratio/nghiêng)": "PASS",
+    "monster_0d09 (người thật mặc đồ quái vật) -> real": "PASS",
+    "staff_4e8b (người thật múa gậy) -> real": "PASS",
+    "c226 (chibi vẽ đứng nghiêng) -> not-real, chặn xuất": "PASS",
+    "0d62 (chibi vẽ múa gậy) + cờ khớp 0,28 -> suspect, chỉ cảnh báo": "PASS",
+    "0d62 không có tỉ lệ cờ khớp -> real (chỉ 1 warn presence) — ghi rõ giới hạn": "PASS",
+    "monk_ba13 (người thật, stats builder 1) -> real": "PASS",
+    "walk_a707 (người thật, stats builder 1) -> real": "PASS",
+    "attack_5a42 (người thật, stats builder 1) -> real": "PASS",
+    "idle_6d61 (người thật, stats builder 1) -> real": "PASS",
+    "walk a707 lite (presence 0,830) -> real, chỉ 1 warn": "PASS",
+    "c226 lite (presence 0,531) -> not-real, chặn xuất": "PASS",
+    "landmarksToClip c226: realPersonGate not-real + warning real-person-gate": "PASS",
+    "landmarksToClip staff 4e8b: realPersonGate real, không warning cổng": "PASS",
+    "landmarksToClip 0d62 + cờ khớp: suspect, không chặn xuất": "PASS",
+    "stats null -> unknown, không chặn": "PASS",
+    "computeRealPersonStats < 2 frame -> null": "PASS",
+    "ngưỡng: presence đúng 0,95 / hông đúng 0,195 m không warn (so sánh <, không <=)": "PASS",
+    "1 fail đơn lẻ (chỉ nghiêng hông 20°) -> suspect, không chặn": "PASS",
+    "hằng ngưỡng khớp số đã công bố (fix2: hông 0,120/0,135 · ratio 0,100/0,110)": "PASS",
+    "fix2: múa gậy 4e8b chạy đủ trang (hip 0,140 / ratio 0,115) -> real, không chặn": "PASS",
+    "fix2: múa gậy 4e8b lúc trích (chưa có cờ khớp) -> real, 0 fail": "PASS",
+    "fix2: múa gậy 4e8b probe trình duyệt đúng luồng trang (hip 0,143 / ratio 0,118) -> real": "PASS",
+    "fix2: hông cực hẹp (0,119 m / ratio 0,099) -> not-real, chặn xuất": "PASS",
+    "fix2: sát ngưỡng mới nhưng trên warn (0,136 m / ratio 0,111) -> real": "PASS",
+    "fix2: giữa fail và warn (0,121 m / ratio 0,101) -> suspect (2 warn), không chặn": "PASS"
+  },
+  "gateVerdicts": {
+    "monster_0d09": "real",
+    "chibi_0d62": "suspect",
+    "staff_4e8b": "real",
+    "c226": "not-real"
+  }
+}

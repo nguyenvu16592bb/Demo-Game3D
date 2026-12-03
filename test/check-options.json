@@ -1,0 +1,87 @@
+{
+  "pass": 16,
+  "fail": 0,
+  "total": 16,
+  "results": [
+    {
+      "name": "fixture: solveClip 48 frame @24, 31 khớp",
+      "pass": true,
+      "detail": ""
+    },
+    {
+      "name": "opt fps-120: 48 frame @24 -> 236 frame @120 (nội suy)",
+      "pass": true,
+      "detail": "got 236"
+    },
+    {
+      "name": "opt fps-120: Frame Time 0.008333 trong BVH",
+      "pass": true,
+      "detail": ""
+    },
+    {
+      "name": "opt fps-120: ghi rõ nội suy trong stats, audit đã xóa",
+      "pass": true,
+      "detail": ""
+    },
+    {
+      "name": "opt fps-120: round-trip sau nội suy vẫn 0.00°",
+      "pass": true,
+      "detail": "max=0"
+    },
+    {
+      "name": "opt unit-cm: vị trí root ×100 đúng (cm), xoay giữ nguyên",
+      "pass": true,
+      "detail": "rootY m=0.45 cm=45"
+    },
+    {
+      "name": "opt unit-cm: round-trip với unitScale=100 vẫn 0.00° + root ≤0.001 m",
+      "pass": true,
+      "detail": "max=0 rootDiff=0"
+    },
+    {
+      "name": "opt unit-cm: mọi OFFSET khớp đều ×100 đúng",
+      "pass": true,
+      "detail": "38 OFFSET, vd root [0,0.95,0] -> [0,95,0]"
+    },
+    {
+      "name": "opt trim 0.5–1.5s: còn 25 frame, thời gian rebase về 0",
+      "pass": true,
+      "detail": "frames=25 dur=1"
+    },
+    {
+      "name": "opt trim: chỉ lấy đầu (start=1.0, end=∞) còn đúng số frame",
+      "pass": true,
+      "detail": ""
+    },
+    {
+      "name": "opt trim: BVH sau cắt parse lại đủ frame",
+      "pass": true,
+      "detail": ""
+    },
+    {
+      "name": "opt fix-smooth: 48 frame giữ nguyên, mọi số finite",
+      "pass": true,
+      "detail": ""
+    },
+    {
+      "name": "opt fix-smooth: bước góc TB không tăng",
+      "pass": true,
+      "detail": "before=0.11°/frame after=0.11°/frame"
+    },
+    {
+      "name": "opt fix-spikes: sửa đúng 1 spike ở frame 5",
+      "pass": true,
+      "detail": "fixed=1"
+    },
+    {
+      "name": "opt fix-spikes: frame 5 thành trung điểm 2 frame kề (±5°)",
+      "pass": true,
+      "detail": ""
+    },
+    {
+      "name": "opt unirig+120fps+cm: BVH 34 khớp, Frame Time 0.008333",
+      "pass": true,
+      "detail": ""
+    }
+  ]
+}

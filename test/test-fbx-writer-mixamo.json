@@ -1,0 +1,11 @@
+{
+  "pass": 50,
+  "fail": 0,
+  "total": 50,
+  "cmu_models": 32,
+  "cmu_curves": 96,
+  "mixamo_models": 66,
+  "mixamo_curves": 198,
+  "binary_cmu_curves": 96,
+  "binary_mixamo_curves": 198
+}

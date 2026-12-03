@@ -10,6 +10,17 @@
 //     · hipRatio 0,169–0,171 · nghiêng hông 1,3–4,0° · nghiêng vai 1,5–3,7°
 //     · cờ khớp 0–0,067. c226: 0,884 · 0,168 m · 0,138 · 18,2° · 28,0°.
 //     0d62: 0,914 · 0,223 m · 0,198 · 3,4° · 2,4° · cờ 27/96 = 0,28.
+// HIỆU CHỈNH fix2 (team1, 2026-12-03 — Lỗi 2: dương tính giả múa gậy):
+//   hipLineLen fail 0,185 -> 0,120 / warn 0,195 -> 0,135;
+//   hipRatio fail 0,150 -> 0,100 / warn 0,158 -> 0,110.
+//   Lý do: model lite trong trình duyệt đo hông THẤP HƠN NHIỀU trên cùng
+//   video thật (múa gậy 4e8b: full 0,234 · Python lite 0,215 · trình
+//   duyệt lite 0,199–0,200 · chạy đủ trang 101 frame 0,140 m / ratio
+//   0,115); đường hông và hipRatio là CÙNG một phép đo nên đếm thành
+//   2 fail là đếm trùng. Ngưỡng mới chứa cả 2 video thật ở mọi cách đo;
+//   c226 VẪN not-real nhờ 2 fail nghiêng hông/vai (18,2°/28,0°).
+//   hipRatio của múa gậy chạy đủ trang (0,115) THẤP HƠN c226 (0,138)
+//   nên tín hiệu này chỉ còn chặn trường hợp cực đoan (< 0,100).
 // Kỳ vọng: 6 video thật → real (kể cả bản lite presence 0,830);
 // c226 → not-real (chặn xuất) cả full lẫn lite; 0d62 → suspect (cảnh báo)
 // khi có tỉ lệ cờ khớp, real khi không có (chỉ 1 warn: presence).
@@ -133,10 +144,62 @@ check('1 fail đơn lẻ (chỉ nghiêng hông 20°) -> suspect, không chặn',
     });
     return r.verdict === 'suspect' && !r.blockExport;
   })());
-check('hằng ngưỡng khớp số đã công bố',
-  REAL_PERSON_GATE.presenceFail === 0.70 && REAL_PERSON_GATE.hipLineLenFailM === 0.185
+check('hằng ngưỡng khớp số đã công bố (fix2: hông 0,120/0,135 · ratio 0,100/0,110)',
+  REAL_PERSON_GATE.presenceFail === 0.70 && REAL_PERSON_GATE.hipLineLenFailM === 0.120
+  && REAL_PERSON_GATE.hipLineLenWarnM === 0.135 && REAL_PERSON_GATE.hipRatioFail === 0.100
+  && REAL_PERSON_GATE.hipRatioWarn === 0.110
   && REAL_PERSON_GATE.hipTiltFailDeg === 12 && REAL_PERSON_GATE.shoulderTiltFailDeg === 15
   && REAL_PERSON_GATE.jointFlagRateWarn === 0.15);
+
+// ---------- 7. hồi quy fix2 — Lỗi 2: múa gậy 4e8b phải QUA cổng ----------
+// Số đo chạy đủ trang (verify vid2-diag, 101 frame @10fps lite GPU) —
+// ĐÃ TÁI HIỆN Y HỆT bằng page re-run team1 (101 frame, 1001 s):
+// presence 0,967 · hip 0,140 · height 1,217 (suy ra) · ratio 0,115 ·
+// nghiêng hông 2,3° · nghiêng vai 3,9° · verdict cũ not-real (2 fail).
+// jointFlagRate 0,27 là giữa khoảng warn (sau solve cổng báo
+// warn:joint-flags, tức 0,15–0,35).
+const STAFF_VERIFY = {
+  frames: 101, presence: 0.967, hipLineLenM: 0.140, heightM: 1.217,
+  hipRatio: 0.115, hipTiltDeg: 2.3, shoulderTiltDeg: 3.9,
+};
+check('fix2: múa gậy 4e8b chạy đủ trang (hip 0,140 / ratio 0,115) -> real, không chặn',
+  (() => { const r = assessRealPerson(STAFF_VERIFY, { jointFlagRate: 0.27 }); return r.verdict === 'real' && !r.blockExport; })(),
+  JSON.stringify(assessRealPerson(STAFF_VERIFY, { jointFlagRate: 0.27 })));
+check('fix2: múa gậy 4e8b lúc trích (chưa có cờ khớp) -> real, 0 fail',
+  (() => { const r = assessRealPerson(STAFF_VERIFY); return r.verdict === 'real' && r.fails === 0 && r.warns === 0; })(),
+  JSON.stringify(assessRealPerson(STAFF_VERIFY)));
+// Số đo probe trình duyệt ĐỘC LẬP, đúng luồng trang (blob URL — xem
+// REPORT.md §2: probe dùng src HTTP trực tiếp cho 0,199 là SAI luồng
+// trang, không dùng nữa). Blob CPU 100 frame: hip 0,143 / ratio 0,118.
+check('fix2: múa gậy 4e8b probe trình duyệt đúng luồng trang (hip 0,143 / ratio 0,118) -> real',
+  assessRealPerson({
+    frames: 100, presence: 0.966, hipLineLenM: 0.143, heightM: 1.218,
+    hipRatio: 0.118, hipTiltDeg: 2.2, shoulderTiltDeg: 3.4,
+  }, { jointFlagRate: 0.27 }).verdict === 'real');
+// Ngưỡng mới vẫn chặn trường hợp hông cực hẹp (2 fail từ 1 phép đo +
+// ratio — đây là sàn chặn, không phải video thật: chưa có video thật nào
+// đo dưới 0,140 m / 0,115).
+check('fix2: hông cực hẹp (0,119 m / ratio 0,099) -> not-real, chặn xuất',
+  (() => {
+    const r = assessRealPerson({
+      presence: 0.99, hipLineLenM: 0.119, hipRatio: 0.099,
+      hipTiltDeg: 2, shoulderTiltDeg: 3,
+    });
+    return r.verdict === 'not-real' && r.blockExport && r.fails === 2;
+  })());
+check('fix2: sát ngưỡng mới nhưng trên warn (0,136 m / ratio 0,111) -> real',
+  assessRealPerson({
+    presence: 0.99, hipLineLenM: 0.136, hipRatio: 0.111,
+    hipTiltDeg: 2, shoulderTiltDeg: 3,
+  }).verdict === 'real');
+check('fix2: giữa fail và warn (0,121 m / ratio 0,101) -> suspect (2 warn), không chặn',
+  (() => {
+    const r = assessRealPerson({
+      presence: 0.99, hipLineLenM: 0.121, hipRatio: 0.101,
+      hipTiltDeg: 2, shoulderTiltDeg: 3,
+    });
+    return r.verdict === 'suspect' && !r.blockExport && r.warns === 2;
+  })());
 
 fs.writeFileSync(OUT, JSON.stringify({
   generated: new Date().toISOString(), pass, fail, results,

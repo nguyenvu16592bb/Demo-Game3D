@@ -1,0 +1,218 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Video Mocap → BVH chuẩn CMU (+ Mixamo) — Demo-Game3D</title>
+<style>
+  :root { color-scheme: dark; }
+  body { margin:0; background:#101418; color:#e8eef2; font:15px/1.55 system-ui, sans-serif; }
+  .wrap { max-width:1060px; margin:0 auto; padding:14px; }
+  header h1 { font-size:21px; margin:6px 0; }
+  .back { color:#7fd0ff; text-decoration:none; }
+  .panel { background:#171d23; border:1px solid #2a333d; border-radius:10px; padding:14px; margin:12px 0; }
+  .panel h2 { font-size:16px; margin:0 0 10px; }
+  .panel h3 { font-size:14px; margin:12px 0 6px; }
+  .note { color:#9fb0bd; font-size:13px; }
+  .warn { background:#3a2c10; border:1px solid #8a6d2f; border-radius:8px; padding:10px; margin:8px 0; }
+  .err { background:#3a1414; border:1px solid #8a2f2f; border-radius:8px; padding:10px; margin:8px 0; }
+  .ok { background:#12281a; border:1px solid #2f8a4f; border-radius:8px; padding:10px; margin:8px 0; }
+  .row { display:flex; flex-wrap:wrap; gap:8px; align-items:center; margin:8px 0; }
+  label { font-size:14px; }
+  select, input[type=text], input[type=number] { background:#0e1216; color:#e8eef2; border:1px solid #3a4653; border-radius:6px; padding:7px 8px; }
+  .btn { background:#1f6feb; color:#fff; border:0; border-radius:8px; padding:10px 14px; font-size:15px; cursor:pointer; }
+  /* Mục 6 (ĐỘI 3): nút khóa phải NHÌN LÀ KHÓA — xám đặc, chữ xám, KHÔNG
+     còn màu xanh dương của nút mở (trước đây chỉ opacity:.45 trên nền xanh
+     nên vẫn trông như đang mở). */
+  .btn:disabled { background:#2a333d; color:#8a97a3; border:1px solid #3a4653; opacity:1; cursor:not-allowed; }
+  .dl-reason { background:#232a31; border:1px solid #3a4653; color:#c7d2db; border-radius:8px; padding:10px; margin:8px 0; font-size:14px; }
+  .dl-reason.ok { background:#12281a; border-color:#2f8a4f; color:#bbf7d0; }
+  .btn.secondary { background:#2a333d; }
+  .btn.big { font-size:17px; padding:13px 18px; }
+  .btn.danger { background:#8a2f2f; }
+  .drop { border:2px dashed #3a4653; border-radius:10px; padding:22px; text-align:center; color:#9fb0bd; }
+  .drop.over { border-color:#1f6feb; color:#fff; }
+  table { border-collapse:collapse; width:100%; font-size:13px; }
+  th, td { border:1px solid #2a333d; padding:5px 7px; text-align:left; }
+  th { background:#1e262e; }
+  .table-wrap { overflow-x:auto; }
+  .badge { display:inline-block; border-radius:6px; padding:2px 8px; font-weight:700; }
+  .badge.real { background:#14532d; color:#bbf7d0; }
+  .badge.suspect { background:#713f12; color:#fde68a; }
+  .badge.not-real { background:#7f1d1d; color:#fecaca; }
+  .badge.locked { background:#3f3f46; color:#e4e4e7; }
+  #cmu-video-wrap { position:relative; max-width:640px; }
+  #cmu-video { width:100%; display:block; background:#000; border-radius:8px; }
+  #cmu-overlay { position:absolute; left:0; top:0; width:100%; height:100%; pointer-events:none; }
+  /* Mục 8 (ĐỘI 3): xem trước skeleton to hơn — backing 1280×720, hiển thị
+     cao 480px trên desktop; điện thoại cao 320px, rộng 100% nên không tràn. */
+  #cmu-preview { width:100%; height:480px; display:block; background:#0b0e11; border-radius:8px; }
+  .stepnum { color:#7fd0ff; }
+  .limits li { margin-bottom:4px; }
+  @media (max-width:768px) { body { font-size:14px; } .wrap { padding:10px; } header h1 { font-size:19px; } .btn { padding:9px 10px; } #cmu-preview { height:320px; } }
+</style>
+<script type="importmap">
+{
+  "imports": {
+    "three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js",
+    "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/"
+  }
+}
+</script>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <a class="back" href="../index.html">← Trang chủ Demo-Game3D</a>
+    <h1>Video Mocap → BVH chuẩn CMU (+ Mixamo)</h1>
+    <p>1 nút riêng làm trọn luồng: chọn video → cổng người thật → trích pose → BVH chuẩn CMU (31 khớp, kênh <b>ZYX</b> như file CMU thật) → kiểm → sửa biến dạng → retarget 3 đích (CMU-31 + Mixamo-65 + UniRig-34) → tải. Mọi xử lý chạy <b>trong trình duyệt</b>, video không rời khỏi máy.</p>
+    <p class="note">Trang mới theo thiết kế <code>docs/VIDEO-MOCAP-CMU.md</code> §4. Link vào từ <a class="back" href="video-to-bvh.html">Video to BVH</a> · <a class="back" href="video-mocap-studio.html">Video Mocap Studio</a>. Ngón tay: MediaPipe Pose không có khớp ngón — BVH ghi ngón suy từ lòng bàn tay, gần như tĩnh (xem §5).</p>
+  </header>
+
+  <section class="panel">
+    <h2><span class="stepnum">Bước 1.</span> Chọn video</h2>
+    <div class="drop" id="cmu-drop">Kéo-thả 1 file video mp4/webm vào đây<br>hoặc <button type="button" class="btn secondary" id="cmu-pick">Chọn file video…</button></div>
+    <input type="file" id="cmu-files" accept="video/mp4,video/webm,.mp4,.webm" hidden>
+    <p class="note" id="cmu-file-info">Chưa chọn video.</p>
+    <div class="row">
+      <label>Tên clip <input type="text" id="cmu-clip-name" value="" placeholder="mặc định = tên file video" size="22"></label>
+      <label>Tốc độ trích <select id="cmu-fps"><option value="5">5 fps (nhanh nhất)</option><option value="10">10 fps</option><option value="15">15 fps</option><option value="24" selected>24 fps (giữ fps gốc video)</option></select></label>
+      <label>Model <select id="cmu-model"><option value="auto" selected>Tự động (thử lite, nhanh thì lên full)</option><option value="lite">Lite (~5,5 MB)</option><option value="full">Full (~9 MB)</option><option value="heavy">Heavy (~29 MB)</option></select></label>
+    </div>
+    <div class="row">
+      <label>fps đích <select id="cmu-target-fps"><option value="orig" selected>Giữ fps gốc (khuyến nghị)</option><option value="120">120 fps — chuẩn CMU (nội suy, ghi rõ trong manifest)</option></select></label>
+      <label>Đơn vị xuất <select id="cmu-unit"><option value="m" selected>mét (như BVH repo hiện tại)</option><option value="cm">cm ×100 (quy ước trong bvh-export.js)</option></select></label>
+      <label>Cắt đoạn (giây) <input type="number" id="cmu-trim-start" min="0" step="0.1" placeholder="từ" style="width:70px"> – <input type="number" id="cmu-trim-end" min="0" step="0.1" placeholder="đến" style="width:70px"></label>
+    </div>
+    <div class="row">
+      <button type="button" class="btn big" id="cmu-auto">▶ Trích video → BVH chuẩn CMU</button>
+      <button type="button" class="btn secondary" id="cmu-extract">Trích pose (từng bước)</button>
+      <button type="button" class="btn secondary" id="cmu-solve">Giải 31 khớp (từng bước)</button>
+    </div>
+    <div id="cmu-progress" class="autogen-progress"></div>
+    <p class="note" id="cmu-extract-info"></p>
+    <div id="cmu-status">Chưa chạy.</div>
+    <div id="cmu-error" class="err" hidden></div>
+  </section>
+
+  <section class="panel">
+    <h2><span class="stepnum">Bước 2.</span> Cổng người thật</h2>
+    <div id="cmu-gate"><p class="note">Chưa chạy — cổng chạy ngay sau khi có landmark, trước mọi nút tải.</p></div>
+  </section>
+
+  <section class="panel">
+    <h2><span class="stepnum">Bước 3.</span> Video + khung xương trích được</h2>
+    <div id="cmu-video-wrap">
+      <video id="cmu-video" controls muted playsinline></video>
+      <canvas id="cmu-overlay"></canvas>
+    </div>
+    <p class="note" id="cmu-frame-info">Chưa có video.</p>
+  </section>
+
+  <section class="panel">
+    <h2><span class="stepnum">Bước 4.</span> BVH chuẩn CMU (31 khớp)</h2>
+    <div id="cmu-bvh-info"><p class="note">Chưa có clip — chạy bước 1.</p></div>
+  </section>
+
+  <section class="panel">
+    <h2><span class="stepnum">Bước 5.</span> Kiểm</h2>
+    <div id="cmu-check"><p class="note">Chưa có clip — bảng kiểm chạy tự động sau bước 4.</p></div>
+    <div class="row"><button type="button" class="btn secondary" id="cmu-recheck" disabled>Kiểm lại</button></div>
+  </section>
+
+  <section class="panel">
+    <h2><span class="stepnum">Bước 6.</span> Sửa biến dạng</h2>
+    <p class="note">Thứ tự: làm mượt trước, sửa spike sau, cắt đoạn cuối (khóa chân dựa trên vị trí đã mượt). Sau mỗi bước: kiểm lại rút gọn + có nút Hoàn lại. Vòng sửa làm cờ tăng / bước góc tăng thì báo rõ + đề nghị hoàn lại.</p>
+    <div class="row">
+      <button type="button" class="btn secondary" id="cmu-fix-smooth" disabled>Làm mượt (quaternion SG7)</button>
+      <button type="button" class="btn secondary" id="cmu-fix-spikes" disabled>Sửa frame spike đơn lẻ</button>
+      <button type="button" class="btn secondary" id="cmu-fix-trim" disabled>Cắt đoạn (theo ô giây ở bước 1)</button>
+      <button type="button" class="btn" id="cmu-fix-all" disabled>Sửa hết (mượt + spike)</button>
+      <button type="button" class="btn secondary" id="cmu-fix-footlock" disabled>Khóa chân IK</button>
+      <button type="button" class="btn secondary" id="cmu-fix-depenetrate" disabled>Đẩy tay khỏi thân</button>
+      <button type="button" class="btn secondary" id="cmu-fix-undo" disabled>↩ Hoàn lại bước sửa vừa rồi</button>
+    </div>
+    <div id="cmu-fix-info"><p class="note">Chưa sửa gì.</p></div>
+    <p class="note"><b>Khóa chân IK:</b> neo mắt cá khi chạm đất (mặt đất riêng từng chân, ramp 3 frame) — nguồn múa quyền 10 s đo thật: trượt L 58→39 mm, R 354→237 mm. <b>Gỡ xuyên tay/thân:</b> đẩy cổ tay ra khỏi capsule thân (trục Hips→Spine1, ngưỡng 0,15 m) bằng IK 2 xương tay; clip nguồn thường xuyên 0% — xuyên chủ yếu xuất hiện sau retarget lên nhân vật chibi (xem nút retarget ở bước 7).</p>
+  </section>
+
+  <section class="panel">
+    <h2><span class="stepnum">Bước 7.</span> Retarget — 3 đích</h2>
+    <div class="row">
+      <label><input type="radio" name="cmu-target" value="cmu31" checked> Đích A — nhân vật khung CMU (31 khớp, skeleton thuần)</label>
+      <label><input type="radio" name="cmu-target" value="mixamo65"> Đích B — nhân vật khung Mixamo / Tripo (65 khớp)</label>
+      <label><input type="radio" name="cmu-target" value="unirig34"> Đích C — nhân vật khung UniRig (34 xương <code>bone_0…bone_33</code>)</label>
+    </div>
+    <div class="row">
+      <label><input type="checkbox" id="cmu-unirig-swap"> Đổi bên trái/phải UniRig (A ↔ B — chỉ có tác dụng với đích C)</label>
+      <span class="note">Bên A (<code>bone_6…15</code>, x+) / bên B (<code>bone_16…25</code>, x−): trái/phải chưa khẳng định (GLB không ghi hướng mặt). Mặc định A = Left.</span>
+    </div>
+    <div class="row">
+      <button type="button" class="btn secondary" id="cmu-target-pick">Chọn file Mixamo .fbx / GLB làm đích…</button>
+      <input type="file" id="cmu-target-files" accept=".fbx,.glb,.gltf" hidden>
+      <span class="note" id="cmu-target-info">Chưa chọn file đích — BVH Mixamo vẫn tải được theo khung Mixamo-65 chuẩn (không cần file đích).</span>
+    </div>
+    <div class="row">
+      <label><input type="checkbox" id="cmu-retarget-prefix" checked> Áp dụng khóa chân + gỡ xuyên ở tầng nguồn trước khi retarget (mặc định bật)</label>
+      <button type="button" class="btn" id="cmu-retarget-tripo" disabled>Retarget lên Tripo (v4) — xuất GLB</button>
+      <span class="note" id="cmu-retarget-info">Cần file đích .glb (Tripo) ở trên. Luồng v4: retarget giữ xoay-từ-nghỉ (W^T = W^S @ Q) + căn trục khuỷu/gối + dịch twist cổ tay + khóa chân IK + gỡ xuyên ở không gian đích. Đã kiểm bằng Node (79/64 full test frozen, clip múa quyền 10 s) — bước xuất GLB trong trình duyệt <b>chưa kiểm thật</b>.</span>
+    </div>
+    <div id="cmu-map"><p class="note">Bảng map CMU 31 → Mixamo 65 hiện sau khi có clip (28 map ✓ / 3 không map / 37 khớp giữ xoay nghỉ).</p></div>
+  </section>
+
+  <section class="panel">
+    <h2><span class="stepnum">Bước 8.</span> Xem trước animation</h2>
+    <canvas id="cmu-preview" width="1280" height="720"></canvas>
+    <div class="row">
+      <button type="button" class="btn secondary" id="cmu-play" disabled>▶ Phát</button>
+      <button type="button" class="btn secondary" id="cmu-prev" disabled>◀ Frame</button>
+      <button type="button" class="btn secondary" id="cmu-next" disabled>Frame ▶</button>
+      <input type="range" id="cmu-frame-slider" min="0" max="0" value="0" step="1" style="flex:1" disabled>
+      <label>Tốc độ <select id="cmu-speed"><option value="0.25">0,25×</option><option value="0.5">0,5×</option><option value="1" selected>1×</option><option value="2">2×</option></select></label>
+      <label><input type="checkbox" id="cmu-loop" checked> Vòng lặp</label>
+      <span class="note" id="cmu-frame-label">—</span>
+    </div>
+    <p class="note">Xem trước skeleton CMU-31 thuần. Khớp vi phạm cờ ở frame đang phát tô đỏ. Tốc độ phát + vòng lặp là 2 nút Studio hiện chưa có.</p>
+    <div class="warn"><b>🔒 Xem trước nhân vật đích (Tripo / Mixamo) trong trang TẠM KHÓA.</b> Nút “Retarget lên Tripo (v4)” ở bước 7 đã xuất được GLB (retarget rest-aware, không còn lỗi cuộn thành cục — ALLPAGES §4b đã sửa), nhưng <b>phát thử clip retarget ngay trong trang này thì chưa làm</b> — mở file GLB xuất ra trong Studio để xem. BVH tải về <b>không bị lỗi này</b>.</div>
+  </section>
+
+  <section class="panel">
+    <h2><span class="stepnum">Bước 9.</span> Tải xuống — nhãn rõ CMU / Mixamo / UniRig</h2>
+    <div class="row">
+      <button type="button" class="btn big" id="cmu-dl-bvh-cmu" disabled>⬇ Tải BVH — chuẩn CMU (31 khớp, ZYX)</button>
+      <button type="button" class="btn big" id="cmu-dl-bvh-mixamo" disabled>⬇ Tải BVH — khung Mixamo (65 khớp, ZXY)</button>
+      <button type="button" class="btn big" id="cmu-dl-bvh-unirig" disabled>⬇ Tải BVH — khung UniRig (34 xương, ZYX)</button>
+    </div>
+    <div class="row">
+      <button type="button" class="btn secondary" id="cmu-dl-glb" disabled>⬇ Tải GLB — skeleton CMU-31 + clip</button>
+      <button type="button" class="btn secondary" id="cmu-dl-fbx" disabled>⬇ Tải FBX — khung Mixamo (65 khớp, chạy Python trong trình duyệt)</button>
+      <button type="button" class="btn secondary" id="cmu-dl-fbx-unirig" disabled>⬇ Tải FBX — khung UniRig (34 xương, chạy Python trong trình duyệt)</button>
+      <button type="button" class="btn secondary" id="cmu-dl-report" disabled>⬇ Tải report.json / manifest.json</button>
+    </div>
+    <div class="row">
+      <button type="button" class="btn secondary" id="cmu-dl-script" disabled>⬇ Tải script fbx_writer.py (chạy offline bằng Python)</button>
+      <button type="button" class="btn secondary" id="cmu-dl-json" disabled>Tải JSON landmarks</button>
+    </div>
+    <p class="dl-reason" id="cmu-dl-block">Chưa có clip — chạy bước 1 để mở nút tải.</p>
+    <p class="note" id="cmu-fbx-status">FBX Mixamo: chưa thử chạy Python — bấm nút tải FBX để chạy Pyodide (lần đầu tải ~10–20 MB, cần mạng). Nếu Pyodide không chạy được, nút sẽ báo rõ + cho tải script .py để chạy offline.</p>
+    <p class="note" id="cmu-fbx-unirig-status">FBX UniRig: chưa thử chạy Python — bấm nút tải FBX UniRig để chạy Pyodide (cùng phiên Pyodide với nút Mixamo). Trái/phải UniRig theo ô “Đổi bên” ở bước 7.</p>
+    <p class="note" id="cmu-dl-names">Tên file sẽ tải hiện ở đây sau khi có clip.</p>
+  </section>
+
+  <section class="panel">
+    <h2>Giới hạn thật</h2>
+    <ul class="limits">
+      <li>Chỉ mới kiểm video ≤ 10,03 s thật (241 frame). Video dài hơn 10,5 s hiện cảnh báo (chưa có số liệu) — cho thử nhưng nên cắt đoạn trước khi trích để giảm tải.</li>
+      <li>Video AI/vẽ không trích được tin cậy — cổng người thật chặn xuất khi <code>not-real</code> (0d62 có thể lọt thành <code>real</code> trên audit trình duyệt).</li>
+      <li>Người phải quay mặt vào camera; quay nghiêng / khuất người làm depth MediaPipe đoán sai.</li>
+      <li>Điện thoại yếu thì chậm: SwiftShader ~1 frame/7 s ở 15 fps; video 10 s ở 24 fps có thể mất hàng chục phút. Máy yếu chọn 5–10 fps + model lite.</li>
+      <li>Không có mocap ngón tay thật; không bắt được xoắn cẳng tay/cẳng chân quanh trục chi (7-key); cờ cổ tay khi đấm nhanh không đáng tin.</li>
+      <li>Xuất GLB có thể timeout khi máy quá tải (từng timeout 300 s) — chạy async, thử lại khi lỗi.</li>
+      <li>FBX Mixamo không có sẵn trong trình duyệt — nút tải FBX chạy script Python qua Pyodide (đã kiểm thật trên Node, xem docs); nếu mạng chặn CDN thì dùng nút tải script .py chạy offline.</li>
+      <li>Xem trước nhân vật đích (Tripo/Mixamo) trong trang tạm khóa — nút retarget v4 ở bước 7 đã xuất được GLB (lỗi gập retarget thiếu rest quat đã sửa), mở file GLB trong Studio để xem; bước xuất GLB trong trình duyệt chưa kiểm thật.</li>
+    </ul>
+  </section>
+</div>
+<script type="module" src="../js/video-mocap-cmu-page.js"></script>
+</body>
+</html>

@@ -144,13 +144,32 @@ export function estimateEta(done, total, elapsedMs) {
 //   presence (full): thật 0,996–0,999 · c226 0,884 · 0d62 0,914;
 //     lite trình duyệt: walk thật 0,830 · c226 0,531.
 //   đường hông (m, world thô): thật 0,206–0,234 · c226 0,168 · 0d62 0,223.
+//     NHƯNG model lite trong trình duyệt đo THẤP HƠN NHIỀU trên cùng video:
+//     múa gậy 4e8b: full 0,234 · Python lite 0,215 · trình duyệt lite
+//     (probe 20 frame) 0,200 · chạy đủ trang 101 frame @10fps 0,140 (!).
+//     Chênh lệch full-trang tới 0,094 m trên CÙNG video/model — xem
+//     REPORT fix2: số 0,140 chưa tái hiện được bằng probe độc lập
+//     (Python lite 0,215; trình duyệt lite 0,199–0,200), có thể do
+//     delegate GPU/SwiftShader hoặc lấy mẫu; ngưỡng mới phải chứa cả
+//     0,140 để không chặn nhầm video thật.
 //   hipRatio = đường hông / chiều cao (mũi–giữa 2 mắt cá): thật 0,169–0,171
 //     · c226 0,138 · 0d62 0,198 (chibi lùn nên tỉ lệ này CAO — không bắt
 //     được 0d62, nó bị bắt bằng presence + tỉ lệ cờ khớp).
+//     Múa gậy 4e8b: full 0,171 · Python lite 0,159 · trình duyệt lite
+//     0,137–0,139 · chạy đủ trang 0,115 — THẤP HƠN c226 (0,138):
+//     hipRatio KHÔNG phân biệt được video này với chibi; chỉ giữ làm
+//     tín hiệu chặn trường hợp cực đoan (xem ngưỡng mới).
 //   nghiêng hông: thật 1,3–4,0° · c226 18,2°. Nghiêng vai: thật 1,5–3,7°
 //     · c226 28,0°. (Video quay ngang KHÔNG làm nghiêng hông ~40° — xem
 //     hip_tilt.json: góc quay hiện ở thành phần sâu hip_line_z, không ở đây.)
 //   tỉ lệ frame cờ khớp: thật 0–0,067 · 0d62 27/96 = 0,28.
+// HIỆU CHỈNH fix2 (team1, 2026-12-03): hạ ngưỡng hông vì (1) lite đo thấp
+// hơn full tới ~0,09 m trên cùng video thật, (2) đường hông và hipRatio
+// là CÙNG một phép đo (ratio = line/height) nên đếm thành 2 fail riêng
+// là đếm trùng — video thật chỉ vì 1 phép đo thấp mà thành not-real.
+// Ngưỡng mới chứa cả 2 video thật ở MỌI cách đo (thấp nhất: múa gậy
+// chạy đủ trang 0,140 m / 0,115); c226 VẪN not-real nhờ 2 fail nghiêng
+// (hông 18,2° + vai 28,0°), không nhờ hông nữa — xem test gate.
 // Verdict: 'not-real' khi ≥2 fail, hoặc 1 fail + ≥2 warn; 'suspect' khi
 // 1 fail hoặc ≥2 warn; còn lại 'real'. 'not-real' CHẶN xuất (xem
 // landmarksToClip + trang studio); 'suspect' chỉ cảnh báo + ghi cờ.
@@ -158,8 +177,8 @@ export function estimateEta(done, total, elapsedMs) {
 // hơn presence full của c226 (0,884) — chỉ tổ hợp mới phân biệt được.
 export const REAL_PERSON_GATE = {
   presenceFail: 0.70, presenceWarn: 0.95,
-  hipLineLenFailM: 0.185, hipLineLenWarnM: 0.195,
-  hipRatioFail: 0.150, hipRatioWarn: 0.158,
+  hipLineLenFailM: 0.120, hipLineLenWarnM: 0.135,
+  hipRatioFail: 0.100, hipRatioWarn: 0.110,
   hipTiltFailDeg: 12, hipTiltWarnDeg: 8,
   shoulderTiltFailDeg: 15, shoulderTiltWarnDeg: 10,
   jointFlagRateFail: 0.35, jointFlagRateWarn: 0.15,

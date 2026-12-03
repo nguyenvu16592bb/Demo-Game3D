@@ -101,6 +101,12 @@ export function buildBVH(joints, frames, opts = {}) {
     throw new Error('buildBVH: frames rỗng hoặc thiếu — chưa có clip/frame nào để xuất (phát 1 clip trước)');
   }
   const finitePos = (v) => (typeof v === 'number' && isFinite(v) && v > 0) ? v : null;
+  // Đơn vị xuất (ĐỘI 3, mục 11): opts.unit === 'cm' nhân mọi vị trí (OFFSET,
+  // End Site, root motion) với 100; mặc định 'm' (unitScale 1) nên mọi caller
+  // cũ không đổi hành vi. Trước sửa này trang video-mocap-cmu gọi buildBVH
+  // không kèm unit dù user chọn cm → BVH Mixamo vẫn ghi mét trong khi
+  // round-trip kiểm với unitScale 100 → lệch ~0,94 m → khóa hết nút tải.
+  const unitScale = opts.unit === 'cm' ? 100 : 1;
   const dt = finitePos(opts.dt) ?? finitePos(opts.frameTime) ?? finitePos(sampledDt)
     ?? (finitePos(opts.fps) ? 1 / opts.fps : null)
     ?? finitePos(frameList.length > 1 ? (frameList[1].time - frameList[0].time) : null)
@@ -162,7 +168,7 @@ export function buildBVH(joints, frames, opts = {}) {
       : jp;
     lines.push(`${pad}${isRoot ? 'ROOT' : 'JOINT'} ${displayName.get(joint) || cleanName(joint.name)}`);
     lines.push(`${pad}{`);
-    lines.push(`${pad}  OFFSET ${fmt(off[0])} ${fmt(off[1])} ${fmt(off[2])}`);
+    lines.push(`${pad}  OFFSET ${fmt(off[0] * unitScale)} ${fmt(off[1] * unitScale)} ${fmt(off[2] * unitScale)}`);
     lines.push(isRoot
       ? `${pad}  CHANNELS 6 Xposition Yposition Zposition Zrotation Xrotation Yrotation`
       : `${pad}  CHANNELS 3 Zrotation Xrotation Yrotation`);
@@ -170,9 +176,10 @@ export function buildBVH(joints, frames, opts = {}) {
     for (const k of kids) emitJoint(k, depth + 1, false);
     if (!kids.length) {
       // End Site: a short forward offset so viewers draw the limb tip.
+      // (ĐỘI 3: cũng nhân unitScale — trước đây luôn 0,05 dù xuất cm.)
       lines.push(`${pad}  End Site`);
       lines.push(`${pad}  {`);
-      lines.push(`${pad}    OFFSET 0.0000 0.0500 0.0000`);
+      lines.push(`${pad}    OFFSET 0.0000 ${(0.05 * unitScale).toFixed(4)} 0.0000`);
       lines.push(`${pad}  }`);
     }
     lines.push(`${pad}}`);
@@ -195,7 +202,7 @@ export function buildBVH(joints, frames, opts = {}) {
   for (const fr of frameList) {
     const vals = [];
     const rp = (fr && Array.isArray(fr.rootPos) && fr.rootPos.length >= 3) ? fr.rootPos : [0, 0, 0];
-    vals.push(fmt(rp[0]), fmt(rp[1]), fmt(rp[2]));
+    vals.push(fmt(rp[0] * unitScale), fmt(rp[1] * unitScale), fmt(rp[2] * unitScale));
     for (const j of order) {
       const r = (fr && fr.rotations && fr.rotations[j.name]) || [0, 0, 0];
       // Contract: r is Euler XYZ degrees. The file's Z/X/Y slots need ZXY
@@ -208,5 +215,5 @@ export function buildBVH(joints, frames, opts = {}) {
     lines.push(vals.join(' '));
   }
   const channels = 6 + (order.length - 1) * 3;
-  return { text: lines.join('\n') + '\n', frames: frameList.length, joints: order.length, channels, root: root.name };
+  return { text: lines.join('\n') + '\n', frames: frameList.length, joints: order.length, channels, channelOrder: 'zxy', unitScale, root: root.name };
 }

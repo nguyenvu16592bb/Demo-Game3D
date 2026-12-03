@@ -1,0 +1,49 @@
+{
+  "generatedAt": "2026-12-03T15:37:46.054Z",
+  "attack": {
+    "flagsBefore": 3,
+    "flagsAfter": 0,
+    "rounds": 1,
+    "meanStepBefore": 2.17,
+    "meanStepAfter": 2.04,
+    "fixed": true
+  },
+  "monk": {
+    "flagsBefore": 16,
+    "flagsAfter": 0,
+    "rounds": 3,
+    "meanStepBefore": 2.56,
+    "meanStepAfter": 2.46,
+    "fixed": true
+  },
+  "results": {
+    "meta: 5 clip mẫu": true,
+    "meta attack khớp report.json (144 frame, 3 cờ)": true,
+    "parse attack: 31 khớp, 144 frame, 24 fps": true,
+    "audit attack: đúng 3 cờ wrist_L frame 69/71/72": true,
+    "audit attack: 0 spike, 0 frame mất": true,
+    "audit attack: meanStep đo được > 0": true,
+    "parse monk: 31 khớp, 240 frame": true,
+    "audit monk: có cờ cổ tay + cổ chân (như report.json)": true,
+    "audit monk: cờ report.json 146 wrist_R nằm trong cờ BVH": true,
+    "savgol w7p2: hệ số đúng chuẩn [-2,3,6,7,6,3,-2]/21, tổng = 1": true,
+    "savgol: giữ nguyên hằng số và tuyến tính": true,
+    "unwrap: 170 -> -170 thành 170 -> 190 (không nhảy 340°)": true,
+    "quat round-trip Euler ZXY -> quat -> Euler": true,
+    "slerp về identity: 0.5 của xoay 90° z ≈ 45°": true,
+    "nội suy: frame 10 NaN được lấp, không còn frame mất": true,
+    "spike: nhảy xoay 40° dai dẳng tại frame 50 bị bắt": true,
+    "plan attack: có bước kẹp giới hạn, không có bước nội suy (0 frame mất)": true,
+    "fix attack: hết cờ (3 -> 0)": true,
+    "fix attack: bước góc không tăng": true,
+    "fix attack: không còn phần chưa sửa được": true,
+    "fix monk: hết cờ": true,
+    "fix monk: bước góc không tăng": true,
+    "cancel: signal đã abort thì dừng ngay, cancelled=true": true,
+    "export BVH: buildBVH ra 144 frame, 31 khớp": true,
+    "export BVH: parse lại được (31 bones, 144 frame)": true,
+    "report.json: đủ trường report.json": true,
+    "rigbiendang adapter: current/rest đủ 31 khớp tại frame lỗi": true,
+    "LIMITS: đúng giá trị pipeline (wrist [0,75], ankle [55,145])": true
+  }
+}
